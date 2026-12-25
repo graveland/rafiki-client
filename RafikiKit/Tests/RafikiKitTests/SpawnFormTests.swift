@@ -1,0 +1,535 @@
+import Foundation
+import Network
+import RafikiSDK
+import SwiftProtobuf
+import Synchronization
+import Testing
+
+@testable import RafikiKit
+
+private struct TestDefaults {
+    let suite: String
+    let defaults: UserDefaults
+
+    init() {
+        suite = "SpawnFormTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else {
+            fatalError("cannot open a defaults suite")
+        }
+        self.defaults = defaults
+    }
+
+    func remove() {
+        defaults.removePersistentDomain(forName: suite)
+    }
+}
+
+/// A loopback server that handles each connection on a concurrent queue, so a
+/// handler may hold one answer while another request is served.
+private final class GatedServer: @unchecked Sendable {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "gated.spawn", attributes: .concurrent)
+    private let handler: @Sendable (StubServer.Request) throws -> StubServer.Answer
+
+    init(_ handler: @escaping @Sendable (StubServer.Request) throws -> StubServer.Answer)
+        async
+        throws
+    {
+        self.handler = handler
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+        listener = try NWListener(using: parameters)
+        listener.newConnectionHandler = { [weak self] connection in
+            self?.accept(connection)
+        }
+        await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
+            listener.stateUpdateHandler = { [listener] state in
+                if case .ready = state {
+                    listener.stateUpdateHandler = nil
+                    ready.resume()
+                }
+            }
+            listener.start(queue: queue)
+        }
+    }
+
+    deinit { listener.cancel() }
+
+    var url: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)")! }
+
+    private func accept(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        read(connection, Data())
+    }
+
+    private func read(_ connection: NWConnection, _ buffer: Data) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) {
+            [weak self] data, _, done, error in
+            guard let self else { return }
+            let buffer = buffer + (data ?? Data())
+            if let request = Self.parse(buffer) {
+                self.respond(connection, request)
+            } else if !done && error == nil {
+                self.read(connection, buffer)
+            }
+        }
+    }
+
+    private static func parse(_ buffer: Data) -> StubServer.Request? {
+        guard let end = buffer.range(of: Data("\r\n\r\n".utf8)),
+            let head = String(data: buffer[..<end.lowerBound], encoding: .utf8)
+        else { return nil }
+        let lines = head.components(separatedBy: "\r\n")
+        var headers: [String: String] = [:]
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            headers[line[..<colon].lowercased()] =
+                line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+        }
+        let body = Data(buffer[end.upperBound...])
+        guard body.count >= Int(headers["content-length"] ?? "0")! else { return nil }
+        let path = lines[0].split(separator: " ")[1]
+        return StubServer.Request(
+            method: String(path.split(separator: "/").last ?? ""), headers: headers, body: body)
+    }
+
+    private func respond(_ connection: NWConnection, _ request: StubServer.Request) {
+        let answer = (try? handler(request)) ?? .proxyError(500)
+        var head = "HTTP/1.1 \(answer.status) Stub\r\nConnection: close\r\n"
+        for (name, value) in answer.headers { head += "\(name): \(value)\r\n" }
+        connection.send(
+            content: Data((head + "\r\n").utf8) + answer.body,
+            contentContext: answer.close ? .finalMessage : .defaultMessage,
+            isComplete: answer.close,
+            completion: .contentProcessed { _ in connection.cancel() })
+    }
+}
+
+private func preset(_ name: String, kind: String) -> Rafiki_V1_PresetRow {
+    Rafiki_V1_PresetRow.with {
+        $0.name = name
+        $0.kind = kind
+    }
+}
+
+private func model(_ id: String) -> Rafiki_V1_ModelRow {
+    Rafiki_V1_ModelRow.with {
+        $0.id = id
+        $0.name = id
+    }
+}
+
+private func executor(
+    _ id: String,
+    eligible: Bool = true,
+    connected: Bool = true,
+    reason: String = "",
+    roots: [String] = []
+) -> Rafiki_V1_ExecutorRow {
+    Rafiki_V1_ExecutorRow.with {
+        $0.id = id
+        $0.machine = id
+        $0.eligible = eligible
+        $0.connected = connected
+        $0.reason = reason
+        $0.roots = roots
+    }
+}
+
+private func lists(
+    presets: [Rafiki_V1_PresetRow] = [],
+    models: [Rafiki_V1_ModelRow] = [],
+    executors: [Rafiki_V1_ExecutorRow] = []
+) -> @Sendable (StubServer.Request) throws -> StubServer.Answer {
+    { request in
+        switch request.method {
+        case "ListPresets":
+            return try .unary(
+                Rafiki_V1_ListPresetsResponse.with { $0.rows = presets })
+        case "ListModels":
+            return try .unary(
+                Rafiki_V1_ListModelsResponse.with { $0.models = models })
+        case "ListExecutors":
+            return try .unary(
+                Rafiki_V1_ListExecutorsResponse.with { $0.rows = executors })
+        default:
+            return .proxyError(500)
+        }
+    }
+}
+
+@MainActor
+@Suite struct SpawnFormTests {
+    private func waitUntil(
+        _ timeout: Duration = .seconds(5), _ condition: @MainActor () -> Bool
+    ) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+
+    @Test func aPresetSetsTheKind() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await StubServer(lists(presets: [preset("review", kind: "claude")]))
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        await form.load()
+        #expect(form.effectiveKind == "fundi")
+        form.kind = "claude"
+        #expect(form.effectiveKind == "claude")
+        form.preset = "review"
+        #expect(form.effectiveKind == "claude")
+        form.preset = nil
+        #expect(form.effectiveKind == "claude")
+        form.kind = "fundi"
+        #expect(form.effectiveKind == "fundi")
+    }
+
+    @Test func changingKindDropsWhatIsNotOffered() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await StubServer { request in
+            switch request.method {
+            case "ListPresets":
+                return try .unary(Rafiki_V1_ListPresetsResponse())
+            case "ListModels":
+                let body = try request.message(Rafiki_V1_ListModelsRequest.self)
+                let rows =
+                    body.kind == "claude"
+                    ? [model("shared"), model("claude-only")]
+                    : [model("shared"), model("fundi-only")]
+                return try .unary(Rafiki_V1_ListModelsResponse.with { $0.models = rows })
+            case "ListExecutors":
+                let body = try request.message(Rafiki_V1_ListExecutorsRequest.self)
+                let rows = body.kind == "claude" ? [executor("claude-exec")] : [executor("fundi-exec")]
+                return try .unary(Rafiki_V1_ListExecutorsResponse.with { $0.rows = rows })
+            default:
+                return .proxyError(500)
+            }
+        }
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        await form.load()
+        #expect(form.models.map(\.id) == ["shared", "fundi-only"])
+        #expect(form.executors.map(\.id) == ["fundi-exec"])
+        form.model = "shared"
+        form.executorID = "fundi-exec"
+        form.kind = "claude"
+        #expect(
+            await waitUntil {
+                form.models.map(\.id) == ["shared", "claude-only"]
+                    && form.executors.map(\.id) == ["claude-exec"]
+            })
+        #expect(form.model == "shared")
+        #expect(form.executorID == nil)
+        form.model = "claude-only"
+        form.kind = "fundi"
+        #expect(await waitUntil { form.models.map(\.id) == ["shared", "fundi-only"] })
+        #expect(form.model == "")
+    }
+
+    @Test func aSlowOldListIsIgnored() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let gate = DispatchSemaphore(value: 0)
+        let claudeSeen = Mutex(false)
+        let server = try await GatedServer { request in
+            switch request.method {
+            case "ListPresets":
+                return try .unary(Rafiki_V1_ListPresetsResponse())
+            case "ListModels":
+                let body = try request.message(Rafiki_V1_ListModelsRequest.self)
+                if body.kind == "claude" {
+                    claudeSeen.withLock { $0 = true }
+                    gate.wait()
+                    return try .unary(
+                        Rafiki_V1_ListModelsResponse.with { $0.models = [model("claude-model")] })
+                }
+                return try .unary(
+                    Rafiki_V1_ListModelsResponse.with { $0.models = [model("fundi-model")] })
+            case "ListExecutors":
+                return try .unary(Rafiki_V1_ListExecutorsResponse())
+            default:
+                return .proxyError(500)
+            }
+        }
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        form.kind = "claude"
+        #expect(await waitUntil { claudeSeen.withLock { $0 } })
+        form.kind = "fundi"
+        #expect(await waitUntil { form.models.map(\.id) == ["fundi-model"] })
+        gate.signal()
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(form.models.map(\.id) == ["fundi-model"])
+    }
+
+    @Test func theRequestCarriesOnlyWhatWasTyped() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let captured = Mutex<[Rafiki_V1_SpawnRequest]>([])
+        let server = try await StubServer { request in
+            switch request.method {
+            case "ListPresets":
+                return try .unary(
+                    Rafiki_V1_ListPresetsResponse.with { $0.rows = [preset("review", kind: "claude")] })
+            case "ListModels":
+                return try .unary(Rafiki_V1_ListModelsResponse())
+            case "ListExecutors":
+                return try .unary(Rafiki_V1_ListExecutorsResponse())
+            case "Spawn":
+                let body = try request.message(Rafiki_V1_SpawnRequest.self)
+                captured.withLock { $0.append(body) }
+                return try .unary(Rafiki_V1_SpawnResponse.with { $0.childID = "c1" })
+            default:
+                return .proxyError(500)
+            }
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let bare = SpawnForm(client: client, defaults: fixture.defaults, server: UUID())
+        bare.cwd = "/work"
+        await bare.submit()
+        let first = try #require(captured.withLock { $0.first })
+        #expect(first.cwd == "/work")
+        #expect(first.kind == "fundi")
+        #expect(first.preset == "")
+        #expect(first.name == "")
+        #expect(first.model == "")
+        #expect(first.executors.isEmpty)
+        #expect(!first.hasMaxCost)
+        #expect(server.requests.filter { $0.method == "Send" }.isEmpty)
+
+        let full = SpawnForm(client: client, defaults: fixture.defaults, server: UUID())
+        await full.load()
+        full.preset = "review"
+        full.cwd = "/work/project"
+        full.name = "builder"
+        full.model = "anthropic/model"
+        full.executorID = "exec-1"
+        full.budget = "25"
+        await full.submit()
+        let second = try #require(captured.withLock { $0.count == 2 ? $0[1] : nil })
+        #expect(second.cwd == "/work/project")
+        #expect(second.preset == "review")
+        #expect(second.kind == "")
+        #expect(second.name == "builder")
+        #expect(second.model == "anthropic/model")
+        #expect(second.executors == ["exec-1"])
+        #expect(second.hasMaxCost)
+        #expect(second.maxCost == 25)
+    }
+
+    @Test func zeroAndNonsenseBudgetsAreRefused() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await StubServer(lists())
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        form.cwd = "/work"
+        for text in ["0", "0.0", "-5", "abc", "1..2", "NaN", "inf"] {
+            form.budget = text
+            #expect(form.problem != nil, "\(text)")
+        }
+        form.budget = "0"
+        #expect(form.problem?.lowercased().contains("empty") == true)
+        await form.submit()
+        #expect(server.requests.filter { $0.method == "Spawn" }.isEmpty)
+        for text in ["", "5", "12.5"] {
+            form.budget = text
+            #expect(form.problem == nil, "\(text)")
+        }
+        form.budget = "0"
+        form.cwd = ""
+        #expect(form.problem != nil)
+        form.cwd = "relative/path"
+        #expect(form.problem != nil)
+        form.cwd = "/work"
+        form.budget = ""
+        #expect(form.problem == nil)
+    }
+
+    @Test func aFailedPromptDoesNotSpawnAgain() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let spawnCount = Mutex(0)
+        let sendCount = Mutex(0)
+        let sent = Mutex<Rafiki_V1_SendRequest?>(nil)
+        let server = try await StubServer { request in
+            switch request.method {
+            case "Spawn":
+                spawnCount.withLock { $0 += 1 }
+                return try .unary(
+                    Rafiki_V1_SpawnResponse.with {
+                        $0.childID = "c1"
+                        $0.warnings = ["no home executor"]
+                    })
+            case "Send":
+                let count = sendCount.withLock {
+                    $0 += 1
+                    return $0
+                }
+                let body = try request.message(Rafiki_V1_SendRequest.self)
+                sent.withLock { $0 = body }
+                if count == 1 {
+                    return try .error(503, code: "unavailable")
+                }
+                return try .unary(Rafiki_V1_SendResponse())
+            default:
+                return .proxyError(500)
+            }
+        }
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        form.cwd = "/work"
+        form.prompt = "hello"
+        await form.submit()
+        #expect(spawnCount.withLock { $0 } == 1)
+        #expect(sendCount.withLock { $0 } == 1)
+        #expect(form.spawned?.childID == "c1")
+        #expect(form.spawned?.warnings == ["no home executor"])
+        #expect(form.spawned?.promptError != nil)
+        #expect(form.prompt == "hello")
+        let first = try #require(sent.withLock { $0 })
+        #expect(first.childID == "c1")
+        #expect(first.mode == .prompt)
+        #expect(first.blocks.first?.text.text == "hello")
+        await form.retryPrompt()
+        #expect(spawnCount.withLock { $0 } == 1)
+        #expect(sendCount.withLock { $0 } == 2)
+        #expect(form.spawned?.promptError == nil)
+        await form.submit()
+        #expect(spawnCount.withLock { $0 } == 1)
+    }
+
+    @Test func aLostSpawnIsNotRetried() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let cases: [(Int, String, Int)] = [
+            (503, "unavailable", 0),
+            (504, "deadline_exceeded", 0),
+        ]
+        for (status, code, _) in cases {
+            let spawnCount = Mutex(0)
+            let server = try await StubServer { request in
+                guard request.method == "Spawn" else { return .proxyError(500) }
+                spawnCount.withLock { $0 += 1 }
+                return try .error(status, code: code)
+            }
+            let form = SpawnForm(
+                client: try RafikiClient(baseURL: server.url, token: "t"),
+                defaults: fixture.defaults, server: UUID())
+            form.cwd = "/work"
+            await form.submit()
+            #expect(
+                form.error
+                    == "The agent may have been created. Check the list before trying again.")
+            #expect(form.spawned == nil)
+            #expect(spawnCount.withLock { $0 } == 1)
+            try await Task.sleep(for: .milliseconds(150))
+            #expect(spawnCount.withLock { $0 } == 1)
+        }
+    }
+
+    @Test func submitTwiceSpawnsOnce() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let gate = DispatchSemaphore(value: 0)
+        let spawnSeen = Mutex(false)
+        let spawnCount = Mutex(0)
+        let server = try await GatedServer { request in
+            guard request.method == "Spawn" else { return .proxyError(500) }
+            spawnCount.withLock { $0 += 1 }
+            spawnSeen.withLock { $0 = true }
+            gate.wait()
+            return try .unary(Rafiki_V1_SpawnResponse.with { $0.childID = "c1" })
+        }
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        form.cwd = "/work"
+        let first = Task { await form.submit() }
+        #expect(await waitUntil { spawnSeen.withLock { $0 } && form.isSpawning })
+        await form.submit()
+        gate.signal()
+        await first.value
+        #expect(spawnCount.withLock { $0 } == 1)
+        #expect(form.spawned?.childID == "c1")
+        await form.submit()
+        #expect(spawnCount.withLock { $0 } == 1)
+    }
+
+    @Test func oneFailedListLeavesTheOthers() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await StubServer { request in
+            switch request.method {
+            case "ListPresets":
+                return try .unary(
+                    Rafiki_V1_ListPresetsResponse.with { $0.rows = [preset("review", kind: "fundi")] })
+            case "ListModels":
+                return try .error(500, code: "internal")
+            case "ListExecutors":
+                return try .unary(
+                    Rafiki_V1_ListExecutorsResponse.with { $0.rows = [executor("exec-1")] })
+            default:
+                return .proxyError(500)
+            }
+        }
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        await form.load()
+        #expect(form.presets.map(\.name) == ["review"])
+        #expect(form.models.isEmpty)
+        #expect(form.executors.map(\.id) == ["exec-1"])
+        #expect(form.loadError != nil)
+    }
+
+    @Test func recentDirectoriesArePerServer() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await StubServer { request in
+            guard request.method == "Spawn" else { return .proxyError(500) }
+            return try .unary(Rafiki_V1_SpawnResponse.with { $0.childID = "c1" })
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let serverA = UUID()
+        let serverB = UUID()
+        let failedServer = try await StubServer { request in
+            guard request.method == "Spawn" else { return .proxyError(500) }
+            return try .error(500, code: "internal")
+        }
+        let failing = SpawnForm(
+            client: try RafikiClient(baseURL: failedServer.url, token: "t"),
+            defaults: fixture.defaults, server: serverA)
+        failing.cwd = "/failed"
+        await failing.submit()
+        #expect(failing.recentDirectories.isEmpty)
+
+        for index in 1...10 {
+            let form = SpawnForm(
+                client: client, defaults: fixture.defaults, server: serverA)
+            form.cwd = "/dir\(index)"
+            await form.submit()
+            #expect(form.recentDirectories.first == "/dir\(index)")
+        }
+        let loadedA = SpawnForm(
+            client: client, defaults: fixture.defaults, server: serverA)
+        #expect(loadedA.recentDirectories.count == 8)
+        #expect(loadedA.recentDirectories.first == "/dir10")
+        #expect(loadedA.recentDirectories.last == "/dir3")
+        #expect(!loadedA.recentDirectories.contains("/failed"))
+        let loadedB = SpawnForm(
+            client: client, defaults: fixture.defaults, server: serverB)
+        #expect(loadedB.recentDirectories.isEmpty)
+    }
+}

@@ -1,0 +1,442 @@
+import Foundation
+import Observation
+import RafikiSDK
+
+private struct SpawnListError: Error {
+    let message: String
+}
+
+/// The new-agent form's state and rules. The view only binds to it: what the
+/// form sends, when it refuses, and what the lists mean live here.
+@MainActor @Observable
+public final class SpawnForm {
+    /// The chosen preset's name, or nil for a direct spawn.
+    public var preset: String? {
+        didSet {
+            guard preset != oldValue else { return }
+            let before = Self.resolvedKind(preset: oldValue, kind: kind, presets: presets)
+            let after = effectiveKind
+            if after != before { reloadLists(for: after) }
+        }
+    }
+    /// The direct spawn kind. Ignored while a preset with a kind is chosen.
+    public var kind: String {
+        didSet {
+            guard kind != oldValue else { return }
+            let before = Self.resolvedKind(preset: preset, kind: oldValue, presets: presets)
+            let after = effectiveKind
+            if after != before { reloadLists(for: after) }
+        }
+    }
+    public var model: String = ""
+    public var cwd: String = ""
+    public var name: String = ""
+    public var budget: String = ""
+    public var prompt: String = ""
+    /// The executor to pin, or nil to let the daemon choose.
+    public var executorID: String?
+    public private(set) var presets: [Rafiki_V1_PresetRow] = []
+    public private(set) var models: [Rafiki_V1_ModelRow] = []
+    public private(set) var executors: [Rafiki_V1_ExecutorRow] = []
+    public private(set) var loadError: String?
+    public private(set) var isSpawning: Bool = false
+    public private(set) var error: String?
+    public private(set) var spawned: (childID: String, warnings: [String], promptError: String?)?
+    /// Replaced when a new session opens: the old client is shut down.
+    public var client: RafikiClient {
+        didSet {
+            if client !== oldValue { oldValue.shutdown() }
+        }
+    }
+    /// The last directories used on this server, most recent first.
+    public private(set) var recentDirectories: [String]
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let server: UUID
+    @ObservationIgnored private var listGeneration = 0
+    @ObservationIgnored private var listTask: Task<Void, Never>?
+    @ObservationIgnored private var isRetryingPrompt = false
+
+    public init(client: RafikiClient, defaults: UserDefaults, server: UUID) {
+        self.client = client
+        self.defaults = defaults
+        self.server = server
+        self.preset = nil
+        self.kind = "fundi"
+        self.executorID = nil
+        self.recentDirectories = Self.loadRecentDirectories(defaults: defaults, server: server)
+    }
+
+    isolated deinit {
+        listTask?.cancel()
+    }
+
+    /// The kind the spawn will use: the preset's kind when it has one, else
+    /// `fundi`; the direct kind when there is no preset.
+    public var effectiveKind: String {
+        Self.resolvedKind(preset: preset, kind: kind, presets: presets)
+    }
+
+    /// Why the form cannot be submitted, or nil when it can.
+    public var problem: String? {
+        if isSpawning { return "Spawning..." }
+        if spawned != nil { return "The agent has already been created." }
+        let directory = cwd.trimmingCharacters(in: .whitespacesAndNewlines)
+        if directory.isEmpty { return "Enter the working directory on the executor." }
+        if !directory.hasPrefix("/") {
+            return "The working directory must start with / and is a path on the executor."
+        }
+        if let budgetProblem = Self.budgetProblem(budget) { return budgetProblem }
+        return nil
+    }
+
+    /// The directory suggestions the form offers: the server's recent
+    /// directories, then the roots an executor advertises.
+    public var directorySuggestions: [String] {
+        var seen = Set<String>()
+        var result: [String] = []
+        for directory in recentDirectories where seen.insert(directory).inserted {
+            result.append(directory)
+        }
+        let ordered = executors.sorted { left, right in
+            let leftPinned = left.id == executorID
+            let rightPinned = right.id == executorID
+            if leftPinned != rightPinned { return leftPinned }
+            return left.id < right.id
+        }
+        for executor in ordered {
+            for root in executor.roots {
+                let trimmed = root.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+                result.append(trimmed)
+            }
+        }
+        return result
+    }
+
+    /// The label an executor row shows: its machine name or id, marked when
+    /// disconnected and carrying its exclusion reason when not eligible.
+    public static func executorTitle(_ row: Rafiki_V1_ExecutorRow) -> String {
+        let machine = row.machine.trimmingCharacters(in: .whitespacesAndNewlines)
+        var title = machine.isEmpty ? row.id : machine
+        if !row.connected { title += " (disconnected)" }
+        if !row.eligible {
+            let reason = row.reason.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !reason.isEmpty { title += " - \(reason)" }
+        }
+        return title
+    }
+
+    /// The three lists, in parallel. One failing leaves the others.
+    public func load() async {
+        listTask?.cancel()
+        listGeneration += 1
+        let generation = listGeneration
+        let client = self.client
+        let kindUsed = effectiveKind
+        async let presetsResult = Self.fetchPresets(client: client)
+        async let modelsResult = Self.fetchModels(client: client, kind: kindUsed)
+        async let executorsResult = Self.fetchExecutors(client: client, kind: kindUsed)
+        let (fetchedPresets, fetchedModels, fetchedExecutors) = await (
+            presetsResult, modelsResult, executorsResult
+        )
+        guard listGeneration == generation else { return }
+        var failures: [String] = []
+        var reloadFor: String?
+        switch fetchedPresets {
+        case .success(let rows):
+            let before = effectiveKind
+            presets = rows
+            let after = effectiveKind
+            if after != before { reloadFor = after }
+        case .failure(let failure):
+            failures.append(failure.message)
+        }
+        switch fetchedModels {
+        case .success(let rows):
+            applyModels(rows)
+        case .failure(let failure):
+            failures.append(failure.message)
+        }
+        switch fetchedExecutors {
+        case .success(let rows):
+            applyExecutors(rows)
+        case .failure(let failure):
+            failures.append(failure.message)
+        }
+        loadError = failures.isEmpty ? nil : failures.joined(separator: "\n")
+        if let reloadFor, reloadFor != kindUsed {
+            reloadLists(for: reloadFor)
+        }
+    }
+
+    public func submit() async {
+        guard !isSpawning, spawned == nil else { return }
+        guard problem == nil, let request = spawnRequest() else { return }
+        isSpawning = true
+        error = nil
+        defer { isSpawning = false }
+        let response: Rafiki_V1_SpawnResponse
+        do {
+            response = try await SpawnCalls.spawn(client: client, request: request)
+        } catch is CancellationError {
+            error = "The spawn was cancelled."
+            return
+        } catch let rafiki as RafikiError {
+            error = Self.spawnFailure(rafiki)
+            return
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
+        rememberDirectory(cwd)
+        spawned = (response.childID, response.warnings, nil)
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let promptFailure = await sendPrompt(childID: response.childID, text: prompt)
+        spawned = (response.childID, response.warnings, promptFailure)
+    }
+
+    public func retryPrompt() async {
+        guard let current = spawned, current.promptError != nil, !isRetryingPrompt else { return }
+        let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        isRetryingPrompt = true
+        defer { isRetryingPrompt = false }
+        let failure = await sendPrompt(childID: current.childID, text: prompt)
+        guard let latest = spawned, latest.childID == current.childID else { return }
+        spawned = (current.childID, current.warnings, failure)
+    }
+
+    private func reloadLists(for kind: String) {
+        listTask?.cancel()
+        listGeneration += 1
+        let generation = listGeneration
+        let client = self.client
+        listTask = Task { @MainActor [weak self] in
+            async let modelsResult = Self.fetchModels(client: client, kind: kind)
+            async let executorsResult = Self.fetchExecutors(client: client, kind: kind)
+            let (fetchedModels, fetchedExecutors) = await (modelsResult, executorsResult)
+            guard let self, self.listGeneration == generation else { return }
+            var failures: [String] = []
+            switch fetchedModels {
+            case .success(let rows):
+                self.applyModels(rows)
+            case .failure(let failure):
+                failures.append(failure.message)
+            }
+            switch fetchedExecutors {
+            case .success(let rows):
+                self.applyExecutors(rows)
+            case .failure(let failure):
+                failures.append(failure.message)
+            }
+            self.loadError = failures.isEmpty ? nil : failures.joined(separator: "\n")
+        }
+    }
+
+    private func applyModels(_ rows: [Rafiki_V1_ModelRow]) {
+        models = rows
+        let chosen = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !chosen.isEmpty, !rows.contains(where: { $0.id == chosen }) {
+            model = ""
+        }
+    }
+
+    private func applyExecutors(_ rows: [Rafiki_V1_ExecutorRow]) {
+        executors = rows
+        if let chosen = executorID,
+            !rows.contains(where: { $0.id == chosen && $0.eligible })
+        {
+            executorID = nil
+        }
+    }
+
+    private func spawnRequest() -> Rafiki_V1_SpawnRequest? {
+        guard let directory = Self.clean(cwd) else { return nil }
+        var request = Rafiki_V1_SpawnRequest()
+        request.cwd = directory
+        if let chosenPreset = Self.clean(preset) {
+            request.preset = chosenPreset
+        } else {
+            request.kind = effectiveKind
+        }
+        if Self.clean(name) != nil { request.name = name }
+        if Self.clean(model) != nil { request.model = model }
+        if let chosenExecutor = Self.clean(executorID) {
+            request.executors = [chosenExecutor]
+        }
+        if let cost = Self.parsedBudget(budget) {
+            request.maxCost = cost
+        }
+        return request
+    }
+
+    private func sendPrompt(childID: String, text: String) async -> String? {
+        do {
+            _ = try await SpawnCalls.sendPrompt(client: client, childID: childID, text: text)
+            return nil
+        } catch is CancellationError {
+            return "The prompt was not sent."
+        } catch let rafiki as RafikiError {
+            return rafiki.message.isEmpty ? "The prompt was not sent." : rafiki.message
+        } catch {
+            return error.localizedDescription
+        }
+    }
+
+    private func rememberDirectory(_ text: String) {
+        guard let directory = Self.clean(text) else { return }
+        var updated = recentDirectories.filter { $0 != directory }
+        updated.insert(directory, at: 0)
+        if updated.count > 8 { updated = Array(updated.prefix(8)) }
+        recentDirectories = updated
+        defaults.set(updated, forKey: Self.recentKey(server))
+    }
+
+    private static func resolvedKind(
+        preset: String?, kind: String, presets: [Rafiki_V1_PresetRow]
+    ) -> String {
+        guard let name = clean(preset) else { return kind }
+        guard let row = presets.first(where: { $0.name == name }) else { return "fundi" }
+        let rowKind = row.kind.trimmingCharacters(in: .whitespacesAndNewlines)
+        return rowKind.isEmpty ? "fundi" : rowKind
+    }
+
+    private static func clean(_ text: String?) -> String? {
+        guard let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !trimmed.isEmpty
+        else { return nil }
+        return trimmed
+    }
+
+    private static func parsedBudget(_ text: String) -> Double? {
+        guard let typed = clean(text) else { return nil }
+        let formatter = NumberFormatter()
+        formatter.locale = Locale.current
+        formatter.numberStyle = .decimal
+        formatter.isLenient = false
+        guard let number = formatter.number(from: typed) else { return nil }
+        let value = number.doubleValue
+        guard value.isFinite else { return nil }
+        return value
+    }
+
+    private static func budgetProblem(_ text: String) -> String? {
+        guard clean(text) != nil else { return nil }
+        guard let value = parsedBudget(text) else {
+            return "Enter a budget above 0. Leave it empty for no limit."
+        }
+        if value == 0 { return "A budget of 0 spends nothing. Leave it empty for no limit." }
+        if value < 0 { return "Enter a budget above 0. Leave it empty for no limit." }
+        return nil
+    }
+
+    private static func spawnFailure(_ error: RafikiError) -> String {
+        switch error.kind {
+        case .unavailable, .other(.deadlineExceeded):
+            return "The agent may have been created. Check the list before trying again."
+        default:
+            return error.message.isEmpty ? "The spawn failed." : error.message
+        }
+    }
+
+    private static func recentKey(_ server: UUID) -> String {
+        "recentDirectories.\(server.uuidString)"
+    }
+
+    private static func loadRecentDirectories(defaults: UserDefaults, server: UUID) -> [String] {
+        defaults.stringArray(forKey: recentKey(server)) ?? []
+    }
+
+    private nonisolated static func fetchPresets(
+        client: RafikiClient
+    ) async -> Result<[Rafiki_V1_PresetRow], SpawnListError> {
+        do {
+            return .success(try await SpawnCalls.presets(client))
+        } catch {
+            return .failure(
+                SpawnListError(message: Self.message(for: error, fallback: "The presets did not load.")))
+        }
+    }
+
+    private nonisolated static func fetchModels(
+        client: RafikiClient, kind: String
+    ) async -> Result<[Rafiki_V1_ModelRow], SpawnListError> {
+        do {
+            return .success(try await SpawnCalls.models(client, kind: kind))
+        } catch {
+            return .failure(
+                SpawnListError(message: Self.message(for: error, fallback: "The models did not load.")))
+        }
+    }
+
+    private nonisolated static func fetchExecutors(
+        client: RafikiClient, kind: String
+    ) async -> Result<[Rafiki_V1_ExecutorRow], SpawnListError> {
+        do {
+            return .success(try await SpawnCalls.executors(client, kind: kind))
+        } catch {
+            return .failure(
+                SpawnListError(message: Self.message(for: error, fallback: "The executors did not load.")))
+        }
+    }
+
+    private nonisolated static func message(for error: any Error, fallback: String) -> String {
+        if let rafiki = error as? RafikiError, !rafiki.message.isEmpty { return rafiki.message }
+        let described = error.localizedDescription
+        return described.isEmpty ? fallback : described
+    }
+}
+
+/// The unary calls, kept out of the main actor so their request closures are
+/// not isolated to it.
+private enum SpawnCalls {
+    static func presets(_ client: RafikiClient) async throws -> [Rafiki_V1_PresetRow] {
+        let response: Rafiki_V1_ListPresetsResponse = try await client.call { control in
+            await control.listPresets(request: Rafiki_V1_ListPresetsRequest())
+        }
+        return response.rows
+    }
+
+    static func models(_ client: RafikiClient, kind: String) async throws -> [Rafiki_V1_ModelRow] {
+        let response: Rafiki_V1_ListModelsResponse = try await client.call { control in
+            await control.listModels(
+                request: Rafiki_V1_ListModelsRequest.with { $0.kind = kind })
+        }
+        return response.models
+    }
+
+    static func executors(_ client: RafikiClient, kind: String) async throws -> [Rafiki_V1_ExecutorRow] {
+        let response: Rafiki_V1_ListExecutorsResponse = try await client.call { control in
+            await control.listExecutors(
+                request: Rafiki_V1_ListExecutorsRequest.with { $0.kind = kind })
+        }
+        return response.rows
+    }
+
+    static func spawn(
+        client: RafikiClient, request: Rafiki_V1_SpawnRequest
+    ) async throws -> Rafiki_V1_SpawnResponse {
+        try await client.call { control in
+            await control.spawn(request: request)
+        }
+    }
+
+    static func sendPrompt(
+        client: RafikiClient, childID: String, text: String
+    ) async throws -> Rafiki_V1_SendResponse {
+        try await client.call { control in
+            await control.send(
+                request: .with {
+                    $0.childID = childID
+                    $0.mode = .prompt
+                    $0.blocks = [
+                        Rafiki_V1_ContentBlock.with {
+                            $0.text = Rafiki_V1_TextBlock.with { $0.text = text }
+                        }
+                    ]
+                })
+        }
+    }
+}

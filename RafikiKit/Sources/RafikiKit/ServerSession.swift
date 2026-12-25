@@ -288,6 +288,8 @@ public final class ServerSession {
         }
         if isOnline {
             cachedAt = nil
+        } else if wasOnline, cachedAt == nil {
+            cachedAt = Date()
         }
         self.wasOnline = isOnline
     }

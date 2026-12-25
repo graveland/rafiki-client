@@ -837,6 +837,30 @@ private func waitUntil(
         await session.close()
     }
 
+    @Test func aLostConnectionDatesWhatIsDrawn() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let down = Mutex(false)
+        let server = try await StubServer { request in
+            if down.withLock({ $0 }) { return .proxyError(503) }
+            return try liveHandler(request)
+        }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let session = try await makeSession(server, profile, DiskCache(root: root))
+        session.resume()
+        #expect(await waitUntil { session.isOnline })
+        #expect(session.cachedAt == nil)
+
+        down.withLock { $0 = true }
+        session.resume()
+        #expect(await waitUntil { !session.isOnline && session.cachedAt != nil })
+        #expect(session.problem == nil)
+
+        down.withLock { $0 = false }
+        #expect(await waitUntil { session.isOnline && session.cachedAt == nil })
+        await session.close()
+    }
+
     @Test func aSignInStopFromLiveKeepsAnAge() async throws {
         let (parent, root) = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: parent) }

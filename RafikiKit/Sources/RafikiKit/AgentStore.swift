@@ -51,6 +51,7 @@ public final class AgentStore {
     /// Replaces whatever is running. What is held stays drawn and seeded.
     public func start() {
         task?.cancel()
+        wakes?.finish()
         runID += 1
         let generation = runID
         unlisted.removeAll()
@@ -58,6 +59,9 @@ public final class AgentStore {
         state = snapshot == nil ? .connecting : .reconnecting(attempt: 0)
         let (stream, continuation) = AsyncStream<Wake>.makeStream()
         wakes = continuation
+        for id in refreshWaiters.keys.sorted() {
+            continuation.yield(.refresh(id))
+        }
         let link = AgentLink(self)
         let client = self.client
         task = Task { @MainActor [link, client, generation, stream, continuation] in
@@ -313,7 +317,37 @@ private enum AgentRunner {
                 guard link.store?.isCurrent(generation) == true else { return }
                 let wait = backoff.next()
                 link.store?.setReconnecting(attempt: backoff.failures, generation: generation)
-                do { try await Task.sleep(for: wait) } catch { return }
+                timer.cancel()
+                timer.arm(until: ContinuousClock.now + wait)
+                var woke = false
+                while !Task.isCancelled {
+                    guard let wake = await iterator.next() else { return }
+                    switch wake {
+                    case .tick(let token):
+                        if token == timer.token { woke = true }
+                    case .refresh(let id):
+                        let outcome = await listReconcile()
+                        link.store?.completeRefresh(id)
+                        switch outcome {
+                        case .failed(let error):
+                            link.store?.fail(error, generation: generation)
+                            timer.cancel()
+                            return
+                        case .gone:
+                            timer.cancel()
+                            return
+                        case .ok:
+                            woke = true
+                        case .retryable:
+                            break
+                        }
+                    default:
+                        break
+                    }
+                    if woke { break }
+                }
+                timer.cancel()
+                guard woke, !Task.isCancelled else { return }
                 continue
             } catch {
                 link.store?.fail(
@@ -403,7 +437,37 @@ private enum AgentRunner {
             let wait = backoff.next()
             guard link.store?.isCurrent(generation) == true else { return }
             link.store?.setReconnecting(attempt: backoff.failures, generation: generation)
-            do { try await Task.sleep(for: wait) } catch { return }
+            timer.cancel()
+            timer.arm(until: ContinuousClock.now + wait)
+            var woke = false
+            while !Task.isCancelled {
+                guard let wake = await iterator.next() else { return }
+                switch wake {
+                case .tick(let token):
+                    if token == timer.token { woke = true }
+                case .refresh(let id):
+                    let outcome = await listReconcile()
+                    link.store?.completeRefresh(id)
+                    switch outcome {
+                    case .failed(let error):
+                        link.store?.fail(error, generation: generation)
+                        timer.cancel()
+                        return
+                    case .gone:
+                        timer.cancel()
+                        return
+                    case .ok:
+                        woke = true
+                    case .retryable:
+                        break
+                    }
+                default:
+                    break
+                }
+                if woke { break }
+            }
+            timer.cancel()
+            guard woke, !Task.isCancelled else { return }
         }
     }
 

@@ -339,4 +339,107 @@ private func waitUntil(
         store = nil
         #expect(await waitUntil { server.abandoned > 0 })
     }
+    @Test func refreshWhileTheFirstListKeepsFailingReturns() async throws {
+        let server = try await StubServer { request in
+            if isMethod(request, "listchildren") {
+                return .proxyError(503)
+            }
+            return try StubServer.Answer.stream([Rafiki_V1_Event](), .silent)
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let store = AgentStore(client: client)
+        store.start()
+        #expect(
+            await waitUntil {
+                if case .reconnecting = store.state { return true }
+                return false
+            })
+        let first = Mutex(false)
+        let second = Mutex(false)
+        let started = ContinuousClock.now
+        let firstTask = Task { @MainActor in
+            await store.refresh()
+            first.withLock { $0 = true }
+        }
+        let secondTask = Task { @MainActor in
+            await store.refresh()
+            second.withLock { $0 = true }
+        }
+        let bothReturned = await waitUntil(.seconds(1)) {
+            first.withLock { $0 } && second.withLock { $0 }
+        }
+        #expect(bothReturned)
+        #expect(ContinuousClock.now - started < .milliseconds(400))
+        store.stop()
+        firstTask.cancel()
+        secondTask.cancel()
+    }
+
+    @Test func refreshWhileStartIsAlsoCalledReturns() async throws {
+        let lists = Mutex(0)
+        let server = try await StubServer { request in
+            if isMethod(request, "listchildren") {
+                let number = lists.withLock {
+                    $0 += 1
+                    return $0
+                }
+                if number == 1 {
+                    Thread.sleep(forTimeInterval: 0.15)
+                }
+                return try StubServer.Answer.unary(
+                    listing([summary("c1", "one", latest: 1)]))
+            }
+            return try StubServer.Answer.stream([Rafiki_V1_Event](), .silent)
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let store = AgentStore(client: client)
+        store.start()
+        #expect(await waitUntil { listRequests(server) >= 1 })
+        let finished = Mutex(false)
+        let refreshTask = Task { @MainActor in
+            await store.refresh()
+            finished.withLock { $0 = true }
+        }
+        try? await Task.sleep(for: .milliseconds(50))
+        store.start()
+        #expect(await waitUntil(.seconds(2)) { finished.withLock { $0 } })
+        #expect(await waitUntil { store.state == .live })
+        store.stop()
+        refreshTask.cancel()
+    }
+
+    @Test func refreshDuringABackoffReturns() async throws {
+        let streams = Mutex(0)
+        let server = try await StubServer { request in
+            if isMethod(request, "listchildren") {
+                return try StubServer.Answer.unary(
+                    listing([summary("c1", "one", latest: 1)]))
+            }
+            let number = streams.withLock {
+                $0 += 1
+                return $0
+            }
+            return try StubServer.Answer.stream([Rafiki_V1_Event](), number == 1 ? .end : .silent)
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let store = AgentStore(client: client)
+        store.start()
+        #expect(await waitUntil { streamRequests(server) >= 1 })
+        #expect(
+            await waitUntil {
+                if case .reconnecting = store.state { return true }
+                return false
+            })
+        let finished = Mutex(false)
+        let started = ContinuousClock.now
+        let refreshTask = Task { @MainActor in
+            await store.refresh()
+            finished.withLock { $0 = true }
+        }
+        #expect(await waitUntil(.seconds(1)) { finished.withLock { $0 } })
+        #expect(ContinuousClock.now - started < .milliseconds(400))
+        #expect(await waitUntil { store.state == .live })
+        store.stop()
+        refreshTask.cancel()
+    }
 }

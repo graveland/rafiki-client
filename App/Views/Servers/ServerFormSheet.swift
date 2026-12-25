@@ -9,6 +9,7 @@ struct ServerFormSheet: View {
     var body: some View {
         NavigationStack {
             ServerFormView(
+                model: model,
                 editor: editor,
                 onSave: { await model.save(editor) },
                 onSaveAnyway: { await model.saveAnyway(editor) },

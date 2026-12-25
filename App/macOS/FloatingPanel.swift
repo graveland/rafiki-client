@@ -18,6 +18,10 @@
         /// Called when the panel hides through Escape or its close button.
         var onClose: (() -> Void)?
 
+        /// Asked on Escape or its close button before hiding. When set, the
+        /// panel waits for the owner to hide it; when nil it hides directly.
+        var onRequestClose: (() -> Void)?
+
         var isVisible: Bool { window?.isVisible ?? false }
 
         private let title: String
@@ -64,7 +68,7 @@
             panel.isReleasedWhenClosed = false
             panel.isMovableByWindowBackground = true
             panel.delegate = self
-            panel.onEscape = { [weak self] in self?.hide() }
+            panel.onEscape = { [weak self] in self?.requestClose() }
             if let minContentSize {
                 panel.contentMinSize = minContentSize
             }
@@ -97,10 +101,18 @@
             }
         }
 
+        private func requestClose() {
+            if let onRequestClose {
+                onRequestClose()
+            } else {
+                hide()
+            }
+        }
+
         // MARK: - NSWindowDelegate
 
         func windowShouldClose(_ sender: NSWindow) -> Bool {
-            hide()
+            requestClose()
             return false
         }
     }

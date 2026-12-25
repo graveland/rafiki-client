@@ -117,6 +117,50 @@ private func liveHandler(_ request: StubServer.Request) throws -> StubServer.Ans
     return try StubServer.Answer.error(404, code: "not_found")
 }
 
+private final class RequestGate: Sendable {
+    struct State: Sendable {
+        var blocking = false
+        var entered = 0
+        var released = false
+        var finished = false
+    }
+
+    let state = Mutex(State())
+
+    func blockIfRequested() {
+        let blocked = state.withLock { state in
+            guard state.blocking else { return false }
+            state.blocking = false
+            state.entered += 1
+            return true
+        }
+        guard blocked else { return }
+        while !state.withLock({ $0.released }) {
+            Thread.sleep(forTimeInterval: 0.005)
+        }
+        state.withLock { $0.finished = true }
+    }
+
+    func startBlocking() {
+        state.withLock { $0.blocking = true }
+    }
+
+    func release() {
+        state.withLock { $0.released = true }
+    }
+}
+
+private func epochMismatchAnswer(_ request: StubServer.Request) throws -> StubServer.Answer {
+    var answer: StubServer.Answer
+    if isMethod(request, "listchildren") {
+        answer = try StubServer.Answer.unary(listing([]))
+    } else {
+        answer = try StubServer.Answer.stream([Rafiki_V1_QuestionChange](), .silent)
+    }
+    answer.headers["Rafiki-Protocol"] = "42"
+    return answer
+}
+
 @MainActor
 private func waitUntil(
     _ timeout: Duration = .seconds(5), _ condition: @MainActor () -> Bool
@@ -862,6 +906,127 @@ private func waitUntil(
             .contentModificationDate
         #expect(abs((date ?? .distantPast).timeIntervalSince(old)) < 1)
         #expect(await cache.questions(server: profile.id)?.value.count == 2)
+        await session.close()
+    }
+
+    @Test func signInNeededSurvivesAResumeUntilAStoreIsLive() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let gate = RequestGate()
+        let server = try await StubServer { _ in
+            gate.blockIfRequested()
+            return try StubServer.Answer.error(401, code: "unauthenticated")
+        }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let session = try await makeSession(
+            server, profile, cache, resumeDelay: .milliseconds(20))
+        session.resume()
+        #expect(await waitUntil { session.problem == .signInNeeded })
+        gate.startBlocking()
+        session.resume()
+        #expect(await waitUntil { gate.state.withLock { $0.entered } > 0 })
+        #expect(session.problem == .signInNeeded)
+        gate.release()
+        #expect(await waitUntil { gate.state.withLock { $0.finished } })
+        await session.close()
+    }
+
+    @Test func epochMismatchSurvivesAResumeUntilAStoreIsLive() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let gate = RequestGate()
+        let server = try await StubServer { request in
+            gate.blockIfRequested()
+            return try epochMismatchAnswer(request)
+        }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let session = try await makeSession(
+            server, profile, cache, resumeDelay: .milliseconds(20))
+        session.resume()
+        #expect(
+            await waitUntil {
+                session.problem == .epochMismatch(app: RafikiProtocol.epoch, daemon: 42)
+            })
+        gate.startBlocking()
+        session.resume()
+        #expect(await waitUntil { gate.state.withLock { $0.entered } > 0 })
+        #expect(session.problem == .epochMismatch(app: RafikiProtocol.epoch, daemon: 42))
+        gate.release()
+        #expect(await waitUntil { gate.state.withLock { $0.finished } })
+        await session.close()
+    }
+
+    @Test func signInNeededClearsWhenAStoreReachesLive() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let calls = Mutex(0)
+        let server = try await StubServer { request in
+            if isMethod(request, "listchildren") {
+                let call = calls.withLock { value in
+                    value += 1
+                    return value
+                }
+                if call == 1 {
+                    return try StubServer.Answer.error(401, code: "unauthenticated")
+                }
+                return try StubServer.Answer.unary(listing([summary("c1")]))
+            }
+            if isMethod(request, "streamevents") {
+                return try StubServer.Answer.stream([Rafiki_V1_Event](), .silent)
+            }
+            if isMethod(request, "watchquestions") {
+                return try StubServer.Answer.stream([snapshotEnd()], .silent)
+            }
+            return try StubServer.Answer.error(404, code: "not_found")
+        }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let session = try await makeSession(
+            server, profile, cache, resumeDelay: .milliseconds(20))
+        session.resume()
+        #expect(await waitUntil { session.problem == .signInNeeded })
+        session.resume()
+        #expect(await waitUntil { session.problem == nil && session.agents.state == .live })
+        await session.close()
+    }
+
+    @Test func aTransientProblemClearsOnResume() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let calls = Mutex(0)
+        let server = try await StubServer { request in
+            if isMethod(request, "listchildren") {
+                let call = calls.withLock { value in
+                    value += 1
+                    return value
+                }
+                if call == 1 {
+                    return try StubServer.Answer.error(500, code: "internal")
+                }
+                return try StubServer.Answer.unary(listing([summary("c1")]))
+            }
+            if isMethod(request, "streamevents") {
+                return try StubServer.Answer.stream([Rafiki_V1_Event](), .silent)
+            }
+            if isMethod(request, "watchquestions") {
+                return try StubServer.Answer.stream([snapshotEnd()], .silent)
+            }
+            return try StubServer.Answer.error(404, code: "not_found")
+        }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let session = try await makeSession(
+            server, profile, cache, resumeDelay: .milliseconds(20))
+        session.resume()
+        #expect(
+            await waitUntil {
+                if case .other = session.problem { return true }
+                return false
+            })
+        session.resume()
+        #expect(await waitUntil { session.problem == nil && session.agents.state == .live })
         await session.close()
     }
 

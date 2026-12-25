@@ -16,6 +16,16 @@
 
         /// The question the popup panel shows while it is visible.
         private(set) var popupQuestionID: String?
+        /// Whether the popup's question sheet holds unsent typed text.
+        private(set) var popupHasTypedText = false
+        /// The popup action waiting for the operator to discard typed text.
+        private(set) var pendingPopupDiscard: PopupDiscardAction?
+
+        /// A popup action that discards the question sheet's typed text when confirmed.
+        enum PopupDiscardAction: Equatable {
+            case close
+            case openAgent(String)
+        }
 
         @ObservationIgnored private weak var owner: AppModel?
         @ObservationIgnored private weak var session: ServerSession?
@@ -26,6 +36,7 @@
         @ObservationIgnored private let quickPromptPanel: FloatingPanel
         @ObservationIgnored private weak var mainWindow: NSWindow?
         @ObservationIgnored private var windowOpener: (@MainActor () -> Void)?
+        @ObservationIgnored private var wakeObserver: NSObjectProtocol?
 
         init(defaults: UserDefaults) {
             self.defaults = defaults
@@ -50,7 +61,31 @@
             hotkeyCenter.onQuickPrompt = { [weak self] in self?.showQuickPrompt() }
             notifier.onScreenQuestion = { [weak self] in self?.onScreenQuestionID }
             notifier.onOpen = { [weak self] id in self?.openNotification(id) }
-            questionPopupPanel.onClose = { [weak self] in self?.popupQuestionID = nil }
+            questionPopupPanel.onClose = { [weak self] in
+                self?.popupQuestionID = nil
+                self?.popupHasTypedText = false
+                self?.pendingPopupDiscard = nil
+            }
+            questionPopupPanel.onRequestClose = { [weak self] in
+                self?.requestCloseQuestionPopup()
+            }
+            if wakeObserver == nil {
+                wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+                    forName: NSWorkspace.didWakeNotification,
+                    object: nil,
+                    queue: .main
+                ) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.owner?.resumeActive()
+                    }
+                }
+            }
+        }
+
+        isolated deinit {
+            if let wakeObserver {
+                NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            }
         }
 
         func installWindowOpener(_ open: @escaping @MainActor () -> Void) {
@@ -92,6 +127,7 @@
             session = nil
             quickPrompt.client = nil
             guard !replacing else { return }
+            quickPrompt.clear()
             let ids = planner.forgetAll()
             if !ids.isEmpty {
                 notifier.withdraw(ids: ids)
@@ -151,10 +187,15 @@
         private func openNotification(_ id: String) {
             guard let owner else { return }
             if !owner.openQuestionFromAlert(id) {
-                planner.forget(id)
-                if let clean = QuestionAlerts.normalizedID(id) {
-                    notifier.withdraw(ids: [clean])
-                }
+                discardQuestionAlert(id)
+            }
+        }
+
+        /// Forgets a clicked alert and withdraws its delivered notification.
+        func discardQuestionAlert(_ id: String) {
+            planner.forget(id)
+            if let clean = QuestionAlerts.normalizedID(id) {
+                notifier.withdraw(ids: [clean])
             }
         }
 
@@ -166,15 +207,58 @@
         }
 
         func hideQuestionPopup() {
+            pendingPopupDiscard = nil
             questionPopupPanel.hide()
             popupQuestionID = nil
+            popupHasTypedText = false
+        }
+
+        func setPopupHasTypedText(_ hasTypedText: Bool) {
+            popupHasTypedText = hasTypedText
+        }
+
+        func requestCloseQuestionPopup() {
+            if popupHasTypedText {
+                pendingPopupDiscard = .close
+            } else {
+                hideQuestionPopup()
+            }
+        }
+
+        func requestOpenAgentFromQuestionPopup(_ agentID: String) {
+            if popupHasTypedText {
+                pendingPopupDiscard = .openAgent(agentID)
+            } else {
+                performPopupDiscardAction(.openAgent(agentID))
+            }
+        }
+
+        func confirmPopupDiscard() {
+            guard let action = pendingPopupDiscard else { return }
+            pendingPopupDiscard = nil
+            performPopupDiscardAction(action)
+        }
+
+        func cancelPopupDiscard() {
+            pendingPopupDiscard = nil
+        }
+
+        private func performPopupDiscardAction(_ action: PopupDiscardAction) {
+            switch action {
+            case .close:
+                hideQuestionPopup()
+            case .openAgent(let id):
+                hideQuestionPopup()
+                owner?.selectAgent(id)
+                revealMainWindow()
+            }
         }
 
         // MARK: - Quick prompt
 
         func showQuickPrompt() {
             guard let owner else { return }
-            quickPrompt.useLastViewedTarget()
+            quickPrompt.useLastViewedTargetIfBlank()
             if let session {
                 quickPrompt.dropUnavailableTarget(in: session.agents.tree)
             }

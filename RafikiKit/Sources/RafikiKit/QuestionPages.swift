@@ -175,6 +175,10 @@ public enum QuestionRoundAcceptance {
 
 /// The typed text the sheet keeps in its drafts and replies.
 public enum QuestionTypedText {
+    /// The confirmation shown before typed comments and replies are discarded.
+    public static let discardTitle = "Discard typed text?"
+    public static let discardMessage = "Your typed comments and replies will be discarded."
+
     public static func hasText(_ text: String) -> Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

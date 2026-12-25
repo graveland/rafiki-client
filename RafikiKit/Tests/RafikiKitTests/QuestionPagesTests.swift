@@ -408,6 +408,11 @@ import Testing
 
     // MARK: - Typed text
 
+    @Test func theDiscardConfirmationNamesWhatIsLost() {
+        #expect(QuestionTypedText.discardTitle == "Discard typed text?")
+        #expect(QuestionTypedText.discardMessage.contains("discarded"))
+    }
+
     @Test func typedTextIsAnyDraftFieldOrReply() {
         let question = question(id: "q1")
         let empty = QuestionDraft(question: question)

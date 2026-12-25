@@ -3,6 +3,7 @@ import SwiftUI
 
 /// The add and edit server form. Both use the same fields and the same check.
 struct ServerFormView: View {
+    let model: AppModel
     @Bindable var editor: ServerEditor
     let onSave: () async -> Bool
     let onSaveAnyway: () async -> Bool
@@ -10,6 +11,11 @@ struct ServerFormView: View {
     let onDone: (() -> Void)?
     @State private var browserResult: SignInResult?
     @State private var typedAddress: URL?
+
+    private var pendingMove: PendingServerMove? {
+        guard let pending = model.pendingServerMove, pending.editor === editor else { return nil }
+        return pending
+    }
 
     var body: some View {
         Form {
@@ -114,6 +120,34 @@ struct ServerFormView: View {
             editor.clearCheck()
             if editor.token != browserResult?.token {
                 browserResult = nil
+            }
+        }
+        .alert(
+            pendingMove.map { ServerActionText.moveTitle($0.server) } ?? "",
+            isPresented: Binding(
+                get: { pendingMove != nil },
+                set: { presented in
+                    if !presented { model.cancelServerMove() }
+                }
+            ),
+            presenting: pendingMove
+        ) { _ in
+            Button("Move", role: .destructive) {
+                Task {
+                    if await model.confirmServerMove() {
+                        onDone?()
+                    }
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                model.cancelServerMove()
+            }
+        } message: { move in
+            Text(ServerActionText.moveMessage(move.server))
+        }
+        .onDisappear {
+            if pendingMove != nil {
+                model.cancelServerMove()
             }
         }
     }

@@ -87,6 +87,18 @@ import Testing
         #expect(ServerEndpoint.moved(from: url("https://a.test"), to: url("https://a.test:8443")))
     }
 
+    @Test func aStoredTokenIsNeverCheckedAgainstAMovedEndpoint() {
+        #expect(
+            ServerCheck.tokenToCheck(typed: "new", stored: "old", endpointMoved: true) == "new")
+        #expect(ServerCheck.tokenToCheck(typed: " ", stored: "old", endpointMoved: true) == nil)
+        #expect(ServerCheck.tokenToCheck(typed: "", stored: "old", endpointMoved: true) == nil)
+        #expect(
+            ServerCheck.tokenToCheck(typed: "", stored: "old", endpointMoved: false) == "old")
+        #expect(
+            ServerCheck.tokenToCheck(typed: " new ", stored: "old", endpointMoved: false) == "new")
+        #expect(ServerCheck.tokenToCheck(typed: "", stored: nil, endpointMoved: false) == nil)
+    }
+
     @Test func agentRowsCarryStateDetailAndCost() {
         let working = agent(display: .working, waitingOn: "model")
         let waiting = agent(display: .waiting, waitingOn: "model")
@@ -147,5 +159,10 @@ import Testing
         #expect(blank.displayName == "https://home.test")
         #expect(ServerActionText.signOutTitle(named) == "Sign out of Home?")
         #expect(ServerActionText.removeMessage(blank).contains("https://home.test"))
+        #expect(ServerActionText.moveTitle(named).contains("Home"))
+        let moveMessage = ServerActionText.moveMessage(named)
+        for part in ["Home", "token", "cache", "drafts", "spawn form"] {
+            #expect(moveMessage.contains(part))
+        }
     }
 }

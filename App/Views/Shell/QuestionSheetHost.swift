@@ -37,7 +37,8 @@ struct QuestionSheetHost: View {
                     startID: questionID,
                     isOnline: shownOnline,
                     onOpenAgent: onOpenAgent,
-                    onClose: { model.closeQuestion() }
+                    onClose: { model.closeQuestion() },
+                    onTypedTextChange: { model.setShownQuestionTypedText($0) }
                 )
                 .id("\(serverID.uuidString)/\(questionID)")
             } else {
@@ -47,6 +48,24 @@ struct QuestionSheetHost: View {
         }
         .onAppear { holdSession() }
         .onChange(of: model.session != nil) { _, _ in holdSession() }
+        .alert(
+            QuestionTypedText.discardTitle,
+            isPresented: Binding(
+                get: { model.pendingQuestionReplacement != nil },
+                set: { presented in
+                    if !presented { model.cancelQuestionReplacement() }
+                }
+            )
+        ) {
+            Button("Discard", role: .destructive) {
+                model.confirmQuestionReplacement()
+            }
+            Button("Cancel", role: .cancel) {
+                model.cancelQuestionReplacement()
+            }
+        } message: {
+            Text(QuestionTypedText.discardMessage)
+        }
     }
 
     private func holdSession() {

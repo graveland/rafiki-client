@@ -218,7 +218,9 @@ public final class ServerSession {
     private func beginResume() {
         guard !closed else { return }
         resumeTask = nil
-        problem = nil
+        if case .other = problem {
+            problem = nil
+        }
         active = true
         agents.start()
         questions.start()
@@ -277,7 +279,9 @@ public final class ServerSession {
         } else {
             switch problem {
             case .signInNeeded, .epochMismatch:
-                break
+                if agents.state == .live || questions.state == .live {
+                    problem = nil
+                }
             default:
                 problem = nil
             }

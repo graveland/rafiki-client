@@ -189,7 +189,8 @@
                 cancelRecording()
                 return true
             }
-            guard modifiers != 0 else { return false }
+            let flags = NSEvent.ModifierFlags(rawValue: modifiers)
+            guard !flags.intersection([.control, .option, .command]).isEmpty else { return false }
             let combo = Combo(keyCode: keyCode, modifiers: modifiers)
             cancelRecording()
             quickPrompt = combo

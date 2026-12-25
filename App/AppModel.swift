@@ -137,6 +137,15 @@ final class ServerEditor: Identifiable {
     }
 }
 
+/// A server edit waiting for confirmation to move its endpoint.
+struct PendingServerMove {
+    let editor: ServerEditor
+    let server: ServerProfile
+    let name: String
+    let url: URL
+    let newToken: String?
+}
+
 /// One app's state: the server list and cache, the active server session, the
 /// selected agent, the question on screen, the open spawn form and one
 /// composer per opened agent.
@@ -150,6 +159,9 @@ final class AppModel {
     private(set) var isOpeningSession = false
     var selectedAgentID: String?
     var shownQuestion: ShownQuestion?
+    private(set) var pendingQuestionReplacement: String?
+    private(set) var shownQuestionHasTypedText = false
+    private(set) var pendingServerMove: PendingServerMove?
     private(set) var openSpawn: OpenSpawn?
     private(set) var composersByServer: [UUID: [String: Composer]] = [:]
     private(set) var collapsedByServer: [UUID: Set<String>] = [:]
@@ -163,6 +175,8 @@ final class AppModel {
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var viewServerID: UUID?
+    @ObservationIgnored private var pendingAlertQuestionID: String?
+    @ObservationIgnored private var alertQuestionWatch = 0
     @ObservationIgnored private var started = false
     @ObservationIgnored private var lifecycleHeld = false
     @ObservationIgnored private var lifecycleQueue: [CheckedContinuation<Void, Never>] = []
@@ -236,16 +250,29 @@ final class AppModel {
         func newAgentFromQuickPrompt() {
             guard canSpawn else { return }
             let text = quickPrompt.text
-            presentSpawn(prompt: text)
+            guard presentSpawn(prompt: text) else { return }
             quickPrompt.text = ""
             mac.hideQuickPrompt()
         }
 
         @discardableResult
         func openQuestionFromAlert(_ id: String) -> Bool {
+            guard let session, session.questions.state == .live else {
+                guard servers.active != nil else {
+                    showMessage(title: "Question", message: QuestionAlerts.goneMessage)
+                    revealMainWindow()
+                    return false
+                }
+                deferAlertQuestion(id)
+                return true
+            }
+            return resolveAlertQuestion(id)
+        }
+
+        private func resolveAlertQuestion(_ id: String) -> Bool {
             switch QuestionAlerts.openResult(for: id, in: session?.questions.questions ?? []) {
             case .open(let questionID):
-                shownQuestion = ShownQuestion(id: questionID)
+                requestShowQuestion(questionID)
                 revealMainWindow()
                 return true
             case .gone:
@@ -255,10 +282,40 @@ final class AppModel {
             }
         }
 
+        /// Keeps a clicked question id until the session's store is live.
+        private func deferAlertQuestion(_ id: String) {
+            pendingAlertQuestionID = id
+            rearmAlertQuestionWatch()
+        }
+
+        private func rearmAlertQuestionWatch() {
+            alertQuestionWatch += 1
+            let watch = alertQuestionWatch
+            withObservationTracking {
+                _ = session?.questions.state
+            } onChange: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.alertQuestionWatch == watch,
+                        let pending = self.pendingAlertQuestionID
+                    else { return }
+                    self.considerPendingAlertQuestion(pending)
+                }
+            }
+        }
+
+        private func considerPendingAlertQuestion(_ id: String) {
+            guard let session, session.questions.state == .live else {
+                rearmAlertQuestionWatch()
+                return
+            }
+            pendingAlertQuestionID = nil
+            if !resolveAlertQuestion(id) {
+                mac.discardQuestionAlert(id)
+            }
+        }
+
         func openAgentFromQuestionPopup(_ agentID: String) {
-            mac.hideQuestionPopup()
-            selectAgent(agentID)
-            revealMainWindow()
+            mac.requestOpenAgentFromQuestionPopup(agentID)
         }
 
         var canShowNextQuestion: Bool {
@@ -271,7 +328,7 @@ final class AppModel {
                     after: shownQuestionID, in: session?.questions.questions ?? []),
                 let id = QuestionAlerts.normalizedID(next.id)
             else { return }
-            shownQuestion = ShownQuestion(id: id)
+            requestShowQuestion(id)
         }
 
         var canStopTurn: Bool {
@@ -352,7 +409,13 @@ final class AppModel {
 
     var shownQuestionID: String? {
         get { shownQuestion?.id }
-        set { shownQuestion = newValue.map(ShownQuestion.init(id:)) }
+        set {
+            if let newValue {
+                requestShowQuestion(newValue)
+            } else {
+                clearShownQuestion()
+            }
+        }
     }
 
     var spawnForm: SpawnForm? {
@@ -397,28 +460,77 @@ final class AppModel {
     }
 
     func showQuestion(_ id: String) {
+        requestShowQuestion(id)
+    }
+
+    /// Shows a question, asking first when the open sheet holds typed text and
+    /// another question would replace it.
+    func requestShowQuestion(_ id: String) {
+        guard let clean = QuestionAlerts.normalizedID(id) else { return }
+        guard shownQuestionID != clean else { return }
+        if shownQuestion != nil, shownQuestionHasTypedText {
+            pendingQuestionReplacement = clean
+            return
+        }
+        showQuestionNow(clean)
+    }
+
+    func confirmQuestionReplacement() {
+        guard let id = pendingQuestionReplacement else { return }
+        showQuestionNow(id)
+    }
+
+    func cancelQuestionReplacement() {
+        pendingQuestionReplacement = nil
+    }
+
+    func setShownQuestionTypedText(_ hasTypedText: Bool) {
+        shownQuestionHasTypedText = hasTypedText
+    }
+
+    private func showQuestionNow(_ id: String) {
+        pendingQuestionReplacement = nil
+        shownQuestionHasTypedText = false
         shownQuestion = ShownQuestion(id: id)
     }
 
     func closeQuestion() {
-        shownQuestion = nil
+        clearShownQuestion()
     }
 
-    func presentSpawn(prompt: String = "") {
-        guard let session, session.problem == nil else { return }
+    private func clearShownQuestion() {
+        shownQuestion = nil
+        pendingQuestionReplacement = nil
+        shownQuestionHasTypedText = false
+    }
+
+    /// Opens the spawn form or reuses the open one. Returns false when an open
+    /// form with its own prompt or a spawned form keeps the prompt.
+    @discardableResult
+    func presentSpawn(prompt: String = "") -> Bool {
+        guard let session, session.problem == nil else { return false }
+        let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
+        let accepted: Bool
         if let openSpawn {
-            if !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                openSpawn.form.prompt = prompt
+            if QuickPrompt.canSetSpawnPrompt(
+                formPrompt: openSpawn.form.prompt, spawned: openSpawn.form.spawned != nil)
+            {
+                if !trimmed.isEmpty { openSpawn.form.prompt = prompt }
+                accepted = true
+            } else {
+                accepted = false
             }
         } else {
             let form = SpawnForm(
                 client: session.client, defaults: defaults, server: session.server.id)
             form.prompt = prompt
             openSpawn = OpenSpawn(form: form)
+            accepted = true
         }
         #if os(macOS)
             mac.revealMainWindow()
         #endif
+        return accepted
     }
 
     func cancelSpawn() {
@@ -469,19 +581,26 @@ final class AppModel {
             return false
         }
         let typedToken = editor.token.trimmingCharacters(in: .whitespacesAndNewlines)
-        let existingToken: String?
-        switch editor.mode {
-        case .add:
-            existingToken = nil
-        case .edit(let profile, _):
-            existingToken = (try? servers.token(for: profile.id)) ?? nil
+        let existing: ServerProfile?
+        if case .edit(let profile, _) = editor.mode {
+            existing = profile
+        } else {
+            existing = nil
+        }
+        let endpointMoved = existing.map { ServerEndpoint.moved(from: $0.url, to: url) } ?? false
+        let storedToken: String?
+        if let existing {
+            storedToken = (try? servers.token(for: existing.id)) ?? nil
+        } else {
+            storedToken = nil
         }
         if case .add = editor.mode, typedToken.isEmpty {
             editor.setProblem("Enter a token.")
             return false
         }
-        let effectiveToken = typedToken.isEmpty ? existingToken : typedToken
-        if !force, let token = effectiveToken {
+        let checkToken = ServerCheck.tokenToCheck(
+            typed: typedToken, stored: storedToken, endpointMoved: endpointMoved)
+        if !force, let token = checkToken {
             let outcome = await ServerCheck.run(address: url, token: token)
             if outcome != .ok {
                 editor.setProblem(outcome.message, canSaveAnyway: outcome.canSaveAnyway)
@@ -505,15 +624,39 @@ final class AppModel {
             }
         case .edit(let profile, _):
             let newToken: String? = typedToken.isEmpty ? nil : typedToken
-            return await withLifecycle {
-                do {
-                    try await self.updateServerLocked(
-                        profile.id, name: name, url: url, newToken: newToken)
-                    return true
-                } catch {
-                    editor.setProblem(self.message(for: error))
-                    return false
-                }
+            if endpointMoved {
+                pendingServerMove = PendingServerMove(
+                    editor: editor, server: profile, name: name, url: url, newToken: newToken)
+                return false
+            }
+            return await performServerUpdate(
+                editor, id: profile.id, name: name, url: url, newToken: newToken)
+        }
+    }
+
+    /// Carries out the edit waiting on confirmation.
+    func confirmServerMove() async -> Bool {
+        guard let pending = pendingServerMove else { return false }
+        pendingServerMove = nil
+        return await performServerUpdate(
+            pending.editor, id: pending.server.id, name: pending.name, url: pending.url,
+            newToken: pending.newToken)
+    }
+
+    func cancelServerMove() {
+        pendingServerMove = nil
+    }
+
+    private func performServerUpdate(
+        _ editor: ServerEditor, id: UUID, name: String, url: URL, newToken: String?
+    ) async -> Bool {
+        await withLifecycle {
+            do {
+                try await self.updateServerLocked(id, name: name, url: url, newToken: newToken)
+                return true
+            } catch {
+                editor.setProblem(self.message(for: error))
+                return false
             }
         }
     }
@@ -561,7 +704,7 @@ final class AppModel {
             let active = self.servers.activeID == id
             if failure == nil, active {
                 self.setSelectedAgent(nil)
-                self.shownQuestion = nil
+                self.clearShownQuestion()
                 self.openSpawn = nil
             }
             if active {
@@ -619,7 +762,7 @@ final class AppModel {
             forgetServerContent(id)
             if wasActive {
                 setSelectedAgent(nil)
-                shownQuestion = nil
+                clearShownQuestion()
                 openSpawn = nil
             }
         }
@@ -844,7 +987,7 @@ final class AppModel {
         guard current != viewServerID else { return }
         viewServerID = current
         selectedAgentID = nil
-        shownQuestion = nil
+        clearShownQuestion()
         openSpawn = nil
     }
 

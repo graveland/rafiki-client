@@ -36,6 +36,7 @@
         private let center: any QuestionNotificationBacking
         private var authorization: Task<Bool, Never>?
         private var pendingOpen: String?
+        private var pendingPosts: Set<String> = []
 
         init(center: (any QuestionNotificationBacking)? = nil) {
             let center = center ?? SystemQuestionNotifications()
@@ -55,10 +56,15 @@
             guard onScreenQuestion() != id else { return }
             let title = QuestionDisplay.askedByName(question)
             let body = QuestionDisplay.title(question)
+            pendingPosts.insert(id)
             Task { [weak self] in
                 guard let self else { return }
                 let granted = await self.authorize()
-                guard granted else { return }
+                guard granted else {
+                    self.pendingPosts.remove(id)
+                    return
+                }
+                guard self.pendingPosts.remove(id) != nil else { return }
                 guard self.onScreenQuestion() != id else { return }
                 self.center.deliver(identifier: id, title: title, body: body)
             }
@@ -71,6 +77,7 @@
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                 .filter { !$0.isEmpty }
             guard !cleaned.isEmpty else { return }
+            pendingPosts.subtract(cleaned)
             center.removeDelivered(identifiers: cleaned)
         }
 

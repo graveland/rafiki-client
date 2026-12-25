@@ -11,6 +11,7 @@ struct QuestionSheet: View {
     private let isOnline: Bool
     private let onOpenAgent: (String) -> Void
     private let onClose: () -> Void
+    private let onTypedTextChange: (Bool) -> Void
 
     @State private var drafts: [String: QuestionDraft] = [:]
     @State private var replies: [String: String] = [:]
@@ -41,7 +42,8 @@ struct QuestionSheet: View {
         startID: String,
         isOnline: Bool,
         onOpenAgent: @escaping (String) -> Void,
-        onClose: @escaping () -> Void
+        onClose: @escaping () -> Void,
+        onTypedTextChange: @escaping (Bool) -> Void = { _ in }
     ) {
         self.store = store
         let start = QuestionDisplay.key(startID) ?? ""
@@ -49,6 +51,7 @@ struct QuestionSheet: View {
         self.isOnline = isOnline
         self.onOpenAgent = onOpenAgent
         self.onClose = onClose
+        self.onTypedTextChange = onTypedTextChange
         _currentID = State(initialValue: start)
     }
 
@@ -93,11 +96,17 @@ struct QuestionSheet: View {
             #if os(iOS)
                 .interactiveDismissDisabled(hasTypedText)
             #endif
-            .alert("Discard typed text?", isPresented: $confirmingClose) {
+            .alert(QuestionTypedText.discardTitle, isPresented: $confirmingClose) {
                 Button("Discard", role: .destructive) { close() }
                 Button("Cancel", role: .cancel) { confirmingClose = false }
             } message: {
-                Text("Your typed comments and replies will be discarded.")
+                Text(QuestionTypedText.discardMessage)
+            }
+            .onChange(of: hasTypedText, initial: true) { _, has in
+                onTypedTextChange(has)
+            }
+            .onDisappear {
+                onTypedTextChange(false)
             }
             .onChange(of: pageKeys, initial: true) { old, new in
                 syncPages(from: old, to: new)

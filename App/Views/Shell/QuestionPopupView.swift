@@ -39,7 +39,8 @@
                         onOpenAgent: { agentID in
                             model.openAgentFromQuestionPopup(agentID)
                         },
-                        onClose: { model.hideQuestionPopup() }
+                        onClose: { model.hideQuestionPopup() },
+                        onTypedTextChange: { model.mac.setPopupHasTypedText($0) }
                     )
                     .id("\(serverID.uuidString)/\(questionID)")
                 } else {
@@ -49,6 +50,24 @@
             }
             .onAppear { holdSession() }
             .onChange(of: model.session != nil) { _, _ in holdSession() }
+            .alert(
+                QuestionTypedText.discardTitle,
+                isPresented: Binding(
+                    get: { model.mac.pendingPopupDiscard != nil },
+                    set: { presented in
+                        if !presented { model.mac.cancelPopupDiscard() }
+                    }
+                )
+            ) {
+                Button("Discard", role: .destructive) {
+                    model.mac.confirmPopupDiscard()
+                }
+                Button("Cancel", role: .cancel) {
+                    model.mac.cancelPopupDiscard()
+                }
+            } message: {
+                Text(QuestionTypedText.discardMessage)
+            }
         }
 
         private func holdSession() {

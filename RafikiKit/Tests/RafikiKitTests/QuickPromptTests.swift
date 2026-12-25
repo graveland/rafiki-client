@@ -74,6 +74,51 @@ private func tree(_ summaries: [Rafiki_V1_ChildSummary]) -> AgentTree {
         #expect(prompt.targetID == nil)
     }
 
+    @Test func showingResetsTheTargetOnlyWhenTheTextIsBlank() {
+        let defaults = TestDefaults()
+        defer { defaults.remove() }
+
+        QuickPrompt.rememberViewed("last", defaults: defaults.defaults)
+        let prompt = QuickPrompt(defaults: defaults.defaults)
+        prompt.targetID = "chosen"
+        prompt.text = "hello"
+        prompt.useLastViewedTargetIfBlank()
+        #expect(prompt.targetID == "chosen")
+
+        prompt.text = " \n "
+        prompt.useLastViewedTargetIfBlank()
+        #expect(prompt.targetID == "last")
+
+        prompt.targetID = "chosen"
+        prompt.text = ""
+        prompt.useLastViewedTargetIfBlank()
+        #expect(prompt.targetID == "last")
+    }
+
+    @Test func clearingDropsTheTextErrorAndTarget() async throws {
+        let defaults = TestDefaults()
+        defer { defaults.remove() }
+
+        let prompt = QuickPrompt(defaults: defaults.defaults)
+        prompt.targetID = "c1"
+        prompt.text = "kept"
+        #expect(!(await prompt.submit()))
+        #expect(prompt.error != nil)
+
+        prompt.clear()
+        #expect(prompt.text.isEmpty)
+        #expect(prompt.error == nil)
+        #expect(prompt.targetID == nil)
+    }
+
+    @Test func aSpawnFormKeepsItsOwnPromptUnlessItIsBlankAndUnspawned() {
+        #expect(!QuickPrompt.canSetSpawnPrompt(formPrompt: "mine", spawned: false))
+        #expect(QuickPrompt.canSetSpawnPrompt(formPrompt: " \n ", spawned: false))
+        #expect(!QuickPrompt.canSetSpawnPrompt(formPrompt: "mine", spawned: true))
+        #expect(!QuickPrompt.canSetSpawnPrompt(formPrompt: "", spawned: true))
+        #expect(QuickPrompt.canSetSpawnPrompt(formPrompt: "", spawned: false))
+    }
+
     @Test func anExitedTargetIsDropped() {
         let defaults = TestDefaults()
         defer { defaults.remove() }

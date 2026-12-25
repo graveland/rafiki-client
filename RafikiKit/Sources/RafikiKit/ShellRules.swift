@@ -76,6 +76,16 @@ public enum ServerCheckOutcome: Equatable, Sendable {
 /// One ListChildren on a temporary client, for checking an address and token
 /// before saving them.
 public enum ServerCheck {
+    /// The token a save checks: a typed token when there is one; otherwise a
+    /// stored token only while the endpoint stays the same. A stored token is
+    /// never sent to another scheme, host or port.
+    public static func tokenToCheck(typed: String, stored: String?, endpointMoved: Bool) -> String? {
+        let cleaned = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !cleaned.isEmpty { return cleaned }
+        guard !endpointMoved else { return nil }
+        return stored
+    }
+
     public static func run(address: URL, token: String) async -> ServerCheckOutcome {
         let clean: String
         do {
@@ -270,6 +280,14 @@ public enum ServerActionText {
 
     public static func removeMessage(_ server: ServerProfile) -> String {
         "Removing deletes \(server.displayName), its token and its cache."
+    }
+
+    public static func moveTitle(_ server: ServerProfile) -> String {
+        "Move \(server.displayName) to a new address?"
+    }
+
+    public static func moveMessage(_ server: ServerProfile) -> String {
+        "The token, cache, composer drafts and spawn form for \(server.displayName) will be discarded."
     }
 }
 

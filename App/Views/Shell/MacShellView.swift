@@ -1,5 +1,4 @@
 #if os(macOS)
-    import AppKit
     import RafikiKit
     import SwiftUI
 
@@ -65,11 +64,6 @@
                 if hasSpawn, let id = model.servers.activeID, selection != .server(id) {
                     selection = .server(id)
                 }
-            }
-            .onReceive(
-                NotificationCenter.default.publisher(for: NSWorkspace.didWakeNotification)
-            ) { _ in
-                model.resumeActive()
             }
             .sheet(isPresented: $showingAbout) {
                 AboutView()

@@ -55,6 +55,27 @@ public final class QuickPrompt {
         targetID = Self.lastViewed(defaults: defaults)
     }
 
+    /// Points the prompt at the last agent viewed only while its text is
+    /// blank. Typed text keeps the chosen target.
+    public func useLastViewedTargetIfBlank() {
+        guard text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        useLastViewedTarget()
+    }
+
+    /// Whether a quick prompt may become an open spawn form's prompt: only an
+    /// unspawned form whose prompt is blank.
+    public static func canSetSpawnPrompt(formPrompt: String, spawned: Bool) -> Bool {
+        !spawned && formPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    /// Clears the text, error and target when the prompt's server closes
+    /// without a replacement.
+    public func clear() {
+        text = ""
+        error = nil
+        targetID = nil
+    }
+
     /// The agents the prompt can target: the top level of the tree, still
     /// running, and not a script. In the order the rail draws them.
     public func candidates(in tree: AgentTree) -> [Agent] {

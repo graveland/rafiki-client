@@ -46,6 +46,8 @@
             }
             .formStyle(.grouped)
             .frame(width: 460, height: 320)
+            .background(WindowCloseReader { hotkey.cancelRecording() })
+            .onDisappear { hotkey.cancelRecording() }
         }
     }
 #endif

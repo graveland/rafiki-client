@@ -481,6 +481,70 @@ private final class TimedWatchServer: Sendable {
         store.stop()
     }
 
+    @Test func resourceExhaustedReconnectsIntoAFreshSnapshot() async throws {
+        let watchCount = OSAllocatedUnfairLock(initialState: 0)
+        let question = question(id: "q1", seq: 1)
+        let server = try await StubServer { request in
+            guard request.method == "WatchQuestions" else { return .proxyError(500) }
+            let count = watchCount.withLock { value -> Int in
+                value += 1
+                return value
+            }
+            if count == 1 {
+                var answer = StubServer.Answer()
+                answer.headers["Content-Type"] = "application/connect+proto"
+                var change = Rafiki_V1_QuestionChange()
+                change.snapshotEnd = true
+                let error = Data(
+                    #"{"error":{"code":"resource_exhausted","message":"watch fell behind; reconnect"}}"#
+                        .utf8)
+                answer.body =
+                    StubServer.Answer.envelope(0, try change.serializedData())
+                    + StubServer.Answer.envelope(2, error)
+                return answer
+            }
+            return try .stream([upsert(question), snapshotEnd()], .silent)
+        }
+        let store = QuestionStore(client: try client(server))
+        store.start()
+        #expect(
+            await waitUntil(.seconds(4)) {
+                watchCount.withLock { $0 } >= 2 && store.state == .live
+            })
+        #expect(store.questions.first?.id == "q1")
+        store.stop()
+    }
+
+    @Test func stopCancelsTheLoopWithoutAStateWrite() async throws {
+        let server = try await StubServer { request in
+            guard request.method == "WatchQuestions" else { return .proxyError(500) }
+            return try .stream([snapshotEnd()], .silent)
+        }
+        let store = QuestionStore(client: try client(server))
+        store.start()
+        #expect(await waitUntil { store.state == .live })
+        store.stop()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(store.state == .stopped)
+        store.start()
+        #expect(await waitUntil { store.state == .live })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(store.state == .live)
+        store.stop()
+    }
+
+    @Test func releasingTheStoreCancelsItsStream() async throws {
+        let server = try await StubServer { request in
+            guard request.method == "WatchQuestions" else { return .proxyError(500) }
+            return try .stream([snapshotEnd()], .silent)
+        }
+        var store: QuestionStore? = QuestionStore(client: try client(server))
+        store?.start()
+        #expect(await waitUntil { store?.state == .live })
+        store = nil
+        #expect(await waitUntil(.seconds(3)) { server.abandoned >= 1 })
+    }
+
     @Test func aWithdrawSendsTheExpectRev() async throws {
         let sent = OSAllocatedUnfairLock<Rafiki_V1_WithdrawQuestionRequest?>(initialState: nil)
         let withdrawn = question(id: "q1", state: "withdrawn", seq: 2, rev: 4)

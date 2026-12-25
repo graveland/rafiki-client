@@ -351,6 +351,7 @@ private enum QuestionRunner {
                         store.apply(change)
                     }
                 }
+                if Task.isCancelled { return }
                 failure = RafikiError(.unavailable, message: "the daemon ended the stream")
             } catch is CancellationError {
                 return
@@ -361,19 +362,27 @@ private enum QuestionRunner {
                 if Task.isCancelled { return }
                 failure = RafikiError(.other(.unknown), message: error.localizedDescription)
             }
-            if let failure, !failure.isRetryable {
-                guard let store = link.store else { return }
-                store.markFailed(failure)
+            if Task.isCancelled { return }
+            if let failure, !Self.retryable(failure) {
+                link.store?.markFailed(failure)
                 return
             }
             let wait = backoff.next()
-            guard let store = link.store else { return }
-            store.markReconnecting(attempt: backoff.failures)
+            if Task.isCancelled { return }
+            link.store?.markReconnecting(attempt: backoff.failures)
+            guard link.store != nil else { return }
             do {
                 try await Task.sleep(for: wait)
             } catch {
                 return
             }
         }
+    }
+
+    /// The watch hub drops a slow subscriber with ResourceExhausted and the
+    /// stream must be reopened into a fresh snapshot. This is not a retryable
+    /// rule for unary calls, so it lives only here.
+    private static func retryable(_ error: RafikiError) -> Bool {
+        error.isRetryable || error.kind == .other(.resourceExhausted)
     }
 }

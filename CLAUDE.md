@@ -1,0 +1,62 @@
+# Notes for agents working in this repository
+
+Lookup table. Every rule here holds today; no rule tells the history of how it came to be.
+
+## Where things live
+
+| Question | Rule |
+|---|---|
+| Where does a rule go? | Everything that can be decided without a view lives in `RafikiKit` with a test. Views hold no rules. |
+| May `RafikiKit` import SwiftUI? | No. |
+| May a view build a protobuf request? | No. Views call `RafikiKit` or the SDK only. |
+| How are stores shaped? | `@MainActor @Observable`. The task that runs a store holds the store weakly across every `await`, so releasing the store ends the task (the `SessionLink` pattern in `sdk/swift/Sources/RafikiSDK/TranscriptSession.swift`). |
+| How are views identified across a sign-in? | By server, agent and question, never by session. A half-written answer survives a client replacement. |
+| Where are question rules? | `QuestionForm.swift` and `QuestionPages.swift`; drafts stay in the sheet's own state and every action uses the revision in the draft. |
+| Where is markdown/filtering policy? | `MarkdownRules.swift` and `TranscriptFormat.swift`. Markdown loads no remote image and links open only for `http` and `https`. |
+| Swift language mode? | Swift 6. No `@unchecked Sendable` and no `nonisolated(unsafe)` in new code outside the tests' `StubServer`. |
+| Text and buttons? | System text styles, never fixed font sizes. Every icon-only button has an accessibility label. |
+
+## Rules that outlive any one change
+
+| Rule | Detail |
+|---|---|
+| Never retry `Send` | `Send` carries no idempotency key. The app never retries it on its own. A failed send stays in the composer with its error. |
+| Changed question is not retried | An answer or reply refused because the question changed is not retried: reload the question, keep the draft, and say that it changed. |
+| Expiry is not a sign-out | On `unauthenticated` the app asks for sign-in again and keeps the cache and any composer text. |
+| Slash commands | A line starting with a `/command` always goes as `SEND_MODE_PROMPT`. Everything else from Send is `SEND_MODE_STEER`; Queue is `SEND_MODE_PROMPT`. |
+| Cache | For drawing only; the daemon is always right. Wiped on epoch change, explicit sign-out and server removal, not on token expiry. Files live under `<Caches>/dev.graveland.Rafiki`. |
+| Membership is the daemon's | `child_closed`, and a `child_spawned` that adopts children, trigger a new `ListChildren`, which is the authority on membership and parentage. |
+| Change ordering | Apply a later change only when its `seq` is higher than the copy held. |
+| Token handling | The token never appears in a log line, an error message, UserDefaults, a cache file or a URL. No analytics and no network call to any host but the active server's (and, during sign-in, the browser opening the identity provider). |
+| Server address | `https://`, or `http://` to loopback only where allowed (macOS and the iOS simulator). No user info, query or fragment. Changing scheme, host or port drops the token. |
+| Cache after close | After `ServerSession.close` no save and no callback may run; `close` returns only when the last save has finished so a caller can wipe the cache right after it. Expiry never wipes. |
+
+## SDK and checkout
+
+| Question | Rule |
+|---|---|
+| SDK location | `../rafiki/sdk/swift`, a path dependency named in `RafikiKit/Package.swift`. |
+| `../rafiki` must exist | Checked out beside this repository at protocol epoch `RafikiProtocol.epoch` (currently 8). The daemon and app refuse each other on a mismatch and show both epochs. |
+| Worktrees | `.worktrees/rafiki` links to the rafiki checkout so the relative path resolves from a worktree. Never remove it, and never clean `.worktrees` wholesale. |
+| Editing the SDK | `../rafiki` and `../sentinel-app` are read only for this repository's tasks. A needed SDK change is a blocked result for the operator, not an edit. |
+| Generated code | The app has no `.proto` files and no generated code. The SDK's generated messages and stubs are committed in rafiki and never hand-edited. |
+
+## Xcode project
+
+| Question | Rule |
+|---|---|
+| Adding an app file | `App/` is a file system synchronized group: adding a file under `App/` needs no project edit. |
+| Editing `Rafiki.xcodeproj` | Do not edit it to add files (no edits to `project.pbxproj` for new files). `Info.plist` is not edited either. |
+| Make target to build | `make build-macos` and `make build-ios` use `CODE_SIGNING_ALLOWED=NO`. |
+
+## Gate and hygiene
+
+| Question | Rule |
+|---|---|
+| What is the gate? | `make check` (lint, `swift test --package-path RafikiKit`, macOS and iOS builds). Judge `xcodebuild` by exit code; its device noise is not a failure. |
+| Formatting | `swift format lint --strict`; the settings are in `.swift-format` (4 spaces, 110 columns). |
+| Prose rules | No em dashes anywhere. Comments, log messages and error strings describe the code as it is now, never history, never a plan. No trivial comments. |
+| Commits | Imperative `area: what changed`, describing the change. Stage named paths only. No AI attribution. Never push. |
+| A review finding | Closed in the change that raised it: fixed or ruled out with a recorded reason, never deferred. |
+| Worktrees and scratch | `.worktrees/` is gitignored; the integration branch is checked out in `.worktrees/integration`. Never commit to `main` from a task worktree. Do not put work in `/tmp`. |
+| Mac shell | Use `export PATH=/opt/homebrew/bin:$PATH`; run everything on this Mac; do not use `sudo` or change the Xcode installation. |

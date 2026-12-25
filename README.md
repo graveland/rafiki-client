@@ -1,0 +1,93 @@
+# Rafiki client
+
+A native macOS and iOS SwiftUI app for rafiki. It talks directly to `rafikid` over Connect
+and is the daily driver: watch agents, read and steer their transcripts, answer questions,
+and spawn new agents.
+
+- `App/`: SwiftUI views, the menu bar item, the question popup, the hotkey, notifications
+  and the app model. `App/` is a file system synchronized group, so a new file under it
+  needs no project edit.
+- `RafikiKit/`: the local Swift package with every rule that can be decided without a
+  view: server profiles and the Keychain, the cache, the agent tree, the question fold,
+  the session object, the composer, the spawn form and the macOS parts. Tests live in
+  `RafikiKit/Tests/RafikiKitTests`.
+- `scripts/stamp.sh` writes the app commit and the rafiki commit into the built Info.plist;
+  About shows them with the protocol epoch.
+
+## Requirements
+
+- Xcode with the macOS 15 and iOS 18 SDKs and Swift 6.
+- A `rafiki` checkout beside this repository, at `../rafiki`. `RafikiKit/Package.swift`
+  names `../rafiki/sdk/swift` as a path dependency.
+- The checkout must be on protocol epoch 8 (`RafikiProtocol.epoch` in
+  `sdk/swift/Sources/RafikiSDK/RafikiProtocol.swift`). The app and the daemon refuse each
+  other on any other epoch and the app shows both numbers. The build uses whatever commit
+  `../rafiki` has checked out; a dirty `sdk/swift` is marked `-dirty` in About.
+- In a worktree of this repository, `.worktrees/rafiki` links to the `rafiki` checkout so
+  the same relative path resolves. Keep that link.
+
+## Make targets
+
+| Target | What it does |
+|---|---|
+| `make check` | The gate: lint, RafikiKit tests, macOS build and iOS build |
+| `make lint` | `swift format lint --strict` over App, RafikiKit sources, tests and Package.swift |
+| `make test-kit` | `swift test --package-path RafikiKit` |
+| `make build-macos` | `xcodebuild` for a generic macOS destination, unsigned |
+| `make build-ios` | `xcodebuild` for a generic iOS destination, unsigned |
+
+`xcodebuild` prints CoreSimulator and IDERunDestination noise and a MarkdownUI
+isolated-conformance warning; judge a build by its exit code.
+
+## Running the app
+
+Mac: open `Rafiki.xcodeproj`, choose the `Rafiki` scheme and the My Mac destination, and
+run. Or build with `make build-macos` and open
+`build/xcode/Build/Products/Debug/Rafiki.app`. To talk to a daemon on this machine, add a
+server at `http://127.0.0.1:<port>` using the port of `rafikid`'s HTTP listener; cleartext
+to loopback is allowed on macOS and in the iOS simulator, and refused everywhere else.
+`make build-macos` builds unsigned, so Keychain access needs a signed build from Xcode
+with your own team; token paste works either way in a signed run.
+
+Phone: connect the device, select the `Rafiki` scheme and the device destination in Xcode,
+and pick your team in Signing and Capabilities. `make build-ios` only compile-checks the
+iOS target. On iOS, browser sign-in is switched off (`OIDCSignIn.isAvailableOnIOS` is
+false) until the OIDC loopback test on a real phone passes; use pasted tokens on a phone.
+
+## O.2 checklist on a real daemon
+
+Run the Mac app and the phone app against a real `rafikid` and follow each line. Each line
+is an action and what should happen.
+
+- Add a server with a wrong token: the form refuses to save and says the token is wrong.
+- Add the same server with the right token: it is saved, checked with one `ListChildren`,
+  becomes active and the agent list loads.
+- Open a running agent and scroll up: two older pages load as you reach the top while the
+  visible rows stay in place, and no "New messages" appears.
+- Send a message with Send: it goes as a STEER and the transcript shows it. Queue a
+  message with Queue: it goes as a PROMPT. Start a turn and press Stop turn: the turn
+  stops and the agent stays.
+- Type `/clear` and press Return: it is sent as a PROMPT and the transcript is cleared.
+- Restart `rafikid` while the app is open: the agent list and transcript come back by
+  themselves and the header stops saying Reconnecting.
+- Switch Wi-Fi off and on: the app reconnects by itself after the network returns.
+- Sleep and wake the Mac: the session resumes and the agent list refreshes.
+- Put the phone in the background for ten minutes, then return: the app refreshes the
+  agent list and transcript.
+- Answer a question on the web while its sheet is open in the app: the sheet says it
+  changed, reloads, keeps your draft and shows its banner; the question answered
+  elsewhere ends as final and says how it ended.
+- Answer a question group with Accept all recommended: every member is answered at the
+  revisions in the drafts, and the button is gone once any member has its own pick or
+  comment.
+- Expire a token with `rafiki token revoke` and sign in again with text in the composer:
+  the sign-in form shows over the content, the cache and the composer text survive, the
+  new session is used for sending, and the text sends.
+- Spawn an agent with a preset: the preset sets the kind, the agent is created, the form
+  shows any daemon warnings, the prompt is sent as a PROMPT, and the new agent is
+  selected.
+- Rename, stop and close an agent that has subagents: Stop agent and Close ask first,
+  name the agent and offer "and its N subagents"; Close stops a live agent before closing.
+- On the Mac check the menu bar count shows the number of questions awaiting an answer and
+  hides at zero, the Quick prompt hotkey opens its panel and sends, the question popup
+  appears without taking keyboard focus, and a new question arrives as a notification.

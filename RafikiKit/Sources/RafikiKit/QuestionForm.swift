@@ -403,19 +403,37 @@ public struct QuestionRoundAccept: Equatable, Sendable {
     public let groupID: String
     public let items: [Rafiki_V1_QuestionRev]
     public let ids: Set<String>
+    /// The revision sent for each question, keyed by its trimmed id.
+    public let revisions: [String: Int64]
 
     public init?(round: [Rafiki_V1_Question]) {
+        self.init(round: round, revisions: [:])
+    }
+
+    public init?(round: [Rafiki_V1_Question], revisions: [String: Int64]) {
         guard let first = round.first, let group = QuestionIdentity.id(first.groupID) else {
             return nil
         }
         groupID = group
-        items = round.map { question in
-            Rafiki_V1_QuestionRev.with {
-                $0.id = question.id
-                $0.rev = question.rev
+        var items: [Rafiki_V1_QuestionRev] = []
+        var sent: [String: Int64] = [:]
+        var keys: Set<String> = []
+        for question in round {
+            let key = QuestionIdentity.id(of: question)
+            let rev = key.flatMap { revisions[$0] } ?? question.rev
+            if let key {
+                sent[key] = rev
+                keys.insert(key)
             }
+            items.append(
+                Rafiki_V1_QuestionRev.with {
+                    $0.id = question.id
+                    $0.rev = rev
+                })
         }
-        ids = Set(round.compactMap { QuestionIdentity.id(of: $0) })
+        self.items = items
+        self.ids = keys
+        self.revisions = sent
     }
 }
 

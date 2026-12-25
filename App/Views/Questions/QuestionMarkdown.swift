@@ -1,8 +1,9 @@
 import MarkdownUI
+import RafikiKit
 import SwiftUI
 
 /// Markdown for the question surfaces. Images draw their address and a symbol
-/// rather than being fetched, and only http and https links open.
+/// rather than being fetched, and links follow the shared markdown rule.
 struct QuestionMarkdown: View {
     private let source: String
     private let foreground: Color?
@@ -19,9 +20,7 @@ struct QuestionMarkdown: View {
             .environment(
                 \.openURL,
                 OpenURLAction { url in
-                    guard let scheme = url.scheme?.lowercased(),
-                        scheme == "http" || scheme == "https"
-                    else { return .handled }
+                    guard MarkdownRules.allowsLink(url) else { return .discarded }
                     return .systemAction
                 }
             )

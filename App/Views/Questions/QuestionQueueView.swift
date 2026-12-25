@@ -15,10 +15,7 @@ struct QuestionQueueView: View {
     }
 
     private var ordered: [Rafiki_V1_Question] {
-        let questions = store.questions
-        let awaiting = questions.filter(\.awaitingOperator)
-        let waiting = questions.filter { !$0.awaitingOperator }
-        return awaiting + waiting
+        QuestionPages.queueOrder(store.questions)
     }
 
     var body: some View {

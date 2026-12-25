@@ -22,6 +22,7 @@ struct QuestionSheet: View {
     @State private var errorText: String?
     @State private var uncertain = false
     @State private var inFlight = false
+    @State private var confirmingClose = false
     @State private var formScrolledOut = false
     @State private var width: CGFloat = 0
     @State private var threadPosition = ScrollPosition(edge: .bottom)
@@ -54,44 +55,18 @@ struct QuestionSheet: View {
     // MARK: - Pages
 
     /// The round the start question belongs to, then every other question
-    /// awaiting the operator.
+    /// awaiting the operator, with the current page kept while the store holds it.
     private var pages: [Rafiki_V1_Question] {
-        let questions = store.questions
-        if let group = anchorGroupID {
-            let round: [Rafiki_V1_Question]
-            if let start = questions.first(where: { QuestionDisplay.key(of: $0) == startID }) {
-                round = QuestionVisibility.round(of: start, in: questions)
-            } else {
-                round =
-                    questions
-                    .filter { QuestionDisplay.key($0.groupID) == group }
-                    .sorted(by: QuestionVisibility.ordered)
-            }
-            let roundKeys = Set(round.compactMap { QuestionDisplay.key(of: $0) })
-            let others = questions.filter { question in
-                guard question.awaitingOperator, let key = QuestionDisplay.key(of: question)
-                else { return false }
-                return !roundKeys.contains(key)
-            }
-            return round + others
-        }
-        if let start = questions.first(where: { QuestionDisplay.key(of: $0) == startID }) {
-            let others = questions.filter { question in
-                guard question.awaitingOperator, let key = QuestionDisplay.key(of: question)
-                else { return false }
-                return key != startID
-            }
-            return [start] + others
-        }
-        let waiting = questions.filter(\.awaitingOperator)
-        return waiting.isEmpty ? questions : waiting
+        QuestionPages.pages(
+            forStart: startID,
+            in: store.questions,
+            rememberedGroup: anchorGroup,
+            current: currentID
+        )
     }
 
-    private var anchorGroupID: String? {
-        if let anchorGroup { return anchorGroup }
-        guard let start = store.questions.first(where: { QuestionDisplay.key(of: $0) == startID })
-        else { return nil }
-        return QuestionDisplay.key(start.groupID)
+    private var hasTypedText: Bool {
+        QuestionTypedText.hasAny(drafts: drafts, replies: replies)
     }
 
     private var pageKeys: [String] {
@@ -115,6 +90,15 @@ struct QuestionSheet: View {
 
     var body: some View {
         platformBody
+            #if os(iOS)
+                .interactiveDismissDisabled(hasTypedText)
+            #endif
+            .alert("Discard typed text?", isPresented: $confirmingClose) {
+                Button("Discard", role: .destructive) { close() }
+                Button("Cancel", role: .cancel) { confirmingClose = false }
+            } message: {
+                Text("Your typed comments and replies will be discarded.")
+            }
             .onChange(of: pageKeys, initial: true) { old, new in
                 syncPages(from: old, to: new)
             }
@@ -129,8 +113,8 @@ struct QuestionSheet: View {
     /// pulled away: the page stays and says the question closed elsewhere.
     private func syncPages(from old: [String], to new: [String]) {
         if anchorGroup == nil,
-            let start = store.questions.first(where: { QuestionDisplay.key(of: $0) == startID }),
-            let group = QuestionDisplay.key(start.groupID)
+            let group = QuestionPages.anchorGroup(
+                forStart: startID, in: store.questions, remembered: nil)
         {
             anchorGroup = group
         }
@@ -147,10 +131,14 @@ struct QuestionSheet: View {
         guard closed == nil else { return }
         if new.contains(currentID) { return }
         let wasShown = old.contains(currentID) || known[currentID] != nil
-        if wasShown {
-            if store.state == .live || !new.isEmpty {
-                closed = QuestionClosed(id: currentID, finalQuestion: nil)
-            }
+        if QuestionPages.closedElsewhere(
+            current: currentID,
+            in: store.questions,
+            wasShown: wasShown,
+            isLive: store.state == .live
+        ) {
+            closed = QuestionClosed(
+                id: currentID, finalQuestion: nil, message: nil, symbol: "xmark.circle")
             return
         }
         guard !new.isEmpty else { return }
@@ -168,7 +156,7 @@ struct QuestionSheet: View {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
-                            Button("Close") { close() }
+                            Button("Close") { requestClose() }
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Answer") { answerCurrent() }
@@ -208,7 +196,16 @@ struct QuestionSheet: View {
     }
 
     private func close() {
+        confirmingClose = false
         onClose()
+    }
+
+    private func requestClose() {
+        if hasTypedText {
+            confirmingClose = true
+        } else {
+            close()
+        }
     }
 
     private func escapeOrClose() {
@@ -216,7 +213,7 @@ struct QuestionSheet: View {
         case .clearFocus:
             focused = nil
         case .close:
-            close()
+            requestClose()
         }
     }
 
@@ -310,6 +307,7 @@ struct QuestionSheet: View {
         guard pages.indices.contains(index), let key = QuestionDisplay.key(of: pages[index])
         else { return }
         closed = nil
+        clearNotices()
         currentID = key
     }
 
@@ -440,8 +438,7 @@ struct QuestionSheet: View {
     }
 
     private func canAccept(_ question: Rafiki_V1_Question) -> Bool {
-        let round = currentRound(question)
-        return QuestionVisibility.canAcceptRecommended(round) && QuestionRoundAccept(round: round) != nil
+        QuestionRoundAcceptance.canOfferAccept(currentRound(question), drafts: drafts)
     }
 
     private func answerForm(_ question: Rafiki_V1_Question) -> some View {
@@ -457,14 +454,20 @@ struct QuestionSheet: View {
                 optionList(question)
             }
             if let unavailable = draft(for: question).unavailableKey {
-                Label {
-                    Text("The answer you picked (\(unavailable)) is no longer offered. Choose again.")
-                        .fixedSize(horizontal: false, vertical: true)
-                } icon: {
-                    Image(systemName: "exclamationmark.triangle")
+                VStack(alignment: .leading, spacing: 8) {
+                    Label {
+                        Text("The answer you picked (\(unavailable)) is no longer offered. Choose again.")
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle")
+                    }
+                    .font(.callout)
+                    .foregroundStyle(.orange)
+                    commentField(question)
                 }
-                .font(.callout)
-                .foregroundStyle(.orange)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             }
             otherRow(question)
             if canAccept(question) {
@@ -905,7 +908,8 @@ struct QuestionSheet: View {
 
     private func closedContent(_ item: QuestionClosed) -> some View {
         let shown = item.finalQuestion ?? known[item.id]
-        let parts = typedTextParts(item.id)
+        let parts = QuestionTypedText.parts(
+            drafts: drafts, replies: replies, question: item.id)
         return ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if let shown {
@@ -916,7 +920,7 @@ struct QuestionSheet: View {
                 closeMessage(item)
                 if !parts.isEmpty {
                     VStack(alignment: .leading, spacing: 6) {
-                        Text("Your unsent text")
+                        Text("Your typed text")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         ForEach(Array(parts.enumerated()), id: \.offset) { _, text in
@@ -926,7 +930,7 @@ struct QuestionSheet: View {
                         }
                     }
                 }
-                if let next = nextPage() {
+                if let next = nextPageID {
                     Button("Next question") {
                         open(next)
                     }
@@ -943,22 +947,18 @@ struct QuestionSheet: View {
             Text(closeText(item))
                 .fixedSize(horizontal: false, vertical: true)
         } icon: {
-            Image(systemName: finalSymbol(item))
+            Image(systemName: item.symbol)
         }
         .font(.callout)
         .foregroundStyle(.secondary)
     }
 
     private func closeText(_ item: QuestionClosed) -> String {
+        if let message = item.message { return message }
         guard let finalQuestion = item.finalQuestion else {
             return "This question was closed elsewhere."
         }
         return finalNotice(finalQuestion)
-    }
-
-    private func finalSymbol(_ item: QuestionClosed) -> String {
-        guard let finalQuestion = item.finalQuestion else { return "xmark.circle" }
-        return finalQuestion.state == "answered" ? "checkmark.circle" : "xmark.circle"
     }
 
     private func finalNotice(_ question: Rafiki_V1_Question) -> String {
@@ -973,34 +973,19 @@ struct QuestionSheet: View {
         return "This question was answered."
     }
 
-    private func typedTextParts(_ id: String) -> [String] {
-        var parts: [String] = []
-        if let comment = drafts[id]?.comment, hasText(comment) { parts.append(comment) }
-        if let other = drafts[id]?.otherText, hasText(other) { parts.append(other) }
-        if let reply = replies[id], hasText(reply) { parts.append(reply) }
-        return parts
+    private var nextPageID: String? {
+        guard let closed else { return nil }
+        return QuestionPages.nextAfterClosed(closed.id, in: pages)
     }
 
-    private func nextPage() -> Rafiki_V1_Question? {
-        if let id = closed?.id,
-            let next = QuestionAnswerForm.nextOperatorTurn(after: id, in: pages)
-        {
-            return next
-        }
-        return pages.first
-    }
-
-    private func open(_ question: Rafiki_V1_Question) {
-        guard let key = QuestionDisplay.key(of: question) else { return }
+    private func open(_ id: String) {
+        guard let key = QuestionDisplay.key(id) else { return }
         closed = nil
+        clearNotices()
         currentID = key
     }
 
     // MARK: - Drafts and replies
-
-    private func hasText(_ text: String) -> Bool {
-        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
 
     private func draft(for question: Rafiki_V1_Question) -> QuestionDraft {
         guard let key = QuestionDisplay.key(of: question) else {
@@ -1066,7 +1051,7 @@ struct QuestionSheet: View {
 
     private func canSendReply(_ question: Rafiki_V1_Question) -> Bool {
         guard isOnline, !inFlight, QuestionVisibility.canReply(question) else { return false }
-        return hasText(replyText(for: question))
+        return QuestionTypedText.hasText(replyText(for: question))
     }
 
     // MARK: - Command shortcuts
@@ -1142,15 +1127,14 @@ struct QuestionSheet: View {
         guard isOnline, !inFlight, closed == nil else { return }
         guard let id = QuestionDisplay.key(of: question) else { return }
         let rev = draft(for: question).rev
-        let next = QuestionAnswerForm.nextOperatorTurn(after: id, in: pages)
-            .flatMap { QuestionDisplay.key(of: $0) }
+        let before = pages
         inFlight = true
         clearNotices()
         let store = self.store
         Task { @MainActor in
             do {
                 try await store.answer(id: id, rev: rev, key: key ?? "", text: text ?? "")
-                advance(after: id, next: next)
+                advance(after: id, before: before, ending: .answered)
             } catch let failure as QuestionActionError {
                 handleSingleFailure(failure, sentRev: rev)
             } catch {
@@ -1187,15 +1171,14 @@ struct QuestionSheet: View {
         guard isOnline, !inFlight, closed == nil, let question = currentQuestion else { return }
         guard let id = QuestionDisplay.key(of: question) else { return }
         let rev = draft(for: question).rev
-        let next = QuestionAnswerForm.nextOperatorTurn(after: id, in: pages)
-            .flatMap { QuestionDisplay.key(of: $0) }
+        let before = pages
         inFlight = true
         clearNotices()
         let store = self.store
         Task { @MainActor in
             do {
                 try await store.withdraw(id: id, rev: rev)
-                advance(after: id, next: next)
+                advance(after: id, before: before, ending: .withdrawn)
             } catch let failure as QuestionActionError {
                 handleSingleFailure(failure, sentRev: rev)
             } catch {
@@ -1208,37 +1191,20 @@ struct QuestionSheet: View {
     private func acceptRecommended(_ question: Rafiki_V1_Question) {
         guard isOnline, !inFlight, closed == nil else { return }
         let round = currentRound(question)
-        guard QuestionVisibility.canAcceptRecommended(round) else { return }
-        let withDraftRevisions = round.map { member -> Rafiki_V1_Question in
-            guard let key = QuestionDisplay.key(of: member) else { return member }
-            let rev = drafts[key]?.rev ?? member.rev
-            guard rev != member.rev else { return member }
-            var copy = member
-            copy.rev = rev
-            return copy
-        }
-        guard let accept = QuestionRoundAccept(round: withDraftRevisions) else { return }
-        var sentRevs: [String: Int64] = [:]
-        for item in accept.items {
-            if let key = QuestionDisplay.key(item.id) {
-                sentRevs[key] = item.rev
-            }
-        }
-        let lastKey = round.last.flatMap { QuestionDisplay.key(of: $0) }
-        let next =
-            lastKey
-            .flatMap { QuestionAnswerForm.nextOperatorTurn(after: $0, in: pages) }
-            .flatMap { QuestionDisplay.key(of: $0) }
+        guard QuestionRoundAcceptance.canOfferAccept(round, drafts: drafts) else { return }
+        guard let accept = QuestionRoundAccept.draftAccept(round: round, drafts: drafts)
+        else { return }
         let currentKey = QuestionDisplay.key(of: question) ?? currentID
+        let before = pages
         inFlight = true
         clearNotices()
         let store = self.store
         Task { @MainActor in
             do {
                 try await store.acceptGroup(accept.groupID, items: accept.items)
-                advance(after: currentKey, next: next)
+                advance(after: currentKey, before: before, ending: .answered)
             } catch let failure as QuestionActionError {
-                handleGroupFailure(failure, sentRevs: sentRevs)
+                handleGroupFailure(failure, sentRevs: accept.revisions)
             } catch {
                 errorText = error.localizedDescription
             }
@@ -1301,24 +1267,29 @@ struct QuestionSheet: View {
         guard let id = QuestionDisplay.key(of: question) else { return }
         if id == currentID || closed?.id == id {
             currentID = id
-            closed = QuestionClosed(id: id, finalQuestion: question)
+            closed = QuestionClosed(
+                id: id,
+                finalQuestion: question,
+                message: nil,
+                symbol: question.state == "answered" ? "checkmark.circle" : "xmark.circle"
+            )
             clearNotices()
         } else {
             banner = finalNotice(question)
         }
     }
 
-    private func advance(after id: String, next: String?) {
+    private func advance(after id: String, before: [Rafiki_V1_Question], ending: QuestionEnding) {
         closed = nil
         clearNotices()
-        if let next, pages.contains(where: { QuestionDisplay.key(of: $0) == next }) {
+        if let next = QuestionPages.landing(after: id, before: before, after: pages) {
             currentID = next
             return
         }
-        if let fallback = pages.first(where: {
-            $0.awaitingOperator && QuestionDisplay.key(of: $0) != id
-        }), let key = QuestionDisplay.key(of: fallback) {
-            currentID = key
+        if hasTypedText {
+            currentID = id
+            closed = QuestionClosed(
+                id: id, finalQuestion: nil, message: ending.message, symbol: ending.symbol)
             return
         }
         close()
@@ -1348,6 +1319,18 @@ private enum QuestionFocus: Hashable {
 private struct QuestionClosed: Equatable {
     let id: String
     let finalQuestion: Rafiki_V1_Question?
+    let message: String?
+    let symbol: String
+}
+
+private struct QuestionEnding {
+    let message: String
+    let symbol: String
+
+    static let answered = QuestionEnding(
+        message: "This question was answered.", symbol: "checkmark.circle")
+    static let withdrawn = QuestionEnding(
+        message: "This question was withdrawn.", symbol: "xmark.circle")
 }
 
 private enum QuestionBubbleSide {

@@ -111,6 +111,9 @@ private func freePorts(count: Int) async throws -> [UInt16] {
 private func connectedSocket(address: String, port: UInt16) -> Int32 {
     let fd = socket(AF_INET, SOCK_STREAM, 0)
     guard fd >= 0 else { return -1 }
+    // A write after the listener has closed must fail, not end the test process.
+    var noSignal: Int32 = 1
+    setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSignal, socklen_t(MemoryLayout<Int32>.size))
     var target = in_addr()
     guard inet_pton(AF_INET, address, &target) == 1 else {
         close(fd)

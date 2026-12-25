@@ -5,7 +5,6 @@
     /// The macOS three column shell: servers and Questions, agents, transcript.
     struct MacShellView: View {
         @Bindable var model: AppModel
-        @Environment(\.openWindow) private var openWindow
         @State private var selection: SidebarSelection?
         @State private var columnVisibility: NavigationSplitViewVisibility = .all
         @State private var showingAbout = false
@@ -43,16 +42,10 @@
                 }
             }
             .onAppear {
-                model.installWindowOpener { openWindow(id: "main") }
                 if selection == nil {
                     selection = model.servers.activeID.map(SidebarSelection.server)
                 }
             }
-            .background(
-                MainWindowReader { window in
-                    model.attachMainWindow(window)
-                }
-            )
             .onChange(of: model.servers.activeID) { _, newID in
                 pendingServerActivation = nil
                 selection = newID.map(SidebarSelection.server)

@@ -3,7 +3,9 @@ import SwiftUI
 
 struct RootView: View {
     @Bindable var model: AppModel
-    #if os(iOS)
+    #if os(macOS)
+        @Environment(\.openWindow) private var openWindow
+    #elseif os(iOS)
         @Environment(\.scenePhase) private var scenePhase
     #endif
 
@@ -27,7 +29,16 @@ struct RootView: View {
                     Text(message)
                 }
             }
-            #if os(iOS)
+            #if os(macOS)
+                .onAppear {
+                    model.installWindowOpener { openWindow(id: "main") }
+                }
+                .background(
+                    MainWindowReader { window in
+                        model.attachMainWindow(window)
+                    }
+                )
+            #elseif os(iOS)
                 .onChange(of: scenePhase) { _, phase in
                     switch phase {
                     case .background:

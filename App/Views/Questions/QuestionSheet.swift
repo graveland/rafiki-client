@@ -1,0 +1,1392 @@
+import RafikiKit
+import RafikiSDK
+import SwiftUI
+
+/// The sheet that answers a question or a round of questions. Each page is one
+/// question: the answer form, the thread and, when the asker is open, a reply
+/// box. Nothing is retried, and no refusal discards what the operator typed.
+struct QuestionSheet: View {
+    private let store: QuestionStore
+    private let startID: String
+    private let isOnline: Bool
+    private let onOpenAgent: (String) -> Void
+    private let onClose: () -> Void
+
+    @State private var drafts: [String: QuestionDraft] = [:]
+    @State private var replies: [String: String] = [:]
+    @State private var known: [String: Rafiki_V1_Question] = [:]
+    @State private var anchorGroup: String?
+    @State private var currentID: String
+    @State private var closed: QuestionClosed?
+    @State private var banner: String?
+    @State private var errorText: String?
+    @State private var uncertain = false
+    @State private var inFlight = false
+    @State private var formScrolledOut = false
+    @State private var width: CGFloat = 0
+    @State private var threadPosition = ScrollPosition(edge: .bottom)
+
+    @FocusState private var focused: QuestionFocus?
+    @FocusState private var rootFocused: Bool
+    #if os(iOS)
+        @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+
+    private let answerFormAnchor = "rafiki-question-answer-form"
+    private let wideBreakpoint: CGFloat = 800
+
+    init(
+        store: QuestionStore,
+        startID: String,
+        isOnline: Bool,
+        onOpenAgent: @escaping (String) -> Void,
+        onClose: @escaping () -> Void
+    ) {
+        self.store = store
+        let start = QuestionDisplay.key(startID) ?? ""
+        self.startID = start
+        self.isOnline = isOnline
+        self.onOpenAgent = onOpenAgent
+        self.onClose = onClose
+        _currentID = State(initialValue: start)
+    }
+
+    // MARK: - Pages
+
+    /// The round the start question belongs to, then every other question
+    /// awaiting the operator.
+    private var pages: [Rafiki_V1_Question] {
+        let questions = store.questions
+        if let group = anchorGroupID {
+            let round: [Rafiki_V1_Question]
+            if let start = questions.first(where: { QuestionDisplay.key(of: $0) == startID }) {
+                round = QuestionVisibility.round(of: start, in: questions)
+            } else {
+                round =
+                    questions
+                    .filter { QuestionDisplay.key($0.groupID) == group }
+                    .sorted(by: QuestionVisibility.ordered)
+            }
+            let roundKeys = Set(round.compactMap { QuestionDisplay.key(of: $0) })
+            let others = questions.filter { question in
+                guard question.awaitingOperator, let key = QuestionDisplay.key(of: question)
+                else { return false }
+                return !roundKeys.contains(key)
+            }
+            return round + others
+        }
+        if let start = questions.first(where: { QuestionDisplay.key(of: $0) == startID }) {
+            let others = questions.filter { question in
+                guard question.awaitingOperator, let key = QuestionDisplay.key(of: question)
+                else { return false }
+                return key != startID
+            }
+            return [start] + others
+        }
+        let waiting = questions.filter(\.awaitingOperator)
+        return waiting.isEmpty ? questions : waiting
+    }
+
+    private var anchorGroupID: String? {
+        if let anchorGroup { return anchorGroup }
+        guard let start = store.questions.first(where: { QuestionDisplay.key(of: $0) == startID })
+        else { return nil }
+        return QuestionDisplay.key(start.groupID)
+    }
+
+    private var pageKeys: [String] {
+        pages.compactMap { QuestionDisplay.key(of: $0) }
+    }
+
+    private var currentIndex: Int? {
+        pages.firstIndex { QuestionDisplay.key(of: $0) == currentID }
+    }
+
+    private var currentQuestion: Rafiki_V1_Question? {
+        guard closed == nil, let position = currentIndex else { return nil }
+        return pages[position]
+    }
+
+    private func currentRound(_ question: Rafiki_V1_Question) -> [Rafiki_V1_Question] {
+        QuestionVisibility.round(of: question, in: store.questions)
+    }
+
+    // MARK: - Body
+
+    var body: some View {
+        platformBody
+            .onChange(of: pageKeys, initial: true) { old, new in
+                syncPages(from: old, to: new)
+            }
+            .onChange(of: store.state) { _, state in
+                guard state == .live else { return }
+                syncPages(from: pageKeys, to: pageKeys)
+            }
+    }
+
+    /// Keeps the draft of every page and remembers the questions it saw, then
+    /// reacts to the shown question leaving the store. A departure is not
+    /// pulled away: the page stays and says the question closed elsewhere.
+    private func syncPages(from old: [String], to new: [String]) {
+        if anchorGroup == nil,
+            let start = store.questions.first(where: { QuestionDisplay.key(of: $0) == startID }),
+            let group = QuestionDisplay.key(start.groupID)
+        {
+            anchorGroup = group
+        }
+        for question in pages {
+            guard let key = QuestionDisplay.key(of: question) else { continue }
+            known[key] = question
+            if drafts[key] == nil {
+                drafts[key] = QuestionDraft(question: question)
+            }
+        }
+        if let item = closed, new.contains(item.id) {
+            closed = nil
+        }
+        guard closed == nil else { return }
+        if new.contains(currentID) { return }
+        let wasShown = old.contains(currentID) || known[currentID] != nil
+        if wasShown {
+            if store.state == .live || !new.isEmpty {
+                closed = QuestionClosed(id: currentID, finalQuestion: nil)
+            }
+            return
+        }
+        guard !new.isEmpty else { return }
+        let index = QuestionSheetLogic.startIndex(in: pages, start: currentID)
+        if pages.indices.contains(index), let key = QuestionDisplay.key(of: pages[index]) {
+            currentID = key
+        }
+    }
+
+    @ViewBuilder private var platformBody: some View {
+        #if os(iOS)
+            NavigationStack {
+                surface
+                    .navigationTitle("Question")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button("Close") { close() }
+                        }
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Answer") { answerCurrent() }
+                                .fontWeight(.semibold)
+                                .disabled(!canAnswerCurrent)
+                        }
+                    }
+            }
+        #else
+            surface
+                .frame(minWidth: 600, minHeight: 400)
+        #endif
+    }
+
+    private var surface: some View {
+        container
+            .onGeometryChange(for: CGFloat.self) { geometry in
+                geometry.size.width
+            } action: { measured in
+                width = measured
+            }
+            #if os(macOS)
+                .focusable()
+                .focusEffectDisabled()
+                .focused($rootFocused)
+                .onKeyPress(phases: .down) { press in
+                    handleKeyPress(press)
+                }
+                .task { rootFocused = true }
+                .onChange(of: focused) { _, target in
+                    if target == nil { rootFocused = true }
+                }
+                .onChange(of: currentID) { _, _ in
+                    if focused == nil { rootFocused = true }
+                }
+            #endif
+    }
+
+    private func close() {
+        onClose()
+    }
+
+    private func escapeOrClose() {
+        switch QuestionSheetLogic.escapeAction(textFocused: focused != nil) {
+        case .clearFocus:
+            focused = nil
+        case .close:
+            close()
+        }
+    }
+
+    private var isWide: Bool {
+        #if os(iOS)
+            horizontalSizeClass == .regular || width >= wideBreakpoint
+        #else
+            width >= wideBreakpoint
+        #endif
+    }
+
+    @ViewBuilder private var container: some View {
+        if closed == nil && pages.isEmpty {
+            ContentUnavailableView("No questions", systemImage: "questionmark.circle")
+        } else {
+            VStack(spacing: 0) {
+                header
+                if let banner {
+                    notice(banner, symbol: "exclamationmark.triangle", tint: .orange) {
+                        self.banner = nil
+                    }
+                }
+                if let errorText {
+                    notice(errorText, symbol: "xmark.octagon", tint: .red) {
+                        self.errorText = nil
+                    }
+                }
+                if uncertain {
+                    uncertainNotice
+                }
+                Divider()
+                if let closed {
+                    closedContent(closed)
+                } else if let question = currentQuestion {
+                    content(question)
+                } else {
+                    Color.clear
+                }
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            if closed == nil, pages.count > 1, let position = currentIndex {
+                Button {
+                    page(from: position, by: -1)
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .buttonStyle(.borderless)
+                .disabled(pageTarget(from: position, by: -1) == nil)
+                .accessibilityLabel("Previous question")
+                Text("\(position + 1) of \(pages.count)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Button {
+                    page(from: position, by: 1)
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .buttonStyle(.borderless)
+                .disabled(pageTarget(from: position, by: 1) == nil)
+                .accessibilityLabel("Next question")
+            }
+            Spacer(minLength: 0)
+            questionMenu
+            #if os(macOS)
+                Button("Close") { escapeOrClose() }
+                    .buttonStyle(.borderless)
+                    .keyboardShortcut(.cancelAction)
+            #endif
+        }
+        .padding(.horizontal, 16)
+        .padding(.top, 10)
+        .padding(.bottom, 8)
+    }
+
+    private func pageTarget(from position: Int, by direction: Int) -> Int? {
+        QuestionSheetLogic.pageMove(
+            direction, index: position, count: pages.count, inFlight: inFlight)
+    }
+
+    private func page(from position: Int, by direction: Int) {
+        guard let target = pageTarget(from: position, by: direction) else { return }
+        go(to: target)
+    }
+
+    private func go(to index: Int) {
+        guard pages.indices.contains(index), let key = QuestionDisplay.key(of: pages[index])
+        else { return }
+        closed = nil
+        currentID = key
+    }
+
+    /// Dismissing lives away from the primary action and is sent at once.
+    private var questionMenu: some View {
+        Menu {
+            Button("Dismiss question", role: .destructive) {
+                dismissQuestion()
+            }
+            .disabled(currentQuestion == nil || inFlight || !isOnline)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .imageScale(.large)
+        }
+        #if os(macOS)
+            .menuStyle(.borderlessButton)
+        #endif
+        .fixedSize()
+        .accessibilityLabel("Question actions")
+    }
+
+    // MARK: - Content
+
+    @ViewBuilder private func content(_ question: Rafiki_V1_Question) -> some View {
+        if isWide {
+            wideContent(question)
+        } else {
+            narrowContent(question)
+        }
+    }
+
+    private func wideContent(_ question: Rafiki_V1_Question) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ScrollView {
+                answerForm(question)
+                    .padding(16)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider()
+            VStack(spacing: 0) {
+                ScrollView {
+                    conversation(question)
+                        .padding(16)
+                }
+                .scrollPosition($threadPosition)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .onChange(of: conversationRows(question).count) { _, _ in
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        threadPosition.scrollTo(edge: .bottom)
+                    }
+                }
+                .onChange(of: currentID) { _, _ in
+                    threadPosition.scrollTo(edge: .bottom)
+                }
+                .onAppear {
+                    threadPosition.scrollTo(edge: .bottom)
+                }
+                Divider()
+                replySection(question)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+    }
+
+    private func narrowContent(_ question: Rafiki_V1_Question) -> some View {
+        VStack(spacing: 0) {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        answerForm(question)
+                            .onGeometryChange(for: CGFloat.self) { geometry in
+                                geometry.frame(in: .scrollView).maxY
+                            } action: { bottomEdge in
+                                formScrolledOut = QuestionSheetLogic.formIsScrolledOut(
+                                    bottomEdge: bottomEdge)
+                            }
+                            .id(answerFormAnchor)
+                        Divider()
+                        conversation(question)
+                    }
+                    .padding(16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if formScrolledOut {
+                        Button {
+                            withAnimation {
+                                proxy.scrollTo(answerFormAnchor, anchor: .top)
+                            }
+                        } label: {
+                            Image(systemName: "arrow.up")
+                                .font(.body.weight(.semibold))
+                                .frame(width: 36, height: 36)
+                                .background(.regularMaterial, in: Circle())
+                                .overlay {
+                                    Circle().strokeBorder(.quaternary)
+                                }
+                        }
+                        .buttonStyle(.plain)
+                        .padding(12)
+                        .accessibilityLabel("Back to the answer form")
+                    }
+                }
+            }
+            Divider()
+            replySection(question)
+        }
+    }
+
+    // MARK: - Answer form
+
+    private var showsCommandChord: Bool {
+        #if os(macOS)
+            true
+        #else
+            false
+        #endif
+    }
+
+    private func canAnswer(_ question: Rafiki_V1_Question) -> Bool {
+        guard isOnline, !inFlight else { return false }
+        return draft(for: question).payload != nil
+    }
+
+    private var canAnswerCurrent: Bool {
+        guard let question = currentQuestion else { return false }
+        return canAnswer(question)
+    }
+
+    private func canAccept(_ question: Rafiki_V1_Question) -> Bool {
+        let round = currentRound(question)
+        return QuestionVisibility.canAcceptRecommended(round) && QuestionRoundAccept(round: round) != nil
+    }
+
+    private func answerForm(_ question: Rafiki_V1_Question) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            Text(question.title)
+                .font(.title3.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+            askerLine(question)
+            if !question.body.isEmpty {
+                QuestionMarkdown(question.body)
+            }
+            if !question.options.isEmpty {
+                optionList(question)
+            }
+            if let unavailable = draft(for: question).unavailableKey {
+                Label {
+                    Text("The answer you picked (\(unavailable)) is no longer offered. Choose again.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle")
+                }
+                .font(.callout)
+                .foregroundStyle(.orange)
+            }
+            otherRow(question)
+            if canAccept(question) {
+                Button("Accept all recommended") { acceptRecommended(question) }
+                    .buttonStyle(.bordered)
+                    .disabled(inFlight || !isOnline)
+            }
+            #if os(macOS)
+                Button("Answer") { sendAnswer(question) }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(!canAnswer(question))
+                Text(commandHint(for: question))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            #endif
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func askerLine(_ question: Rafiki_V1_Question) -> some View {
+        if let asker = QuestionDisplay.askerID(question) {
+            Button {
+                onOpenAgent(asker)
+            } label: {
+                Label(QuestionDisplay.askedByName(question), systemImage: "person.crop.circle")
+                    .font(.caption)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(Color.accentColor)
+            .accessibilityLabel("Open agent \(QuestionDisplay.askedByName(question))")
+        } else {
+            Text(QuestionDisplay.askedByName(question))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    #if os(macOS)
+        /// The chord legend under the answer button, naming only what this question
+        /// can do.
+        private func commandHint(for question: Rafiki_V1_Question) -> String {
+            var parts: [String] = []
+            if pages.count > 1 { parts.append("⌘←/→ page") }
+            if !question.options.isEmpty { parts.append("⌘1-9 answer") }
+            parts.append("⌘0 other")
+            if draft(for: question).payload != nil { parts.append("⌘⏎ send") }
+            return parts.joined(separator: " · ")
+        }
+    #endif
+
+    private func optionList(_ question: Rafiki_V1_Question) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(question.options.enumerated()), id: \.element.key) { offset, option in
+                optionRow(
+                    question,
+                    option: option,
+                    number: QuestionAnswerForm.displayNumber(forOptionAt: offset))
+            }
+        }
+    }
+
+    @ViewBuilder private func selectableCard<Content: View>(
+        isSelected: Bool,
+        action: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        #if os(iOS)
+            content()
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(RoundedRectangle(cornerRadius: 10))
+                .onTapGesture(perform: action)
+                .allowsHitTesting(!inFlight)
+                .accessibilityElement(children: .combine)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityValue(isSelected ? "Selected" : "")
+                .accessibilityAction { action() }
+        #else
+            Button(action: action) {
+                content()
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(RoundedRectangle(cornerRadius: 10))
+            }
+            .buttonStyle(.plain)
+            .disabled(inFlight)
+            .accessibilityValue(isSelected ? "Selected" : "")
+        #endif
+    }
+
+    private func optionRow(
+        _ question: Rafiki_V1_Question,
+        option: Rafiki_V1_QuestionOption,
+        number: Int
+    ) -> some View {
+        let isSelected = draft(for: question).selection == .option(option.key)
+        let recommended = option.key == question.recommended
+        return VStack(alignment: .leading, spacing: 8) {
+            selectableCard(isSelected: isSelected) {
+                select(.option(option.key), for: question)
+            } content: {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(
+                            QuestionAnswerForm.shortcutLabel(
+                                number: number, showsCommand: showsCommandChord)
+                        )
+                        .monospacedDigit()
+                        .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                        Text(option.label.isEmpty ? option.key : option.label)
+                            .foregroundStyle(.primary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        if recommended {
+                            Text("Recommended")
+                                .font(.caption2.weight(.semibold))
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.accentColor.opacity(0.15), in: Capsule())
+                                .foregroundStyle(Color.accentColor)
+                        }
+                        Spacer(minLength: 0)
+                        if isSelected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundStyle(Color.accentColor)
+                        }
+                    }
+                    if recommended, !question.reason.isEmpty {
+                        Label {
+                            Text(question.reason)
+                        } icon: {
+                            Image(systemName: "lightbulb")
+                        }
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+            }
+            if !option.detail.isEmpty || isSelected {
+                VStack(alignment: .leading, spacing: 8) {
+                    if !option.detail.isEmpty {
+                        DisclosureGroup("Details") {
+                            QuestionMarkdown(option.detail)
+                        }
+                    }
+                    if isSelected {
+                        commentField(question)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            isSelected ? Color.accentColor.opacity(0.08) : Color.secondary.opacity(0.06),
+            in: RoundedRectangle(cornerRadius: 10)
+        )
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.accentColor.opacity(0.5))
+            }
+        }
+    }
+
+    private func commentField(_ question: Rafiki_V1_Question) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Comment (optional)")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            TextField(
+                "Add a comment (optional)",
+                text: commentBinding(for: question),
+                axis: .vertical
+            )
+            .lineLimit(1...4)
+            .textFieldStyle(.roundedBorder)
+            .focused($focused, equals: QuestionDisplay.key(of: question).map(QuestionFocus.comment))
+            .disabled(inFlight)
+        }
+    }
+
+    /// Other is always the last row and always numbered zero. Its text is the
+    /// answer, so typing into it selects it.
+    private func otherRow(_ question: Rafiki_V1_Question) -> some View {
+        let isSelected = draft(for: question).selection == .other
+        return VStack(alignment: .leading, spacing: 8) {
+            selectableCard(isSelected: isSelected) {
+                select(.other, for: question)
+            } content: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(
+                        QuestionAnswerForm.shortcutLabel(
+                            number: QuestionAnswerForm.otherNumber,
+                            showsCommand: showsCommandChord)
+                    )
+                    .monospacedDigit()
+                    .foregroundStyle(isSelected ? Color.accentColor : Color.secondary)
+                    Text("Other")
+                        .foregroundStyle(.primary)
+                    Spacer(minLength: 0)
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+            }
+            TextField("Type your own answer", text: otherBinding(for: question), axis: .vertical)
+                .lineLimit(2...6)
+                .textFieldStyle(.roundedBorder)
+                .focused($focused, equals: QuestionDisplay.key(of: question).map(QuestionFocus.other))
+                .disabled(inFlight)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+                #if os(macOS)
+                    .onKeyPress { press in
+                        guard press.key == .return else { return .ignored }
+                        guard
+                            QuestionSheetLogic.returnSends(
+                                shift: press.modifiers.contains(.shift))
+                        else { return .ignored }
+                        sendAnswer(question)
+                        return .handled
+                    }
+                #endif
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            isSelected ? Color.accentColor.opacity(0.08) : Color.secondary.opacity(0.06),
+            in: RoundedRectangle(cornerRadius: 10)
+        )
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(Color.accentColor.opacity(0.5))
+            }
+        }
+    }
+
+    // MARK: - Conversation
+
+    private func conversationRows(_ question: Rafiki_V1_Question) -> [QuestionConversationRow] {
+        QuestionAnswerForm.conversationRows(
+            events: question.events,
+            options: question.options,
+            answerKey: question.answerKey
+        )
+    }
+
+    private func conversation(_ question: Rafiki_V1_Question) -> some View {
+        let rows = conversationRows(question)
+        return VStack(alignment: .leading, spacing: 10) {
+            if rows.isEmpty {
+                Text("No replies yet.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    conversationRow(row, question: question)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func conversationRow(
+        _ row: QuestionConversationRow,
+        question: Rafiki_V1_Question
+    ) -> some View {
+        switch row {
+        case .opening:
+            QuestionBubble(side: .leading, background: questionBubbleBackground) {
+                QuestionMarkdown(question.title)
+            }
+        case .operatorReply(let text):
+            QuestionBubble(side: .trailing, background: Color.accentColor) {
+                QuestionMarkdown(text, foreground: .white)
+            }
+        case .askerReply(let text):
+            QuestionBubble(side: .leading, background: questionBubbleBackground) {
+                QuestionMarkdown(text)
+            }
+        case .updated(let rev):
+            conversationCaption("Agent updated the question (rev \(rev))")
+        case .askerWithdrew:
+            conversationCaption("Agent withdrew the question")
+        case .operatorDismissed:
+            conversationCaption("You dismissed the question")
+        case .answered(let text):
+            conversationCaption(text.map { "Answered: \($0)" } ?? "Answered")
+        }
+    }
+
+    private func conversationCaption(_ text: String) -> some View {
+        Text(text)
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private func replySection(_ question: Rafiki_V1_Question) -> some View {
+        if QuestionVisibility.canReply(question) {
+            composer(question)
+        }
+    }
+
+    private func composer(_ question: Rafiki_V1_Question) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if !question.awaitingOperator {
+                Label("Waiting on agent", systemImage: "hourglass")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                #if os(macOS)
+                    Text(replyText(for: question).isEmpty ? " " : replyText(for: question))
+                        .lineLimit(1...6)
+                        .opacity(0)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .overlay(alignment: .topLeading) {
+                            if replyText(for: question).isEmpty {
+                                Text("Reply")
+                                    .foregroundStyle(.tertiary)
+                                    .allowsHitTesting(false)
+                            }
+                        }
+                        .overlay {
+                            TextEditor(text: replyBinding(for: question))
+                                .scrollContentBackground(.hidden)
+                                .focused(
+                                    $focused,
+                                    equals: QuestionDisplay.key(of: question).map(QuestionFocus.reply)
+                                )
+                                .disabled(inFlight)
+                                .onKeyPress { press in
+                                    guard press.key == .return else { return .ignored }
+                                    guard
+                                        QuestionSheetLogic.returnSends(
+                                            shift: press.modifiers.contains(.shift))
+                                    else { return .ignored }
+                                    sendReply(question)
+                                    return .handled
+                                }
+                        }
+                        .padding(8)
+                        .background(questionBubbleBackground)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                #else
+                    TextField("Reply", text: replyBinding(for: question), axis: .vertical)
+                        .lineLimit(1...5)
+                        .textFieldStyle(.roundedBorder)
+                        .focused($focused, equals: QuestionDisplay.key(of: question).map(QuestionFocus.reply))
+                        .disabled(inFlight)
+                #endif
+                Button {
+                    sendReply(question)
+                } label: {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title2)
+                }
+                .buttonStyle(.plain)
+                .disabled(!canSendReply(question))
+                .accessibilityLabel("Send reply")
+            }
+        }
+        .padding(12)
+    }
+
+    // MARK: - Notices
+
+    private func notice(
+        _ text: String,
+        symbol: String,
+        tint: Color,
+        dismiss: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: symbol)
+                .foregroundStyle(tint)
+                .imageScale(.small)
+            Text(text)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button {
+                dismiss()
+            } label: {
+                Image(systemName: "xmark")
+                    .imageScale(.small)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Dismiss notice")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(tint.opacity(0.1))
+    }
+
+    private var uncertainNotice: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: "questionmark.circle")
+                .foregroundStyle(.orange)
+                .imageScale(.small)
+            Text("The answer may have been sent.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("Reload") {
+                reload()
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .disabled(inFlight)
+            Button {
+                uncertain = false
+            } label: {
+                Image(systemName: "xmark")
+                    .imageScale(.small)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.secondary)
+            .accessibilityLabel("Dismiss notice")
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.1))
+    }
+
+    private func reload() {
+        clearNotices()
+        store.start()
+    }
+
+    // MARK: - Closed page
+
+    private func closedContent(_ item: QuestionClosed) -> some View {
+        let shown = item.finalQuestion ?? known[item.id]
+        let parts = typedTextParts(item.id)
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let shown {
+                    Text(QuestionDisplay.title(shown))
+                        .font(.title3.weight(.semibold))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                closeMessage(item)
+                if !parts.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Your unsent text")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        ForEach(Array(parts.enumerated()), id: \.offset) { _, text in
+                            Text(text)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                if let next = nextPage() {
+                    Button("Next question") {
+                        open(next)
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    @ViewBuilder private func closeMessage(_ item: QuestionClosed) -> some View {
+        Label {
+            Text(closeText(item))
+                .fixedSize(horizontal: false, vertical: true)
+        } icon: {
+            Image(systemName: finalSymbol(item))
+        }
+        .font(.callout)
+        .foregroundStyle(.secondary)
+    }
+
+    private func closeText(_ item: QuestionClosed) -> String {
+        guard let finalQuestion = item.finalQuestion else {
+            return "This question was closed elsewhere."
+        }
+        return finalNotice(finalQuestion)
+    }
+
+    private func finalSymbol(_ item: QuestionClosed) -> String {
+        guard let finalQuestion = item.finalQuestion else { return "xmark.circle" }
+        return finalQuestion.state == "answered" ? "checkmark.circle" : "xmark.circle"
+    }
+
+    private func finalNotice(_ question: Rafiki_V1_Question) -> String {
+        guard question.state == "answered" else { return "This question was withdrawn." }
+        if let label = QuestionAnswerForm.answeredLabel(
+            text: question.answerText,
+            options: question.options,
+            answerKey: question.answerKey
+        ) {
+            return "This question was answered: \(label)"
+        }
+        return "This question was answered."
+    }
+
+    private func typedTextParts(_ id: String) -> [String] {
+        var parts: [String] = []
+        if let comment = drafts[id]?.comment, hasText(comment) { parts.append(comment) }
+        if let other = drafts[id]?.otherText, hasText(other) { parts.append(other) }
+        if let reply = replies[id], hasText(reply) { parts.append(reply) }
+        return parts
+    }
+
+    private func nextPage() -> Rafiki_V1_Question? {
+        if let id = closed?.id,
+            let next = QuestionAnswerForm.nextOperatorTurn(after: id, in: pages)
+        {
+            return next
+        }
+        return pages.first
+    }
+
+    private func open(_ question: Rafiki_V1_Question) {
+        guard let key = QuestionDisplay.key(of: question) else { return }
+        closed = nil
+        currentID = key
+    }
+
+    // MARK: - Drafts and replies
+
+    private func hasText(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    private func draft(for question: Rafiki_V1_Question) -> QuestionDraft {
+        guard let key = QuestionDisplay.key(of: question) else {
+            return QuestionDraft(question: question)
+        }
+        return drafts[key] ?? QuestionDraft(question: question)
+    }
+
+    private func updateDraft(
+        _ question: Rafiki_V1_Question,
+        _ change: (inout QuestionDraft) -> Void
+    ) {
+        guard let key = QuestionDisplay.key(of: question) else { return }
+        var draft = draft(for: question)
+        change(&draft)
+        drafts[key] = draft
+    }
+
+    private func select(
+        _ selection: QuestionAnswerForm.Selection,
+        for question: Rafiki_V1_Question
+    ) {
+        guard !inFlight else { return }
+        updateDraft(question) { $0.choose(selection) }
+    }
+
+    private func commentBinding(for question: Rafiki_V1_Question) -> Binding<String> {
+        Binding(
+            get: { draft(for: question).comment },
+            set: { text in
+                updateDraft(question) { $0.comment = text }
+            }
+        )
+    }
+
+    /// Typing into Other selects it, because the text is the answer.
+    private func otherBinding(for question: Rafiki_V1_Question) -> Binding<String> {
+        Binding(
+            get: { draft(for: question).otherText },
+            set: { text in
+                updateDraft(question) { draft in
+                    draft.otherText = text
+                    if !text.isEmpty { draft.choose(.other) }
+                }
+            }
+        )
+    }
+
+    private func replyText(for question: Rafiki_V1_Question) -> String {
+        guard let key = QuestionDisplay.key(of: question) else { return "" }
+        return replies[key] ?? ""
+    }
+
+    private func replyBinding(for question: Rafiki_V1_Question) -> Binding<String> {
+        let key = QuestionDisplay.key(of: question)
+        return Binding(
+            get: { key.flatMap { replies[$0] } ?? "" },
+            set: { text in
+                if let key { replies[key] = text }
+            }
+        )
+    }
+
+    private func canSendReply(_ question: Rafiki_V1_Question) -> Bool {
+        guard isOnline, !inFlight, QuestionVisibility.canReply(question) else { return false }
+        return hasText(replyText(for: question))
+    }
+
+    // MARK: - Command shortcuts
+
+    #if os(macOS)
+        private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
+            if QuestionSheetLogic.isPageChord(QuestionModifiers(press.modifiers)),
+                press.key == .leftArrow || press.key == .rightArrow
+            {
+                guard closed == nil, let position = currentIndex else { return .ignored }
+                guard
+                    let target = QuestionSheetLogic.pageMove(
+                        press.key == .leftArrow ? -1 : 1,
+                        index: position,
+                        count: pages.count,
+                        inFlight: inFlight
+                    )
+                else { return .ignored }
+                go(to: target)
+                return .handled
+            }
+            guard press.modifiers == .command else { return .ignored }
+            guard closed == nil, let question = currentQuestion else { return .ignored }
+            if press.key == .return {
+                guard
+                    let payload = QuestionSheetLogic.submitPress(
+                        draft: draft(for: question),
+                        inFlight: inFlight || !isOnline
+                    )
+                else { return .ignored }
+                sendAnswer(question, key: payload.key, text: payload.text)
+                return .handled
+            }
+            guard let character = press.characters.first,
+                let digit = QuestionAnswerForm.digit(character)
+            else { return .ignored }
+            switch QuestionSheetLogic.digitPress(
+                digit,
+                optionsCount: question.options.count,
+                inFlight: inFlight
+            ) {
+            case .answer(let number):
+                guard isOnline, question.options.indices.contains(number - 1) else { return .ignored }
+                let option = question.options[number - 1]
+                guard let payload = draft(for: question).payload(forOption: option.key) else {
+                    return .ignored
+                }
+                sendAnswer(question, key: payload.key, text: payload.text)
+                return .handled
+            case .focusOther:
+                updateDraft(question) { $0.choose(.other) }
+                focused = QuestionDisplay.key(of: question).map(QuestionFocus.other)
+                return .handled
+            case .none:
+                return .ignored
+            }
+        }
+    #endif
+
+    // MARK: - Actions
+
+    private func answerCurrent() {
+        guard let question = currentQuestion else { return }
+        sendAnswer(question)
+    }
+
+    private func sendAnswer(_ question: Rafiki_V1_Question) {
+        guard let payload = draft(for: question).payload else { return }
+        sendAnswer(question, key: payload.key, text: payload.text)
+    }
+
+    private func sendAnswer(_ question: Rafiki_V1_Question, key: String?, text: String?) {
+        guard isOnline, !inFlight, closed == nil else { return }
+        guard let id = QuestionDisplay.key(of: question) else { return }
+        let rev = draft(for: question).rev
+        let next = QuestionAnswerForm.nextOperatorTurn(after: id, in: pages)
+            .flatMap { QuestionDisplay.key(of: $0) }
+        inFlight = true
+        clearNotices()
+        let store = self.store
+        Task { @MainActor in
+            do {
+                try await store.answer(id: id, rev: rev, key: key ?? "", text: text ?? "")
+                advance(after: id, next: next)
+            } catch let failure as QuestionActionError {
+                handleSingleFailure(failure, sentRev: rev)
+            } catch {
+                errorText = error.localizedDescription
+            }
+            inFlight = false
+        }
+    }
+
+    private func sendReply(_ question: Rafiki_V1_Question) {
+        guard isOnline, !inFlight, closed == nil, QuestionVisibility.canReply(question)
+        else { return }
+        guard let id = QuestionDisplay.key(of: question) else { return }
+        let text = replyText(for: question).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        let rev = draft(for: question).rev
+        inFlight = true
+        clearNotices()
+        let store = self.store
+        Task { @MainActor in
+            do {
+                try await store.reply(id: id, rev: rev, text: text)
+                replies[id] = ""
+            } catch let failure as QuestionActionError {
+                handleSingleFailure(failure, sentRev: rev)
+            } catch {
+                errorText = error.localizedDescription
+            }
+            inFlight = false
+        }
+    }
+
+    private func dismissQuestion() {
+        guard isOnline, !inFlight, closed == nil, let question = currentQuestion else { return }
+        guard let id = QuestionDisplay.key(of: question) else { return }
+        let rev = draft(for: question).rev
+        let next = QuestionAnswerForm.nextOperatorTurn(after: id, in: pages)
+            .flatMap { QuestionDisplay.key(of: $0) }
+        inFlight = true
+        clearNotices()
+        let store = self.store
+        Task { @MainActor in
+            do {
+                try await store.withdraw(id: id, rev: rev)
+                advance(after: id, next: next)
+            } catch let failure as QuestionActionError {
+                handleSingleFailure(failure, sentRev: rev)
+            } catch {
+                errorText = error.localizedDescription
+            }
+            inFlight = false
+        }
+    }
+
+    private func acceptRecommended(_ question: Rafiki_V1_Question) {
+        guard isOnline, !inFlight, closed == nil else { return }
+        let round = currentRound(question)
+        guard QuestionVisibility.canAcceptRecommended(round) else { return }
+        let withDraftRevisions = round.map { member -> Rafiki_V1_Question in
+            guard let key = QuestionDisplay.key(of: member) else { return member }
+            let rev = drafts[key]?.rev ?? member.rev
+            guard rev != member.rev else { return member }
+            var copy = member
+            copy.rev = rev
+            return copy
+        }
+        guard let accept = QuestionRoundAccept(round: withDraftRevisions) else { return }
+        var sentRevs: [String: Int64] = [:]
+        for item in accept.items {
+            if let key = QuestionDisplay.key(item.id) {
+                sentRevs[key] = item.rev
+            }
+        }
+        let lastKey = round.last.flatMap { QuestionDisplay.key(of: $0) }
+        let next =
+            lastKey
+            .flatMap { QuestionAnswerForm.nextOperatorTurn(after: $0, in: pages) }
+            .flatMap { QuestionDisplay.key(of: $0) }
+        let currentKey = QuestionDisplay.key(of: question) ?? currentID
+        inFlight = true
+        clearNotices()
+        let store = self.store
+        Task { @MainActor in
+            do {
+                try await store.acceptGroup(accept.groupID, items: accept.items)
+                advance(after: currentKey, next: next)
+            } catch let failure as QuestionActionError {
+                handleGroupFailure(failure, sentRevs: sentRevs)
+            } catch {
+                errorText = error.localizedDescription
+            }
+            inFlight = false
+        }
+    }
+
+    // MARK: - Failures
+
+    private func clearNotices() {
+        banner = nil
+        errorText = nil
+        uncertain = false
+    }
+
+    private func refusedMessage(_ error: RafikiError) -> String {
+        let message = error.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return message.isEmpty ? "The request was refused." : message
+    }
+
+    private func applyStale(_ updated: Rafiki_V1_Question, oldRev: Int64) {
+        guard let id = QuestionDisplay.key(of: updated) else { return }
+        var draft = drafts[id] ?? QuestionDraft(question: updated)
+        draft.apply(stale: updated)
+        drafts[id] = draft
+        banner = QuestionDraft.banner(old: oldRev, new: updated.rev)
+    }
+
+    private func handleSingleFailure(_ failure: QuestionActionError, sentRev: Int64) {
+        switch failure {
+        case .changed(let updated):
+            applyStale(updated, oldRev: sentRev)
+        case .final(let question):
+            handleFinal(question)
+        case .uncertain:
+            uncertain = true
+        case .refused(let error):
+            errorText = refusedMessage(error)
+        }
+    }
+
+    private func handleGroupFailure(
+        _ failure: QuestionActionError,
+        sentRevs: [String: Int64]
+    ) {
+        switch failure {
+        case .changed(let updated):
+            let old = QuestionDisplay.key(of: updated).flatMap { sentRevs[$0] } ?? updated.rev
+            applyStale(updated, oldRev: old)
+        case .final(let question):
+            handleFinal(question)
+        case .uncertain:
+            uncertain = true
+        case .refused(let error):
+            errorText = refusedMessage(error)
+        }
+    }
+
+    private func handleFinal(_ question: Rafiki_V1_Question) {
+        guard let id = QuestionDisplay.key(of: question) else { return }
+        if id == currentID || closed?.id == id {
+            currentID = id
+            closed = QuestionClosed(id: id, finalQuestion: question)
+            clearNotices()
+        } else {
+            banner = finalNotice(question)
+        }
+    }
+
+    private func advance(after id: String, next: String?) {
+        closed = nil
+        clearNotices()
+        if let next, pages.contains(where: { QuestionDisplay.key(of: $0) == next }) {
+            currentID = next
+            return
+        }
+        if let fallback = pages.first(where: {
+            $0.awaitingOperator && QuestionDisplay.key(of: $0) != id
+        }), let key = QuestionDisplay.key(of: fallback) {
+            currentID = key
+            return
+        }
+        close()
+    }
+}
+
+/// The modifier set `QuestionSheetLogic.isPageChord` reads, built from the
+/// SwiftUI event modifiers of a key press.
+extension QuestionModifiers {
+    fileprivate init(_ modifiers: EventModifiers) {
+        var value = QuestionModifiers()
+        if modifiers.contains(.command) { value.insert(.command) }
+        if modifiers.contains(.option) { value.insert(.option) }
+        if modifiers.contains(.shift) { value.insert(.shift) }
+        if modifiers.contains(.control) { value.insert(.control) }
+        if modifiers.contains(.numericPad) { value.insert(.numericPad) }
+        self = value
+    }
+}
+
+private enum QuestionFocus: Hashable {
+    case comment(String)
+    case other(String)
+    case reply(String)
+}
+
+private struct QuestionClosed: Equatable {
+    let id: String
+    let finalQuestion: Rafiki_V1_Question?
+}
+
+private enum QuestionBubbleSide {
+    case leading
+    case trailing
+}
+
+private struct QuestionBubble<Content: View>: View {
+    let side: QuestionBubbleSide
+    let background: Color
+    private let content: Content
+
+    init(
+        side: QuestionBubbleSide,
+        background: Color,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.side = side
+        self.background = background
+        self.content = content()
+    }
+
+    var body: some View {
+        HStack(alignment: .center) {
+            if side == .trailing {
+                Spacer(minLength: 60)
+            }
+            content
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(background)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+            if side == .leading {
+                Spacer(minLength: 60)
+            }
+        }
+    }
+}
+
+private var questionBubbleBackground: Color {
+    Color.secondary.opacity(0.12)
+}

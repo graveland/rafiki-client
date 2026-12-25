@@ -50,6 +50,11 @@ struct TranscriptHostView: View {
         .task(id: openKey) {
             await openTranscript()
         }
+        .onDisappear {
+            if model.session?.server.id == serverID {
+                model.session?.closeTranscript(childID)
+            }
+        }
     }
 
     private var agentTitle: String {

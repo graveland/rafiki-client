@@ -9,6 +9,7 @@
         @State private var selection: SidebarSelection?
         @State private var columnVisibility: NavigationSplitViewVisibility = .all
         @State private var showingAbout = false
+        @State private var pendingServerActivation: UUID?
 
         enum SidebarSelection: Hashable {
             case server(UUID)
@@ -53,11 +54,16 @@
                 }
             )
             .onChange(of: model.servers.activeID) { _, newID in
+                pendingServerActivation = nil
                 selection = newID.map(SidebarSelection.server)
             }
             .onChange(of: selection) { _, newValue in
                 if case .server(let id) = newValue, model.servers.activeID != id {
-                    model.activate(id)
+                    if model.mac.popupHasTypedText {
+                        pendingServerActivation = id
+                    } else {
+                        model.activate(id)
+                    }
                 }
             }
             .onChange(of: model.openSpawn != nil) { _, hasSpawn in
@@ -68,6 +74,32 @@
             .sheet(isPresented: $showingAbout) {
                 AboutView()
             }
+            .alert(
+                QuestionTypedText.discardTitle,
+                isPresented: Binding(
+                    get: { pendingServerActivation != nil },
+                    set: { presented in
+                        if !presented { cancelPendingServerActivation() }
+                    }
+                ),
+                presenting: pendingServerActivation
+            ) { id in
+                Button("Discard", role: .destructive) {
+                    pendingServerActivation = nil
+                    model.hideQuestionPopup()
+                    model.activate(id)
+                }
+                Button("Cancel", role: .cancel) {
+                    cancelPendingServerActivation()
+                }
+            } message: { _ in
+                Text(QuestionTypedText.discardMessage)
+            }
+        }
+
+        private func cancelPendingServerActivation() {
+            pendingServerActivation = nil
+            selection = model.servers.activeID.map(SidebarSelection.server)
         }
 
         @ViewBuilder private var contentColumn: some View {
@@ -108,6 +140,7 @@
 
         @ViewBuilder private var detailColumn: some View {
             VStack(spacing: 0) {
+                SessionProblemBanner(model: model)
                 OfflineBanner(cachedAt: model.session?.cachedAt)
                 detailContent
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

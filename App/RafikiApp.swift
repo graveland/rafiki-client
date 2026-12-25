@@ -1,8 +1,16 @@
 import RafikiKit
 import SwiftUI
 
+#if os(macOS)
+    import AppKit
+#endif
+
 @main struct RafikiApp: App {
     @State private var model = AppModel()
+
+    #if os(macOS)
+        @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+    #endif
 
     var body: some Scene {
         #if os(macOS)
@@ -38,3 +46,24 @@ import SwiftUI
         #endif
     }
 }
+
+#if os(macOS)
+    /// Keeps the app running with its main window closed and reopens that
+    /// window on a Dock click.
+    @MainActor
+    final class AppDelegate: NSObject, NSApplicationDelegate {
+        /// Reopens and reveals the main window.
+        static var reopen: (@MainActor () -> Void)?
+
+        func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+            false
+        }
+
+        func applicationShouldHandleReopen(
+            _ sender: NSApplication, hasVisibleWindows flag: Bool
+        ) -> Bool {
+            Self.reopen?()
+            return false
+        }
+    }
+#endif

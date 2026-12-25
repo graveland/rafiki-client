@@ -10,11 +10,18 @@ struct ServerFormView: View {
     let onCancel: (() -> Void)?
     let onDone: (() -> Void)?
     @State private var browserResult: SignInResult?
+    @State private var browserToken: String?
     @State private var typedAddress: URL?
+    @State private var pendingSaveForce: Bool?
 
     private var pendingMove: PendingServerMove? {
         guard let pending = model.pendingServerMove, pending.editor === editor else { return nil }
         return pending
+    }
+
+    private var isAdding: Bool {
+        if case .add = editor.mode { return true }
+        return false
     }
 
     var body: some View {
@@ -34,8 +41,7 @@ struct ServerFormView: View {
                         .disabled(editor.isSaving)
                     if let address = typedAddress {
                         BrowserSignInButton(address: address) { result in
-                            browserResult = result
-                            editor.token = result.token
+                            acceptBrowserResult(result, address: address)
                         }
                         .disabled(editor.isSaving)
                     }
@@ -66,11 +72,7 @@ struct ServerFormView: View {
             if editor.canSaveAnyway {
                 Section {
                     Button {
-                        Task {
-                            if await onSaveAnyway() {
-                                onDone?()
-                            }
-                        }
+                        requestSave(force: true)
                     } label: {
                         if editor.isSaving {
                             ProgressView()
@@ -94,11 +96,7 @@ struct ServerFormView: View {
             }
             ToolbarItem(placement: .confirmationAction) {
                 Button {
-                    Task {
-                        if await onSave() {
-                            onDone?()
-                        }
-                    }
+                    requestSave(force: false)
                 } label: {
                     if editor.isSaving {
                         ProgressView()
@@ -112,15 +110,46 @@ struct ServerFormView: View {
         .onChange(of: editor.name) { _, _ in editor.clearCheck() }
         .onChange(of: editor.address, initial: true) { _, newValue in
             editor.clearCheck()
-            browserResult = nil
-            typedAddress = try? ServerAddress.parse(
+            let next = try? ServerAddress.parse(
                 newValue, allowsLoopbackHTTP: AppModel.allowsLoopbackHTTP)
+            if ServerBrowserSignIn.clearsToken(
+                previous: typedAddress, next: next, token: editor.token,
+                browserToken: browserToken)
+            {
+                editor.token = ""
+                browserToken = nil
+            }
+            browserResult = nil
+            typedAddress = next
         }
         .onChange(of: editor.token) { _, _ in
             editor.clearCheck()
-            if editor.token != browserResult?.token {
+            if editor.token != browserToken {
+                browserToken = nil
+                browserResult = nil
+            } else if editor.token != browserResult?.token {
                 browserResult = nil
             }
+        }
+        .alert(
+            QuestionTypedText.discardTitle,
+            isPresented: Binding(
+                get: { pendingSaveForce != nil },
+                set: { presented in
+                    if !presented { pendingSaveForce = nil }
+                }
+            ),
+            presenting: pendingSaveForce
+        ) { force in
+            Button("Discard", role: .destructive) {
+                pendingSaveForce = nil
+                performSave(force: force)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingSaveForce = nil
+            }
+        } message: { _ in
+            Text(QuestionTypedText.discardMessage)
         }
         .alert(
             pendingMove.map { ServerActionText.moveTitle($0.server) } ?? "",
@@ -148,6 +177,34 @@ struct ServerFormView: View {
         .onDisappear {
             if pendingMove != nil {
                 model.cancelServerMove()
+            }
+        }
+    }
+
+    private func acceptBrowserResult(_ result: SignInResult, address: URL) {
+        guard ServerBrowserSignIn.applies(resultAddress: address, currentAddress: typedAddress) else {
+            return
+        }
+        browserResult = result
+        browserToken = result.token
+        editor.token = result.token
+    }
+
+    private func requestSave(force: Bool) {
+        #if os(macOS)
+            if isAdding, model.mac.popupHasTypedText {
+                pendingSaveForce = force
+                return
+            }
+        #endif
+        performSave(force: force)
+    }
+
+    private func performSave(force: Bool) {
+        Task {
+            let saved = force ? await onSaveAnyway() : await onSave()
+            if saved {
+                onDone?()
             }
         }
     }

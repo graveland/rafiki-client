@@ -6,6 +6,12 @@ struct SpawnView: View {
     @Bindable var form: SpawnForm
     private let onSpawned: (String) -> Void
     private let onCancel: () -> Void
+    @State private var pendingDismiss: PendingDismiss?
+
+    private enum PendingDismiss: Equatable {
+        case cancel
+        case done(String)
+    }
 
     init(
         form: SpawnForm,
@@ -29,8 +35,11 @@ struct SpawnView: View {
             .navigationTitle("New agent")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onCancel)
+                    Button("Cancel") { requestCancel() }
                         .disabled(form.isSpawning || form.isRetryingPrompt)
+                        #if os(macOS)
+                            .keyboardShortcut(.cancelAction)
+                        #endif
                 }
                 if form.spawned == nil {
                     ToolbarItem(placement: .confirmationAction) {
@@ -48,6 +57,52 @@ struct SpawnView: View {
                 }
             }
             .task { await form.load() }
+        }
+        .interactiveDismissDisabled(form.blocksDismissal)
+        .alert(
+            SpawnDiscardText.title,
+            isPresented: Binding(
+                get: { pendingDismiss != nil },
+                set: { presented in
+                    if !presented { pendingDismiss = nil }
+                }
+            ),
+            presenting: pendingDismiss
+        ) { action in
+            Button("Discard", role: .destructive) {
+                pendingDismiss = nil
+                perform(action)
+            }
+            Button("Cancel", role: .cancel) {
+                pendingDismiss = nil
+            }
+        } message: { _ in
+            Text(SpawnDiscardText.message)
+        }
+    }
+
+    private func requestCancel() {
+        guard form.hasUnsentPrompt else {
+            onCancel()
+            return
+        }
+        pendingDismiss = .cancel
+    }
+
+    private func requestDone(_ childID: String) {
+        guard form.hasUnsentPrompt else {
+            onSpawned(childID)
+            return
+        }
+        pendingDismiss = .done(childID)
+    }
+
+    private func perform(_ action: PendingDismiss) {
+        switch action {
+        case .cancel:
+            onCancel()
+        case .done(let childID):
+            onSpawned(childID)
         }
     }
 
@@ -192,7 +247,7 @@ struct SpawnView: View {
         }
         Section {
             Button {
-                onSpawned(spawned.childID)
+                requestDone(spawned.childID)
             } label: {
                 if form.isSpawning || form.isRetryingPrompt {
                     ProgressView()

@@ -13,7 +13,7 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | How are views identified across a sign-in? | By server, agent and question, never by session. A half-written answer survives a client replacement. |
 | Where are question rules? | `QuestionForm.swift` and `QuestionPages.swift`; drafts stay in the sheet's own state and every action uses the revision in the draft. |
 | Where is markdown/filtering policy? | `MarkdownRules.swift` and `TranscriptFormat.swift`. Markdown loads no remote image and links open only for `http` and `https`. |
-| Swift language mode? | Swift 6. No `@unchecked Sendable` and no `nonisolated(unsafe)` in new code outside the tests' `StubServer`. |
+| Swift language mode? | Swift 6. No `@unchecked Sendable` and no `nonisolated(unsafe)` in new code outside test doubles (`StubServer`, `GatedServer`). |
 | Text and buttons? | System text styles, never fixed font sizes. Every icon-only button has an accessibility label. |
 
 ## Rules that outlive any one change

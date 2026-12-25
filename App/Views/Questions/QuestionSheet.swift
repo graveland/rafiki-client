@@ -12,6 +12,7 @@ struct QuestionSheet: View {
     private let onOpenAgent: (String) -> Void
     private let onClose: () -> Void
     private let onTypedTextChange: (Bool) -> Void
+    private let confirmsOpenAgent: Bool
 
     @State private var drafts: [String: QuestionDraft] = [:]
     @State private var replies: [String: String] = [:]
@@ -23,7 +24,7 @@ struct QuestionSheet: View {
     @State private var errorText: String?
     @State private var uncertain = false
     @State private var inFlight = false
-    @State private var confirmingClose = false
+    @State private var pendingDiscard: QuestionSheetDiscard?
     @State private var formScrolledOut = false
     @State private var width: CGFloat = 0
     @State private var threadPosition = ScrollPosition(edge: .bottom)
@@ -43,7 +44,8 @@ struct QuestionSheet: View {
         isOnline: Bool,
         onOpenAgent: @escaping (String) -> Void,
         onClose: @escaping () -> Void,
-        onTypedTextChange: @escaping (Bool) -> Void = { _ in }
+        onTypedTextChange: @escaping (Bool) -> Void = { _ in },
+        confirmsOpenAgent: Bool = true
     ) {
         self.store = store
         let start = QuestionDisplay.key(startID) ?? ""
@@ -52,6 +54,7 @@ struct QuestionSheet: View {
         self.onOpenAgent = onOpenAgent
         self.onClose = onClose
         self.onTypedTextChange = onTypedTextChange
+        self.confirmsOpenAgent = confirmsOpenAgent
         _currentID = State(initialValue: start)
     }
 
@@ -96,10 +99,19 @@ struct QuestionSheet: View {
             #if os(iOS)
                 .interactiveDismissDisabled(hasTypedText)
             #endif
-            .alert(QuestionTypedText.discardTitle, isPresented: $confirmingClose) {
-                Button("Discard", role: .destructive) { close() }
-                Button("Cancel", role: .cancel) { confirmingClose = false }
-            } message: {
+            .alert(
+                QuestionTypedText.discardTitle,
+                isPresented: Binding(
+                    get: { pendingDiscard != nil },
+                    set: { presented in
+                        if !presented { pendingDiscard = nil }
+                    }
+                ),
+                presenting: pendingDiscard
+            ) { action in
+                Button("Discard", role: .destructive) { confirmDiscard(action) }
+                Button("Cancel", role: .cancel) { pendingDiscard = nil }
+            } message: { _ in
                 Text(QuestionTypedText.discardMessage)
             }
             .onChange(of: hasTypedText, initial: true) { _, has in
@@ -205,16 +217,39 @@ struct QuestionSheet: View {
     }
 
     private func close() {
-        confirmingClose = false
+        pendingDiscard = nil
         onClose()
     }
 
     private func requestClose() {
         if hasTypedText {
-            confirmingClose = true
+            pendingDiscard = .close
         } else {
             close()
         }
+    }
+
+    private func confirmDiscard(_ action: QuestionSheetDiscard) {
+        pendingDiscard = nil
+        switch action {
+        case .close:
+            close()
+        case .openAgent(let id):
+            performOpenAgent(id)
+        }
+    }
+
+    private func requestOpenAgent(_ id: String) {
+        guard confirmsOpenAgent, hasTypedText else {
+            performOpenAgent(id)
+            return
+        }
+        pendingDiscard = .openAgent(id)
+    }
+
+    private func performOpenAgent(_ id: String) {
+        focused = nil
+        onOpenAgent(id)
     }
 
     private func escapeOrClose() {
@@ -499,7 +534,7 @@ struct QuestionSheet: View {
     @ViewBuilder private func askerLine(_ question: Rafiki_V1_Question) -> some View {
         if let asker = QuestionDisplay.askerID(question) {
             Button {
-                onOpenAgent(asker)
+                requestOpenAgent(asker)
             } label: {
                 Label(QuestionDisplay.askedByName(question), systemImage: "person.crop.circle")
                     .font(.caption)
@@ -1330,6 +1365,11 @@ private enum QuestionFocus: Hashable {
     case comment(String)
     case other(String)
     case reply(String)
+}
+
+private enum QuestionSheetDiscard: Equatable {
+    case close
+    case openAgent(String)
 }
 
 private struct QuestionClosed: Equatable {

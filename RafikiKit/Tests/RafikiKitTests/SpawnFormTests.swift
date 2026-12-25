@@ -559,4 +559,43 @@ private func lists(
             client: client, defaults: fixture.defaults, server: serverB)
         #expect(loadedB.recentDirectories.isEmpty)
     }
+
+    @Test func anUnsentPromptNeedsDiscardConfirmation() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let sends = Mutex(0)
+        let server = try await StubServer { request in
+            switch request.method {
+            case "Spawn":
+                return try .unary(Rafiki_V1_SpawnResponse.with { $0.childID = "c1" })
+            case "Send":
+                let count = sends.withLock {
+                    $0 += 1
+                    return $0
+                }
+                if count == 1 { return try .error(403, code: "permission_denied") }
+                return try .unary(Rafiki_V1_SendResponse())
+            default:
+                return .proxyError(500)
+            }
+        }
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        form.prompt = "  \n "
+        #expect(!form.hasUnsentPrompt)
+        #expect(!form.blocksDismissal)
+        form.prompt = "hello"
+        #expect(form.hasUnsentPrompt)
+        #expect(form.blocksDismissal)
+        form.cwd = "/work"
+        await form.submit()
+        #expect(form.spawned?.promptError != nil)
+        #expect(form.hasUnsentPrompt)
+        #expect(form.blocksDismissal)
+        await form.retryPrompt()
+        #expect(form.spawned?.promptError == nil)
+        #expect(!form.hasUnsentPrompt)
+        #expect(!form.blocksDismissal)
+    }
 }

@@ -162,6 +162,27 @@ public enum ServerEndpoint {
     }
 }
 
+/// What a browser sign-in token may be kept for after the address changes.
+public enum ServerBrowserSignIn {
+    /// A browser result taken for `resultAddress` applies to `currentAddress`
+    /// only when both name the same scheme, host and port.
+    public static func applies(resultAddress: URL?, currentAddress: URL?) -> Bool {
+        guard let resultAddress, let currentAddress else { return false }
+        return ServerEndpoint.same(resultAddress, currentAddress)
+    }
+
+    /// Whether a token that equals `browserToken` must be cleared when the
+    /// address moves from `previous` to `next`. It clears when the scheme, host
+    /// or port changes, or when the new text is not an address.
+    public static func clearsToken(
+        previous: URL?, next: URL?, token: String, browserToken: String?
+    ) -> Bool {
+        guard let browserToken, !browserToken.isEmpty, token == browserToken else { return false }
+        guard let previous, let next else { return true }
+        return ServerEndpoint.moved(from: previous, to: next)
+    }
+}
+
 /// The text an agent row draws: the state symbol and its label, what the agent
 /// waits on or says, and its cost.
 public enum AgentRowText {
@@ -288,6 +309,16 @@ public enum ServerActionText {
 
     public static func moveMessage(_ server: ServerProfile) -> String {
         "The token, cache, composer drafts and spawn form for \(server.displayName) will be discarded."
+    }
+}
+
+/// The message of a store's other failure, which the gate screen does not show.
+public enum SessionProblemText {
+    /// The text to show for a problem, or nil when no banner is needed.
+    public static func message(_ problem: SessionProblem?) -> String? {
+        guard case .other(let error) = problem else { return nil }
+        let text = error.message.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.isEmpty ? "The server reported an error." : text
     }
 }
 

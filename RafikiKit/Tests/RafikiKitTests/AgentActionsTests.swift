@@ -13,10 +13,13 @@ private func listing(_ summaries: [Rafiki_V1_ChildSummary])
     return response
 }
 
-private func summary(_ id: String, status: String = "idle") -> Rafiki_V1_ChildSummary {
+private func summary(
+    _ id: String, status: String = "idle", parent: String = ""
+) -> Rafiki_V1_ChildSummary {
     var value = Rafiki_V1_ChildSummary()
     value.childID = id
     value.name = id
+    value.parentChildID = parent
     value.status = status
     return value
 }
@@ -192,6 +195,100 @@ private func liveServer() async throws -> StubServer {
         let warning = try await actions.close("c1", includingDescendants: true)
         #expect(warning == nil)
         #expect(methods(server, from: 0) == ["close"])
+    }
+
+    @Test func closingAnExitedAgentWithALiveSubagentKillsThenCloses() async throws {
+        let server = try await StubServer { request in
+            if isMethod(request, "kill") {
+                return try StubServer.Answer.unary(Rafiki_V1_KillResponse())
+            }
+            if isMethod(request, "close") {
+                return try StubServer.Answer.unary(Rafiki_V1_CloseResponse())
+            }
+            return try StubServer.Answer.error(404, code: "not_found")
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let store = AgentStore(
+            client: client,
+            held: listing([
+                summary("c1", status: "exited"),
+                summary("c2", status: "running", parent: "c1"),
+            ]))
+        let actions = AgentActions(client: client, agents: store)
+
+        let warning = try await actions.close("c1", includingDescendants: true)
+        #expect(warning == nil)
+        #expect(methods(server, from: 0) == ["kill", "close"])
+        let kill = try server.requests[0].message(Rafiki_V1_KillRequest.self)
+        #expect(kill.childID == "c1")
+        #expect(kill.scope == .targetAndDescendants)
+        let close = try server.requests[1].message(Rafiki_V1_CloseRequest.self)
+        #expect(close.childID == "c1")
+        #expect(close.scope == .targetAndDescendants)
+    }
+
+    @Test func closingAnExitedAgentWithOnlyExitedSubagentsSkipsTheKill() async throws {
+        let server = try await StubServer { request in
+            if isMethod(request, "close") {
+                return try StubServer.Answer.unary(Rafiki_V1_CloseResponse())
+            }
+            return try StubServer.Answer.error(404, code: "not_found")
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let store = AgentStore(
+            client: client,
+            held: listing([
+                summary("c1", status: "exited"),
+                summary("c2", status: "exited", parent: "c1"),
+            ]))
+        let actions = AgentActions(client: client, agents: store)
+
+        let warning = try await actions.close("c1", includingDescendants: true)
+        #expect(warning == nil)
+        #expect(methods(server, from: 0) == ["close"])
+    }
+
+    @Test func closingAnExitedTargetOnlySkipsTheKillWithALiveSubagent() async throws {
+        let server = try await StubServer { request in
+            if isMethod(request, "close") {
+                return try StubServer.Answer.unary(Rafiki_V1_CloseResponse())
+            }
+            return try StubServer.Answer.error(404, code: "not_found")
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let store = AgentStore(
+            client: client,
+            held: listing([
+                summary("c1", status: "exited"),
+                summary("c2", status: "running", parent: "c1"),
+            ]))
+        let actions = AgentActions(client: client, agents: store)
+
+        let warning = try await actions.close("c1", includingDescendants: false)
+        #expect(warning == nil)
+        #expect(methods(server, from: 0) == ["close"])
+        let close = try server.requests[0].message(Rafiki_V1_CloseRequest.self)
+        #expect(close.scope == .targetOnly)
+    }
+
+    @Test func anUnconfirmedSubagentStopWarns() async throws {
+        let server = try await StubServer { request in
+            if isMethod(request, "kill") {
+                return try StubServer.Answer.unary(
+                    Rafiki_V1_KillResponse.with { $0.stopUnconfirmedIds = ["c2"] })
+            }
+            if isMethod(request, "close") {
+                return try StubServer.Answer.unary(Rafiki_V1_CloseResponse())
+            }
+            return try StubServer.Answer.error(404, code: "not_found")
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let store = AgentStore(client: client, held: listing([summary("c1")]))
+        let actions = AgentActions(client: client, agents: store)
+
+        let warning = try await actions.close("c1", includingDescendants: true)
+        #expect(warning == "the stop of 1 agent could not be confirmed")
+        #expect(methods(server, from: 0) == ["kill", "close"])
     }
 
     @Test func killScopesFollowTheFlag() async throws {

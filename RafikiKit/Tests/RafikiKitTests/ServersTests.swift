@@ -316,6 +316,103 @@ import Testing
         #expect(reloaded.activeID == nil)
     }
 
+    @Test func aRefusedSignOutLeavesTheCacheAndDraftsAlone() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let tokens = RefusingTokenStore(refuseDelete: true)
+        let list = ServerList(defaults: fixture.defaults, tokens: tokens)
+        let profile = try list.add(
+            name: "One", url: url("https://one.example"), token: "token-one")
+        let parent = FileManager.default.temporaryDirectory
+            .appending(path: "ServersTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: parent.appending(path: "rafiki", directoryHint: .isDirectory))
+        await cache.saveQuestions([], server: profile.id)
+        var drafts: [UUID: [String: String]] = [profile.id: ["c1": "typed"]]
+        var wiped = false
+        var forgot = false
+        do {
+            try await ServerDeparture.perform(
+                { try list.signOut(profile.id) },
+                then: {
+                    wiped = true
+                    await cache.wipe(server: profile.id)
+                    forgot = true
+                    drafts[profile.id] = nil
+                })
+            Issue.record("signOut succeeded though the token delete was refused")
+        } catch {}
+
+        #expect(!wiped)
+        #expect(!forgot)
+        #expect(await cache.questions(server: profile.id) != nil)
+        #expect(drafts[profile.id]?["c1"] == "typed")
+        #expect(list.servers == [profile])
+        #expect(try list.token(for: profile.id) == "token-one")
+    }
+
+    @Test func aRefusedRemoveLeavesTheCacheAndDraftsAlone() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let tokens = RefusingTokenStore(refuseDelete: true)
+        let list = ServerList(defaults: fixture.defaults, tokens: tokens)
+        let profile = try list.add(
+            name: "One", url: url("https://one.example"), token: "token-one")
+        let parent = FileManager.default.temporaryDirectory
+            .appending(path: "ServersTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: parent.appending(path: "rafiki", directoryHint: .isDirectory))
+        await cache.saveQuestions([], server: profile.id)
+        var drafts: [UUID: [String: String]] = [profile.id: ["c1": "typed"]]
+        do {
+            try await ServerDeparture.perform(
+                { try list.remove(profile.id) },
+                then: {
+                    await cache.wipe(server: profile.id)
+                    drafts[profile.id] = nil
+                })
+            Issue.record("remove succeeded though the token delete was refused")
+        } catch {}
+
+        #expect(await cache.questions(server: profile.id) != nil)
+        #expect(drafts[profile.id]?["c1"] == "typed")
+        #expect(list.servers == [profile])
+        #expect(list.activeID == profile.id)
+        #expect(try list.token(for: profile.id) == "token-one")
+    }
+
+    @Test func aSuccessfulSignOutClearsTheCacheAndDraftsAfterTheToken() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let tokens = MemoryTokenStore()
+        let list = ServerList(defaults: fixture.defaults, tokens: tokens)
+        let profile = try list.add(
+            name: "One", url: url("https://one.example"), token: "token-one")
+        let parent = FileManager.default.temporaryDirectory
+            .appending(path: "ServersTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: parent.appending(path: "rafiki", directoryHint: .isDirectory))
+        await cache.saveQuestions([], server: profile.id)
+        var drafts: [UUID: [String: String]] = [profile.id: ["c1": "typed"]]
+        var wiped = false
+        var forgot = false
+        try await ServerDeparture.perform(
+            { try list.signOut(profile.id) },
+            then: {
+                wiped = true
+                await cache.wipe(server: profile.id)
+                forgot = true
+                drafts[profile.id] = nil
+            })
+
+        #expect(wiped)
+        #expect(forgot)
+        #expect(try list.token(for: profile.id) == nil)
+        #expect(await cache.questions(server: profile.id) == nil)
+        #expect(drafts[profile.id] == nil)
+        #expect(list.servers == [profile])
+    }
+
     @Test func badTokensAreRefused() throws {
         let fixture = TestDefaults()
         defer { fixture.remove() }

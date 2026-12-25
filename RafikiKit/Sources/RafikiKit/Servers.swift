@@ -73,6 +73,19 @@ public enum ServerAddress {
     }
 }
 
+/// A destructive server action runs its token or profile change first. Local
+/// content (session, cache and drafts) is discarded only after that change
+/// succeeds, so a refused token operation leaves everything in place.
+public enum ServerDeparture {
+    @MainActor public static func perform(
+        _ change: @MainActor () throws -> Void,
+        then discard: @MainActor () async -> Void
+    ) async throws {
+        try change()
+        await discard()
+    }
+}
+
 @MainActor @Observable
 public final class ServerList {
     public private(set) var servers: [ServerProfile]

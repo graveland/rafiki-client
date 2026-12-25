@@ -212,6 +212,7 @@ final class AppModel {
             let extras = MacExtras(defaults: defaults)
             self.mac = extras
             extras.connect(self)
+            AppDelegate.reopen = { [weak self] in self?.revealMainWindow() }
         #endif
     }
 
@@ -258,6 +259,7 @@ final class AppModel {
 
         @discardableResult
         func openQuestionFromAlert(_ id: String) -> Bool {
+            clearPendingAlertQuestion()
             revealMainWindow()
             let questions = session?.questions.questions ?? []
             switch QuestionAlerts.openResult(for: id, in: questions) {
@@ -453,7 +455,11 @@ final class AppModel {
     }
 
     private func setSelectedAgent(_ id: String?) {
+        let previous = selectedAgentID
         selectedAgentID = id
+        if let previous, previous != id {
+            session?.closeTranscript(previous)
+        }
         #if os(macOS)
             mac.agentSelected(id)
         #endif
@@ -691,59 +697,63 @@ final class AppModel {
     @discardableResult
     func signOut(_ id: UUID) async -> String? {
         await withLifecycle {
-            if self.pendingAlertServerID == id {
-                self.clearPendingAlertQuestion()
-            }
-            if self.session?.server.id == id {
-                await self.closeSessionLocked()
-            }
-            await self.cache.wipe(server: id)
-            self.forgetServerContent(id)
-            var failure: String?
             do {
-                try self.servers.signOut(id)
+                try await ServerDeparture.perform(
+                    { try self.servers.signOut(id) },
+                    then: {
+                        if self.pendingAlertServerID == id {
+                            self.clearPendingAlertQuestion()
+                        }
+                        if self.session?.server.id == id {
+                            await self.closeSessionLocked()
+                        }
+                        await self.cache.wipe(server: id)
+                        self.forgetServerContent(id)
+                        let active = self.servers.activeID == id
+                        if active {
+                            self.setSelectedAgent(nil)
+                            self.clearShownQuestion()
+                            self.openSpawn = nil
+                        }
+                        if active {
+                            self.generation += 1
+                            let gen = self.generation
+                            await self.syncLocked(generation: gen)
+                        }
+                    })
             } catch {
-                failure = self.message(for: error)
+                return self.message(for: error)
             }
-            let active = self.servers.activeID == id
-            if failure == nil, active {
-                self.setSelectedAgent(nil)
-                self.clearShownQuestion()
-                self.openSpawn = nil
-            }
-            if active {
-                self.generation += 1
-                let gen = self.generation
-                await self.syncLocked(generation: gen)
-            }
-            return failure
+            return nil
         }
     }
 
     @discardableResult
     func remove(_ id: UUID) async -> String? {
         await withLifecycle {
-            if self.pendingAlertServerID == id {
-                self.clearPendingAlertQuestion()
-            }
             let wasActive = self.servers.activeID == id
-            if self.session?.server.id == id {
-                await self.closeSessionLocked()
-            }
-            await self.cache.wipe(server: id)
-            self.forgetServerContent(id)
-            var failure: String?
             do {
-                try self.servers.remove(id)
+                try await ServerDeparture.perform(
+                    { try self.servers.remove(id) },
+                    then: {
+                        if self.pendingAlertServerID == id {
+                            self.clearPendingAlertQuestion()
+                        }
+                        if self.session?.server.id == id {
+                            await self.closeSessionLocked()
+                        }
+                        await self.cache.wipe(server: id)
+                        self.forgetServerContent(id)
+                        if wasActive {
+                            self.generation += 1
+                            let gen = self.generation
+                            await self.syncLocked(generation: gen)
+                        }
+                    })
             } catch {
-                failure = self.message(for: error)
+                return self.message(for: error)
             }
-            if wasActive {
-                self.generation += 1
-                let gen = self.generation
-                await self.syncLocked(generation: gen)
-            }
-            return failure
+            return nil
         }
     }
 

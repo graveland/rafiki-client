@@ -99,10 +99,11 @@
         func revealMainWindow() {
             NSApp.activate(ignoringOtherApps: true)
             windowOpener?()
-            if let window = mainWindow {
-                if window.isMiniaturized {
-                    window.deminiaturize(nil)
-                }
+            guard let window = mainWindow else { return }
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+                window.makeKeyAndOrderFront(nil)
+            } else if window.isVisible {
                 window.makeKeyAndOrderFront(nil)
             }
         }

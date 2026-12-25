@@ -59,6 +59,7 @@ false) until the OIDC loopback test on a real phone passes; use pasted tokens on
 Run the Mac app and the phone app against a real `rafikid` and follow each line. Each line
 is an action and what should happen.
 
+- On a signed Mac build (Xcode, your team), add a server and confirm the Keychain accepts it before the rest of this checklist. If it fails with -34018, a keychain-access-groups entitlement is operator work.
 - Add a server with a wrong token: the form refuses to save and says the token is wrong.
 - Add the same server with the right token: it is saved, checked with one `ListChildren`,
   becomes active and the agent list loads.

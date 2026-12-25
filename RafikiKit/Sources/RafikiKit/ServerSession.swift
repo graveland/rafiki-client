@@ -302,9 +302,14 @@ public final class ServerSession {
         }
         for transcript in transcripts.values {
             guard case .failed(let error) = transcript.phase else { continue }
-            // A transcript that is missing is only that transcript's problem.
-            if error.kind == .other(.notFound) { continue }
-            problems.append(Self.classify(error))
+            // A transcript shows its own error; only a sign-in refusal or an
+            // epoch mismatch is the whole session's problem.
+            switch Self.classify(error) {
+            case .signInNeeded, .epochMismatch:
+                problems.append(Self.classify(error))
+            case .other:
+                continue
+            }
         }
         if let mismatch = problems.first(where: Self.isEpochMismatch) {
             return mismatch

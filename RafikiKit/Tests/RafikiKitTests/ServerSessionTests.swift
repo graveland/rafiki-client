@@ -1030,4 +1030,56 @@ private func waitUntil(
         await session.close()
     }
 
+    @Test func aTranscriptOtherFailureLeavesTheSessionOnline() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = try await StubServer { request in
+            if isMethod(request, "getchild") {
+                return try StubServer.Answer.error(403, code: "permission_denied")
+            }
+            return try liveHandler(request)
+        }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let session = try await makeSession(server, profile, cache)
+        let transcript = await session.openTranscript("c1")
+        session.resume()
+        #expect(
+            await waitUntil {
+                guard session.agents.state == .live, session.questions.state == .live else {
+                    return false
+                }
+                if case .failed = transcript.phase { return true }
+                return false
+            })
+        guard case .failed(let error) = transcript.phase else {
+            Issue.record("the transcript did not fail")
+            await session.close()
+            return
+        }
+        #expect(error.kind == .other(.permissionDenied))
+        #expect(session.problem == nil)
+        #expect(session.isOnline)
+        await session.close()
+    }
+
+    @Test func aTranscriptSignInRefusalStillAsksForSignIn() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = try await StubServer { request in
+            if isMethod(request, "getchild") {
+                return try StubServer.Answer.error(401, code: "unauthenticated")
+            }
+            return try liveHandler(request)
+        }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let session = try await makeSession(server, profile, cache)
+        _ = await session.openTranscript("c1")
+        session.resume()
+        #expect(await waitUntil { session.problem == .signInNeeded })
+        #expect(!session.isOnline)
+        await session.close()
+    }
+
 }

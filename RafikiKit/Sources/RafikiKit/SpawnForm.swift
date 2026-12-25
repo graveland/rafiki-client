@@ -72,6 +72,19 @@ public final class SpawnForm {
         Self.resolvedKind(preset: preset, kind: kind, presets: presets)
     }
 
+    /// The prompt holds text that has not been sent to the daemon: the form
+    /// has not spawned, or the prompt send failed or is unconfirmed.
+    public var hasUnsentPrompt: Bool {
+        guard Self.clean(prompt) != nil else { return false }
+        guard let spawned else { return true }
+        return spawned.promptError != nil
+    }
+
+    /// Whether the sheet must not be dismissed by a swipe or Escape.
+    public var blocksDismissal: Bool {
+        isSpawning || isRetryingPrompt || hasUnsentPrompt
+    }
+
     /// Why the form cannot be submitted, or nil when it can.
     public var problem: String? {
         if isSpawning { return "Spawning..." }
@@ -392,6 +405,12 @@ public final class SpawnForm {
         let described = error.localizedDescription
         return described.isEmpty ? fallback : described
     }
+}
+
+/// The confirmation shown before an unsent prompt is discarded.
+public enum SpawnDiscardText {
+    public static let title = "Discard prompt?"
+    public static let message = "Your prompt has not been sent and will be discarded."
 }
 
 /// The unary calls, kept out of the main actor so their request closures are

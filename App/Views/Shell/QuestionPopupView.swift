@@ -40,7 +40,8 @@
                             model.openAgentFromQuestionPopup(agentID)
                         },
                         onClose: { model.hideQuestionPopup() },
-                        onTypedTextChange: { model.mac.setPopupHasTypedText($0) }
+                        onTypedTextChange: { model.mac.setPopupHasTypedText($0) },
+                        confirmsOpenAgent: false
                     )
                     .id("\(serverID.uuidString)/\(questionID)")
                 } else {

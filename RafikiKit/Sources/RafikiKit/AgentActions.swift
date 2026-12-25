@@ -35,7 +35,7 @@ import RafikiSDK
     public func kill(_ id: String, includingDescendants: Bool) async throws {
         let scope = Self.scope(includingDescendants)
         do {
-            try await AgentActionCalls.kill(client: client, id: id, scope: scope)
+            _ = try await AgentActionCalls.kill(client: client, id: id, scope: scope)
         } catch {
             await agents.refresh()
             throw error
@@ -58,9 +58,17 @@ import RafikiSDK
     }
 
     private func stopIfLive(id: String, scope: Rafiki_V1_DescendantScope) async throws -> String? {
-        guard agents.tree.agent(id)?.display != .exited else { return nil }
+        if agents.tree.agent(id)?.display == .exited {
+            guard scope == .targetAndDescendants else { return nil }
+            guard agents.tree.descendants(of: id).contains(where: { $0.display != .exited }) else {
+                return nil
+            }
+        }
         do {
-            try await AgentActionCalls.kill(client: client, id: id, scope: scope)
+            let response = try await AgentActionCalls.kill(client: client, id: id, scope: scope)
+            if !response.stopUnconfirmedIds.isEmpty {
+                return Self.unconfirmedWarning(response.stopUnconfirmedIds)
+            }
             return nil
         } catch let error as RafikiError {
             if error.reason == "child_exited" { return nil }
@@ -69,6 +77,12 @@ import RafikiSDK
             }
             throw error
         }
+    }
+
+    private static func unconfirmedWarning(_ ids: [String]) -> String {
+        ids.count == 1
+            ? "the stop of 1 agent could not be confirmed"
+            : "the stops of \(ids.count) agents could not be confirmed"
     }
 
     private static func scope(_ includingDescendants: Bool) -> Rafiki_V1_DescendantScope {
@@ -96,9 +110,9 @@ private enum AgentActionCalls {
     }
 
     static func kill(client: RafikiClient, id: String, scope: Rafiki_V1_DescendantScope)
-        async throws
+        async throws -> Rafiki_V1_KillResponse
     {
-        _ = try await client.call { control in
+        try await client.call { control in
             await control.kill(
                 request: .with {
                     $0.childID = id

@@ -165,4 +165,58 @@ import Testing
             #expect(moveMessage.contains(part))
         }
     }
+
+    @Test func aStoreOtherProblemShowsItsMessage() {
+        let error = RafikiError(.other(.internalError), message: "disk full")
+        #expect(SessionProblemText.message(.other(error)) == "disk full")
+        let blank = RafikiError(.other(.internalError), message: "  ")
+        #expect(SessionProblemText.message(.other(blank)) == "The server reported an error.")
+        #expect(SessionProblemText.message(.signInNeeded) == nil)
+        #expect(SessionProblemText.message(.epochMismatch(app: 8, daemon: 7)) == nil)
+        #expect(SessionProblemText.message(nil) == nil)
+    }
+
+    @Test func aBrowserResultAppliesOnlyToTheSameEndpoint() {
+        func url(_ text: String) -> URL { URL(string: text)! }
+        let origin = url("https://a.test")
+        #expect(
+            ServerBrowserSignIn.applies(
+                resultAddress: origin, currentAddress: url("https://a.test/v1")))
+        #expect(
+            !ServerBrowserSignIn.applies(
+                resultAddress: origin, currentAddress: url("https://b.test")))
+        #expect(
+            !ServerBrowserSignIn.applies(
+                resultAddress: origin, currentAddress: url("http://a.test")))
+        #expect(ServerBrowserSignIn.applies(resultAddress: nil, currentAddress: origin) == false)
+        #expect(ServerBrowserSignIn.applies(resultAddress: origin, currentAddress: nil) == false)
+    }
+
+    @Test func aBrowserTokenClearsWhenTheEndpointMoves() {
+        func url(_ text: String) -> URL { URL(string: text)! }
+        let origin = url("https://a.test")
+        #expect(
+            !ServerBrowserSignIn.clearsToken(
+                previous: origin, next: url("https://a.test/v1"), token: "t",
+                browserToken: "t"))
+        #expect(
+            ServerBrowserSignIn.clearsToken(
+                previous: origin, next: url("https://b.test"), token: "t", browserToken: "t"))
+        #expect(
+            ServerBrowserSignIn.clearsToken(
+                previous: origin, next: url("http://a.test"), token: "t", browserToken: "t"))
+        #expect(
+            ServerBrowserSignIn.clearsToken(
+                previous: origin, next: url("https://a.test:8443"), token: "t", browserToken: "t"))
+        #expect(
+            !ServerBrowserSignIn.clearsToken(
+                previous: origin, next: url("https://b.test"), token: "typed",
+                browserToken: "t"))
+        #expect(
+            !ServerBrowserSignIn.clearsToken(
+                previous: origin, next: url("https://b.test"), token: "t", browserToken: nil))
+        #expect(
+            ServerBrowserSignIn.clearsToken(
+                previous: origin, next: nil, token: "t", browserToken: "t"))
+    }
 }

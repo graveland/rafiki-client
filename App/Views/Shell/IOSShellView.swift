@@ -74,8 +74,9 @@
             )
         }
 
-        private func tabContent<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        private func shellContent<Content: View>(@ViewBuilder content: () -> Content) -> some View {
             VStack(spacing: 0) {
+                SessionProblemBanner(model: model)
                 OfflineBanner(cachedAt: model.session?.cachedAt)
                 content()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -83,17 +84,21 @@
             .overlay {
                 SessionGateOverlay(model: model)
             }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Menu {
-                        Button("Servers") { shellSheet = .servers }
-                        Button("About") { shellSheet = .about }
-                    } label: {
-                        Image(systemName: "ellipsis.circle")
+        }
+
+        private func tabContent<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+            shellContent(content: content)
+                .toolbar {
+                    ToolbarItem(placement: .primaryAction) {
+                        Menu {
+                            Button("Servers") { shellSheet = .servers }
+                            Button("About") { shellSheet = .about }
+                        } label: {
+                            Image(systemName: "ellipsis.circle")
+                        }
+                        .accessibilityLabel("Servers and About")
                     }
-                    .accessibilityLabel("Servers and About")
                 }
-            }
         }
 
         @ViewBuilder private var questionsContent: some View {
@@ -110,14 +115,16 @@
         }
 
         @ViewBuilder private func transcriptDestination(_ agentID: String) -> some View {
-            if let serverID = model.servers.activeID, let composer = model.composer(for: agentID) {
-                TranscriptHostView(
-                    model: model, serverID: serverID, childID: agentID, composer: composer
-                )
-                .id("\(serverID.uuidString)/\(agentID)")
-            } else {
-                ProgressView()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            shellContent {
+                if let serverID = model.servers.activeID, let composer = model.composer(for: agentID) {
+                    TranscriptHostView(
+                        model: model, serverID: serverID, childID: agentID, composer: composer
+                    )
+                    .id("\(serverID.uuidString)/\(agentID)")
+                } else {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
         }
 

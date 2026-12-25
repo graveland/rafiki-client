@@ -61,6 +61,9 @@ struct AgentRowView: View {
 
 private struct AgentRowContent: View {
     let agent: Agent
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var lineLimit: Int { typeSize.isAccessibilitySize ? 3 : 1 }
 
     private var stateTint: Color {
         if agent.needsOperator { return .orange }
@@ -86,7 +89,7 @@ private struct AgentRowContent: View {
                     Text(agent.title)
                         .font(.body)
                         .fontWeight(agent.needsOperator ? .semibold : .regular)
-                        .lineLimit(1)
+                        .lineLimit(lineLimit)
                     Spacer(minLength: 4)
                     if let cost = AgentRowText.costText(agent.costUSD) {
                         Text(cost)
@@ -95,21 +98,19 @@ private struct AgentRowContent: View {
                             .monospacedDigit()
                     }
                 }
-                HStack(spacing: 6) {
-                    if !agent.model.isEmpty {
-                        Text(agent.model)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    let detail = AgentRowText.detail(for: agent)
-                    if !detail.isEmpty {
-                        Text(detail)
-                            .font(.caption)
-                            .foregroundStyle(agent.needsOperator ? Color.orange : Color.secondary)
-                            .fontWeight(agent.needsOperator ? .semibold : .regular)
-                            .lineLimit(1)
-                    }
+                if !agent.model.isEmpty {
+                    Text(agent.model)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(lineLimit)
+                }
+                let detail = AgentRowText.detail(for: agent)
+                if !detail.isEmpty {
+                    Text(detail)
+                        .font(.caption)
+                        .foregroundStyle(agent.needsOperator ? Color.orange : Color.secondary)
+                        .fontWeight(agent.needsOperator ? .semibold : .regular)
+                        .lineLimit(lineLimit + 1)
                 }
             }
         }

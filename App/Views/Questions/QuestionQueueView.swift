@@ -7,6 +7,13 @@ struct QuestionQueueView: View {
     private let store: QuestionStore
     private let isOnline: Bool
     private let onOpen: (String) -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    private var metadataLayout: AnyLayout {
+        typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 6))
+    }
 
     init(store: QuestionStore, isOnline: Bool, onOpen: @escaping (String) -> Void) {
         self.store = store
@@ -41,7 +48,7 @@ struct QuestionQueueView: View {
                 Text(QuestionDisplay.title(question))
                     .foregroundStyle(.primary)
                     .multilineTextAlignment(.leading)
-                HStack(spacing: 6) {
+                metadataLayout {
                     Text(QuestionDisplay.askedByName(question))
                         .font(.caption)
                         .foregroundStyle(.secondary)

@@ -1,5 +1,6 @@
 import Foundation
 @preconcurrency import MarkdownUI
+import RafikiKit
 
 /// LRU cache of parsed markdown, keyed by the row that owns it.
 ///
@@ -10,9 +11,6 @@ import Foundation
 final class MarkdownCache {
     static let shared = MarkdownCache(capacity: 200)
 
-    /// A streaming row is reparsed no more often than this.
-    private static let partialInterval: Duration = .milliseconds(100)
-
     private struct Entry {
         let source: String
         let value: MarkdownContent
@@ -22,7 +20,7 @@ final class MarkdownCache {
     private let capacity: Int
     private var entries: [String: Entry] = [:]
     private var sequence: UInt64 = 0
-    private var partialAt: [String: ContinuousClock.Instant] = [:]
+    private var throttles: [String: PartialParseThrottle] = [:]
 
     init(capacity: Int) {
         self.capacity = capacity
@@ -43,14 +41,12 @@ final class MarkdownCache {
         if let entry = entries[key], entry.source == source {
             return touch(key: key)
         }
-        if let at = partialAt[key] {
-            let elapsed = ContinuousClock.now - at
-            if elapsed < Self.partialInterval {
-                do {
-                    try await Task.sleep(for: Self.partialInterval - elapsed)
-                } catch {
-                    return entries[key]?.value ?? MarkdownContent("")
-                }
+        var throttle = throttles[key] ?? PartialParseThrottle()
+        if let wait = throttle.wait(from: ContinuousClock.now) {
+            do {
+                try await Task.sleep(for: wait)
+            } catch {
+                return entries[key]?.value ?? MarkdownContent("")
             }
         }
         if Task.isCancelled {
@@ -59,7 +55,8 @@ final class MarkdownCache {
         if let entry = entries[key], entry.source == source {
             return touch(key: key)
         }
-        partialAt[key] = ContinuousClock.now
+        throttle.parsed(at: ContinuousClock.now)
+        throttles[key] = throttle
         return store(key: key, source: source)
     }
 
@@ -85,7 +82,7 @@ final class MarkdownCache {
             .map(\.key)
         for key in oldest {
             entries.removeValue(forKey: key)
-            partialAt.removeValue(forKey: key)
+            throttles.removeValue(forKey: key)
         }
     }
 }

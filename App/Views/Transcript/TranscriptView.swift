@@ -2,6 +2,8 @@ import RafikiKit
 import RafikiSDK
 import SwiftUI
 
+private let transcriptBottomAnchor = "transcript.bottom"
+
 /// One child's transcript with its composer.
 ///
 /// The list follows new blocks while the bottom is on screen. Scrolled up, it
@@ -31,7 +33,8 @@ struct TranscriptView: View {
 
     var body: some View {
         TranscriptScreen(
-            blocks: session.transcript.blocks.map(DisplayBlock.init),
+            childID: session.childID,
+            blocks: session.transcript.blocks,
             phase: session.phase,
             hasOlder: session.transcript.hasOlder,
             isLoadingOlder: session.isLoadingOlder,
@@ -45,8 +48,9 @@ struct TranscriptView: View {
     }
 }
 
-struct TranscriptScreen: View {
-    let blocks: [DisplayBlock]
+struct TranscriptScreen<Block: TranscriptRowContent>: View {
+    let childID: String
+    let blocks: [Block]
     let phase: TranscriptSession.Phase
     let hasOlder: Bool
     let isLoadingOlder: Bool
@@ -63,18 +67,16 @@ struct TranscriptScreen: View {
     @State private var topVisible = false
     @State private var olderError: String?
 
-    private static let bottomAnchor = "transcript.bottom"
-
     private var showsStop: Bool {
-        guard !isReadOnly else { return false }
-        if isWorking { return true }
-        if blocks.last?.isPartial == true { return true }
-        return blocks.contains { block in block.toolCalls.contains(where: \.isRunning) }
+        TranscriptFormat.showsStop(
+            isReadOnly: isReadOnly,
+            isWorking: isWorking,
+            lastBlockIsPartial: blocks.last?.isPartial ?? false,
+            anyToolRunning: blocks.contains(where: \.hasRunningTool))
     }
 
     private var bottomFingerprint: String {
-        guard let last = blocks.last else { return "" }
-        return "\(blocks.count):\(last.id):\(last.text.count):\(last.thinking.count):\(last.toolCalls.count)"
+        blocks.last?.changeKey ?? ""
     }
 
     var body: some View {
@@ -94,12 +96,13 @@ struct TranscriptScreen: View {
                                 }
                             olderRow(using: proxy)
                             ForEach(blocks) { block in
-                                TranscriptBlockRow(block: block)
+                                TranscriptBlockRow(block: block, childID: childID)
+                                    .equatable()
                                     .id(block.id)
                             }
                             Color.clear
                                 .frame(height: 1)
-                                .id(Self.bottomAnchor)
+                                .id(transcriptBottomAnchor)
                                 .onGeometryChange(for: Bool.self) { geometry in
                                     geometry.frame(in: .named("transcript")).maxY
                                         <= viewportHeight + 24
@@ -114,7 +117,7 @@ struct TranscriptScreen: View {
                     .defaultScrollAnchor(.bottom)
                     .onChange(of: bottomFingerprint) { _, _ in
                         if atBottom {
-                            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                            proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
                         } else {
                             hasNewMessages = true
                         }
@@ -129,7 +132,7 @@ struct TranscriptScreen: View {
                             Button("New messages") {
                                 hasNewMessages = false
                                 withAnimation(.easeOut(duration: 0.2)) {
-                                    proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                                    proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
                                 }
                             }
                             .buttonStyle(.borderedProminent)
@@ -217,7 +220,7 @@ struct TranscriptScreen: View {
             do {
                 try await loadOlder()
                 olderError = nil
-                if let anchor {
+                if let anchor, topVisible {
                     await Task.yield()
                     proxy.scrollTo(anchor, anchor: .top)
                 }
@@ -237,6 +240,7 @@ private func previewComposer() -> Composer {
 
 #Preview("Transcript: partial block") {
     TranscriptScreen(
+        childID: "preview",
         blocks: [
             DisplayBlock(
                 id: "u1", kind: .user, text: "How does the stream reconnect?", thinking: "",
@@ -255,6 +259,7 @@ private func previewComposer() -> Composer {
 
 #Preview("Transcript: failure") {
     TranscriptScreen(
+        childID: "preview",
         blocks: [
             DisplayBlock(
                 id: "a1", kind: .assistant,

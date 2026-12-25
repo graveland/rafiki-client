@@ -86,9 +86,16 @@ public final class Composer {
         }
     }
 
+    /// A call the daemon may have taken, or whose answer was lost before it
+    /// came back: the connection dropped, the deadline passed, or the client
+    /// was shut down while the call was in flight.
+    private static func isUncertain(_ kind: RafikiError.Kind) -> Bool {
+        kind == .unavailable || kind == .other(.deadlineExceeded) || kind == .other(.canceled)
+    }
+
     private static func sendFailureMessage(_ error: any Error) -> String {
         if let rafiki = error as? RafikiError {
-            if rafiki.kind == .unavailable || rafiki.kind == .other(.deadlineExceeded) {
+            if isUncertain(rafiki.kind) {
                 return "The message may have been sent. Check the transcript before sending it again."
             }
             return rafiki.message
@@ -101,7 +108,7 @@ public final class Composer {
 
     private static func stopFailureMessage(_ error: any Error) -> String {
         if let rafiki = error as? RafikiError {
-            if rafiki.kind == .unavailable || rafiki.kind == .other(.deadlineExceeded) {
+            if isUncertain(rafiki.kind) {
                 return "The stop may have been sent. Check the transcript before trying it again."
             }
             return rafiki.message

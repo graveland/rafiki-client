@@ -96,6 +96,19 @@ private func accepted() throws -> StubServer.Answer {
         }
     }
 
+    @Test func aCancelledSendSaysItMayHaveArrived() async throws {
+        let server = try await StubServer { _ in
+            try .error(499, code: "canceled")
+        }
+        let composer = Composer(client: try client(server), childID: "c1")
+        composer.text = "cut off"
+        await composer.submit(.send)
+        #expect(composer.text == "cut off")
+        #expect(
+            composer.error
+                == "The message may have been sent. Check the transcript before sending it again.")
+    }
+
     @Test func aSendIsMadeOnce() async throws {
         let server = try await StubServer { _ in .proxyError(503) }
         let composer = Composer(client: try client(server), childID: "c1")

@@ -1,4 +1,5 @@
 @preconcurrency import MarkdownUI
+import RafikiKit
 import SwiftUI
 
 #if os(macOS)
@@ -10,7 +11,7 @@ import SwiftUI
 /// Opens only web links from agent output. Any other scheme is discarded.
 enum ChatLinks {
     static func open(_ url: URL) -> OpenURLAction.Result {
-        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" else {
+        guard MarkdownRules.allowsLink(url) else {
             return .discarded
         }
         Task { @MainActor in

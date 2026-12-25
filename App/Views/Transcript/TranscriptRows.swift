@@ -1,17 +1,32 @@
+import RafikiKit
 import RafikiSDK
 import SwiftUI
 
-struct TranscriptBlockRow: View {
+nonisolated struct TranscriptBlockRow<Block: TranscriptRowContent>: View, Equatable {
+    let block: Block
+    let childID: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.block == rhs.block && lhs.childID == rhs.childID
+    }
+
+    @MainActor var body: some View {
+        TranscriptRow(block: block.display, childID: childID)
+    }
+}
+
+private struct TranscriptRow: View {
     let block: DisplayBlock
+    let childID: String
 
     var body: some View {
         switch block.kind {
         case .user:
             UserBlockRow(block: block)
         case .assistant:
-            AssistantBlockRow(block: block)
+            AssistantBlockRow(block: block, childID: childID)
         case .system:
-            SystemBlockRow(block: block)
+            SystemBlockRow(block: block, childID: childID)
         }
     }
 }
@@ -35,6 +50,11 @@ struct UserBlockRow: View {
 
 struct AssistantBlockRow: View {
     let block: DisplayBlock
+    let childID: String
+
+    private var markdownKey: String {
+        TranscriptFormat.cacheKey(childID: childID, blockID: block.id)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -43,9 +63,9 @@ struct AssistantBlockRow: View {
             }
             if !block.text.isEmpty {
                 if block.isPartial {
-                    ChatStreamingMarkdown(key: block.id, source: block.text)
+                    ChatStreamingMarkdown(key: markdownKey, source: block.text)
                 } else {
-                    ChatMarkdownText(key: block.id, source: block.text)
+                    ChatMarkdownText(key: markdownKey, source: block.text)
                 }
             }
             ContentImages(images: block.images)
@@ -80,10 +100,15 @@ struct ThinkingDisclosure: View {
 
 struct SystemBlockRow: View {
     let block: DisplayBlock
+    let childID: String
     @State private var expanded = false
 
     private var title: String {
         TranscriptFormat.systemTitle(injectedKind: block.injectedKind, text: block.text)
+    }
+
+    private var markdownKey: String {
+        TranscriptFormat.cacheKey(childID: childID, blockID: block.id)
     }
 
     var body: some View {
@@ -107,7 +132,7 @@ struct SystemBlockRow: View {
             .buttonStyle(.plain)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded, !block.text.isEmpty {
-                ChatMarkdownText(key: block.id, source: block.text)
+                ChatMarkdownText(key: markdownKey, source: block.text)
                     .padding(.top, 2)
             }
         }

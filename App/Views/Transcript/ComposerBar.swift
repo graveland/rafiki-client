@@ -72,15 +72,15 @@ struct ComposerBar: View {
     }
 
     private func handleReturn(_ press: KeyPress) -> KeyPress.Result {
-        if press.modifiers.contains(.shift) {
-            return .ignored
-        }
-        if press.modifiers.contains(.command) {
+        if press.modifiers == .command {
             send(.queue)
             return .handled
         }
-        send(.send)
-        return .handled
+        if press.modifiers.isEmpty {
+            send(.send)
+            return .handled
+        }
+        return .ignored
     }
 }
 

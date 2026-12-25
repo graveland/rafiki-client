@@ -307,6 +307,8 @@ struct QuestionSheet: View {
                     page(from: position, by: -1)
                 } label: {
                     Image(systemName: "chevron.left")
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .disabled(pageTarget(from: position, by: -1) == nil)
@@ -319,6 +321,8 @@ struct QuestionSheet: View {
                     page(from: position, by: 1)
                 } label: {
                     Image(systemName: "chevron.right")
+                        .frame(width: 36, height: 36)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
                 .disabled(pageTarget(from: position, by: 1) == nil)

@@ -31,6 +31,8 @@ struct AgentRowView: View {
                     Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
                         .imageScale(.small)
                         .foregroundStyle(.secondary)
+                        .frame(width: 28, height: 36)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
@@ -39,7 +41,7 @@ struct AgentRowView: View {
                         : "Hide subagents of \(agent.title)")
             } else {
                 Color.clear
-                    .frame(width: 10, height: 1)
+                    .frame(width: 28, height: 1)
                     .accessibilityHidden(true)
             }
             Button(action: onSelect) {

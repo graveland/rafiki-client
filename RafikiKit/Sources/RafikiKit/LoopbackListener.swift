@@ -16,6 +16,30 @@ enum LoopbackListenerError: Error, LocalizedError, Equatable, Sendable {
     }
 }
 
+/// Reads one form-encoded parameter from a raw query without rewriting the query.
+enum OIDCQuery {
+    static func parameter(_ name: String, in query: String) -> String? {
+        for field in query.split(separator: "&", omittingEmptySubsequences: false) {
+            let parts = field.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard let rawName = parts.first, decode(String(rawName)) == name else { continue }
+            guard parts.count == 2 else { return "" }
+            return decode(String(parts[1]))
+        }
+        return nil
+    }
+
+    static func parameter(_ name: String, in url: URL) -> String? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+            let query = components.percentEncodedQuery
+        else { return nil }
+        return parameter(name, in: query)
+    }
+
+    private static func decode(_ text: String) -> String? {
+        text.replacingOccurrences(of: "+", with: " ").removingPercentEncoding
+    }
+}
+
 /// A loopback HTTP listener that answers the single OIDC redirect the
 /// browser makes after sign-in and hands its raw query to the flow.
 actor LoopbackListener {
@@ -25,10 +49,17 @@ actor LoopbackListener {
     private static let successBody = "Signed in. You can return to Rafiki."
     private static let notFoundBody = "Not found."
 
+    private enum CallbackState: Sendable {
+        case awaitingState
+        case expected(String)
+        case unrestricted
+    }
+
     nonisolated let queries: AsyncStream<String>
 
     private let queue = DispatchQueue(label: "dev.graveland.Rafiki.loopback")
     private let queryContinuation: AsyncStream<String>.Continuation
+    private var callbackState = CallbackState.awaitingState
     private var listener: NWListener?
     private var listening = false
     private var port: UInt16?
@@ -107,6 +138,13 @@ actor LoopbackListener {
         queryContinuation.finish()
     }
 
+    /// Requires the callback's decoded `state` to equal `state`, or accepts the
+    /// first callback when `state` is nil. Before this is called, every
+    /// callback is refused.
+    func expectState(_ state: String?) {
+        callbackState = state.map(CallbackState.expected) ?? .unrestricted
+    }
+
     /// Binds the last port again when the listener was lost, as it can be
     /// while the app is in the background on iOS.
     func rebindIfNeeded() async {
@@ -152,7 +190,9 @@ actor LoopbackListener {
             bindFailure = Self.failure(for: wantedPort)
         case .cancelled:
             listening = false
-        case .setup, .waiting:
+        case .waiting:
+            listening = false
+        case .setup:
             break
         @unknown default:
             break
@@ -249,6 +289,18 @@ actor LoopbackListener {
             return
         }
         let query = String(target.dropFirst(Self.callbackPath.count + 1))
+        switch callbackState {
+        case .awaitingState:
+            respondNotFound(id)
+            return
+        case .expected(let expected):
+            guard OIDCQuery.parameter("state", in: query) == expected else {
+                respondNotFound(id)
+                return
+            }
+        case .unrestricted:
+            break
+        }
         guard !delivered else {
             respondNotFound(id)
             return

@@ -7,15 +7,17 @@ import Foundation
     import UIKit
 #endif
 
-/// Shows the authorization address and returns when the browser session ends by
-/// itself. The task is cancelled once the redirect arrives or the user cancels.
-func presentBrowser(_ url: URL) async {
+/// Shows the authorization address and returns true when the browser session
+/// opened and ended by itself, false when it could not open. The task is
+/// cancelled once the redirect arrives or the user cancels.
+func presentBrowser(_ url: URL) async -> Bool {
     #if os(macOS)
         let opened = await MainActor.run { NSWorkspace.shared.open(url) }
-        guard opened else { return }
+        guard opened else { return false }
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(1))
         }
+        return true
     #elseif os(iOS)
         let box = await MainActor.run { WebAuthBox() }
         await withTaskCancellationHandler {
@@ -23,6 +25,7 @@ func presentBrowser(_ url: URL) async {
         } onCancel: {
             Task { @MainActor in box.cancel() }
         }
+        return await MainActor.run { box.opened }
     #endif
 }
 
@@ -32,6 +35,7 @@ func presentBrowser(_ url: URL) async {
         private var session: ASWebAuthenticationSession?
         private var continuation: CheckedContinuation<Void, Never>?
         private var cancelled = false
+        private(set) var opened = false
         private let anchor = WebAuthAnchor()
 
         func run(_ url: URL) async {
@@ -49,7 +53,11 @@ func presentBrowser(_ url: URL) async {
                 session.presentationContextProvider = anchor
                 session.prefersEphemeralWebBrowserSession = false
                 self.session = session
-                if !session.start() { finish() }
+                if session.start() {
+                    opened = true
+                } else {
+                    finish()
+                }
             }
         }
 

@@ -41,8 +41,11 @@ private func isMethod(_ request: StubServer.Request, _ name: String) -> Bool {
     request.method.lowercased() == name
 }
 
-private func authorizeURL(port: UInt32) -> String {
-    "https://idp.example/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A\(port)%2Foidc%2Fcallback&state=state1"
+private func authorizeURL(port: UInt32, state: String? = "state1") -> String {
+    let base =
+        "https://idp.example/authorize?redirect_uri=http%3A%2F%2F127.0.0.1%3A\(port)%2Foidc%2Fcallback"
+    guard let state else { return base }
+    return base + "&state=\(state)"
 }
 
 private func callbackPort(from authorize: URL) -> UInt16? {
@@ -207,13 +210,14 @@ private func lanIPv4() -> String? {
     @Test func aRedirectSignsIn() async throws {
         let stub = try await makeStub()
         defer { stub.client.shutdown() }
-        let rawQuery = "code=abc%20def&state=a%2Bb%26c&scope=openid%20email&x=%E2%9C%93"
+        let rawQuery = "code=abc%20def&state=state1&scope=openid%20email&x=%E2%9C%93"
         let response = Mutex<RawResponse?>(nil)
         let result = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { url in
-            guard let port = callbackPort(from: url) else { return }
+            guard let port = callbackPort(from: url) else { return false }
             let answer = await rawRequest(
                 port: port, target: "/oidc/callback?\(rawQuery)", host: "127.0.0.1:\(port)")
             response.withLock { $0 = answer }
+            return true
         }
         #expect(result.token == "secret-token")
         #expect(result.username == "brent")
@@ -227,6 +231,64 @@ private func lanIPv4() -> String? {
         #expect(response.withLock { $0?.body } == "Signed in. You can return to Rafiki.")
     }
 
+    @Test func aWrongStateRedirectIsIgnored() async throws {
+        let stub = try await makeStub()
+        defer { stub.client.shutdown() }
+        let rejected = Mutex<[RawResponse?]>([])
+        let query = "code=good&state=state1"
+        let result = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { url in
+            guard let port = callbackPort(from: url) else { return false }
+            let host = "127.0.0.1:\(port)"
+            let wrong = await rawRequest(
+                port: port, target: "/oidc/callback?code=stolen&state=wrong", host: host)
+            let failed = await rawRequest(
+                port: port,
+                target: "/oidc/callback?error=access_denied&error_description=injected", host: host)
+            rejected.withLock { $0 = [wrong, failed] }
+            _ = await rawRequest(port: port, target: "/oidc/callback?\(query)", host: host)
+            return true
+        }
+        #expect(result.token == "secret-token")
+        let answers = rejected.withLock { $0 }
+        #expect(answers.count == 2)
+        #expect(answers.allSatisfy { $0?.status == 404 })
+        #expect(answers.allSatisfy { $0?.body == "Not found." })
+        #expect(stub.completed.count == 1)
+        #expect(stub.completed.first?.callbackQuery == query)
+    }
+
+    @Test func anErrorRedirectWithTheStateIsPassedThrough() async throws {
+        let stub = try await makeStub()
+        defer { stub.client.shutdown() }
+        let query = "error=access_denied&error_description=user%20said%20no&state=state1"
+        let result = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { url in
+            guard let port = callbackPort(from: url) else { return false }
+            _ = await rawRequest(
+                port: port, target: "/oidc/callback?\(query)", host: "127.0.0.1:\(port)")
+            return true
+        }
+        #expect(result.token == "secret-token")
+        #expect(stub.completed.count == 1)
+        #expect(stub.completed.first?.callbackQuery == query)
+    }
+
+    @Test func aCallbackWithoutAnAuthorizeStateIsAccepted() async throws {
+        let stub = try await makeStub(begin: { request in
+            BeginAnswer(
+                authorize: authorizeURL(port: request.redirectPort, state: nil), redirectPort: 0)
+        })
+        defer { stub.client.shutdown() }
+        let query = "code=no-state&state=anything"
+        let result = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { url in
+            guard let port = callbackPort(from: url) else { return false }
+            _ = await rawRequest(
+                port: port, target: "/oidc/callback?\(query)", host: "127.0.0.1:\(port)")
+            return true
+        }
+        #expect(result.token == "secret-token")
+        #expect(stub.completed.first?.callbackQuery == query)
+    }
+
     @Test func aPinnedPortIsUsed() async throws {
         let candidates = try await freePorts(count: 3)
         let pinned = Mutex<UInt32?>(nil)
@@ -237,14 +299,15 @@ private func lanIPv4() -> String? {
                 authorize: authorizeURL(port: UInt32(choice)), redirectPort: UInt32(choice))
         })
         defer { stub.client.shutdown() }
-        let query = "code=pinned&state=s1"
+        let query = "code=pinned&state=state1"
         let presented = Mutex<UInt16?>(nil)
         let result = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { url in
             let port = callbackPort(from: url)
             presented.withLock { $0 = port }
-            guard let port else { return }
+            guard let port else { return false }
             _ = await rawRequest(
                 port: port, target: "/oidc/callback?\(query)", host: "127.0.0.1:\(port)")
+            return true
         }
         #expect(result.token == "secret-token")
         let pinnedPort = pinned.withLock { $0 }
@@ -263,7 +326,7 @@ private func lanIPv4() -> String? {
         defer { stub.client.shutdown() }
         var caught: Error?
         do {
-            _ = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { _ in }
+            _ = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { _ in true }
         } catch {
             caught = error
         }
@@ -278,9 +341,9 @@ private func lanIPv4() -> String? {
         let stub = try await makeStub()
         defer { stub.client.shutdown() }
         let responses = Mutex<[String: RawResponse?]>([:])
-        let query = "code=only&state=s2"
+        let query = "code=only&state=state1"
         let result = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { url in
-            guard let port = callbackPort(from: url) else { return }
+            guard let port = callbackPort(from: url) else { return false }
             let host = "127.0.0.1:\(port)"
             for target in ["/", "/favicon.ico", "/oidc/callback/extra", "/oidc/callbackX?code=x"] {
                 let answer = await rawRequest(port: port, target: target, host: host)
@@ -290,6 +353,7 @@ private func lanIPv4() -> String? {
                 port: port, target: "/oidc/callback?\(query)", host: host, method: "POST")
             responses.withLock { $0["POST"] = post }
             _ = await rawRequest(port: port, target: "/oidc/callback?\(query)", host: host)
+            return true
         }
         #expect(result.token == "secret-token")
         let seen = responses.withLock { $0 }
@@ -304,9 +368,9 @@ private func lanIPv4() -> String? {
         let stub = try await makeStub()
         defer { stub.client.shutdown() }
         let foreign = Mutex<[RawResponse?]>([])
-        let query = "code=local&state=s3"
+        let query = "code=local&state=state1"
         let result = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { url in
-            guard let port = callbackPort(from: url) else { return }
+            guard let port = callbackPort(from: url) else { return false }
             let hosts = [
                 "evil.example", "evil.example:\(port)", "127.0.0.1.evil.example:\(port)",
                 "localhost.evil.example",
@@ -318,6 +382,7 @@ private func lanIPv4() -> String? {
             }
             _ = await rawRequest(
                 port: port, target: "/oidc/callback?\(query)", host: "localhost:\(port)")
+            return true
         }
         #expect(result.token == "secret-token")
         let answers = foreign.withLock { $0 }
@@ -332,18 +397,37 @@ private func lanIPv4() -> String? {
         let stub = try await makeStub()
         defer { stub.client.shutdown() }
         let stalled = Mutex<Int32>(-1)
-        let query = "code=after-stall&state=s4"
+        let query = "code=after-stall&state=state1"
         let result = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { url in
-            guard let port = callbackPort(from: url) else { return }
+            guard let port = callbackPort(from: url) else { return false }
             let fd = await Task.detached { connectedSocket(address: "127.0.0.1", port: port) }.value
             stalled.withLock { $0 = fd }
             _ = await rawRequest(
                 port: port, target: "/oidc/callback?\(query)", host: "127.0.0.1:\(port)")
             if fd >= 0 { close(fd) }
+            return true
         }
         #expect(stalled.withLock { $0 } >= 0)
         #expect(result.token == "secret-token")
         #expect(stub.completed.first?.callbackQuery == query)
+    }
+
+    @Test func aBrowserThatCannotOpenIsReported() async throws {
+        let stub = try await makeStub()
+        defer { stub.client.shutdown() }
+        var caught: Error?
+        do {
+            _ = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { _ in false }
+        } catch {
+            caught = error
+        }
+        let message = caught?.localizedDescription ?? ""
+        #expect(caught as? OIDCSignInError == .browserUnavailable)
+        #expect(!(caught is CancellationError))
+        #expect(!message.isEmpty)
+        #expect(stub.completed.isEmpty)
+        let port = try #require(stub.beginsSeen.first.flatMap { UInt16(exactly: $0.redirectPort) })
+        #expect(await rawRequest(port: port, target: "/", host: "127.0.0.1") == nil)
     }
 
     @Test func closingTheBrowserCancels() async throws {
@@ -352,7 +436,7 @@ private func lanIPv4() -> String? {
         let started = ContinuousClock.now
         var caught: Error?
         do {
-            _ = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { _ in }
+            _ = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { _ in true }
         } catch {
             caught = error
         }
@@ -374,6 +458,7 @@ private func lanIPv4() -> String? {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
                 }
+                return true
             }
         }
         let authorize = try #require(await stream.first { _ in true })
@@ -407,6 +492,7 @@ private func lanIPv4() -> String? {
             do {
                 _ = try await OIDCSignIn.run(client: stub.client, clientHost: "test-client") { _ in
                     presented.withLock { $0 = true }
+                    return true
                 }
             } catch {
                 caught = error
@@ -429,6 +515,7 @@ private func lanIPv4() -> String? {
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(1))
                 }
+                return true
             }
         }
         let authorize = try #require(await stream.first { _ in true })

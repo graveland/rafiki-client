@@ -24,6 +24,7 @@ enum OIDCSignInError: Error, LocalizedError, Equatable, Sendable {
     case missingLoginID
     case noToken
     case timedOut
+    case browserUnavailable
 
     var errorDescription: String? {
         switch self {
@@ -35,6 +36,8 @@ enum OIDCSignInError: Error, LocalizedError, Equatable, Sendable {
             "the server completed the sign-in without a token"
         case .timedOut:
             "timed out waiting for the sign-in redirect"
+        case .browserUnavailable:
+            "could not open the browser for sign-in"
         }
     }
 }
@@ -47,11 +50,12 @@ public enum OIDCSignIn {
     private static let callbackDeadline = Duration.seconds(300)
     private static let browserGrace = Duration.seconds(1)
 
-    /// `present` shows the address and returns when the browser session ends by itself;
-    /// it is cancelled once the redirect arrives.
+    /// `present` shows the address and returns true when the browser session
+    /// opened and ended by itself, false when it could not open; it is
+    /// cancelled once the redirect arrives.
     public static func run(
         client: RafikiClient, clientHost: String,
-        present: @escaping @Sendable (URL) async -> Void
+        present: @escaping @Sendable (URL) async -> Bool
     ) async throws -> SignInResult {
         let listener = LoopbackListener()
         do {
@@ -67,6 +71,7 @@ public enum OIDCSignIn {
                 _ = try await listener.bind(port: UInt16(begin.redirectPort))
             }
             let address = try authorizeAddress(begin.authorizeURL)
+            await listener.expectState(OIDCQuery.parameter("state", in: address))
             guard !begin.loginID.isEmpty else { throw OIDCSignInError.missingLoginID }
             let query = try await awaitRedirect(
                 listener: listener, address: address, present: present)
@@ -110,7 +115,7 @@ public enum OIDCSignIn {
 
     private static func awaitRedirect(
         listener: LoopbackListener, address: URL,
-        present: @escaping @Sendable (URL) async -> Void
+        present: @escaping @Sendable (URL) async -> Bool
     ) async throws -> String {
         #if os(iOS)
             let lifecycle = IOSLifecycle(listener: listener)
@@ -139,6 +144,7 @@ public enum OIDCSignIn {
     private enum RedirectEvent: Sendable {
         case query(String)
         case browserClosed
+        case browserFailed
         case graceExpired
         case deadline
         case cancelled
@@ -146,12 +152,12 @@ public enum OIDCSignIn {
 
     private static func waitForRedirect(
         listener: LoopbackListener, address: URL,
-        present: @escaping @Sendable (URL) async -> Void
+        present: @escaping @Sendable (URL) async -> Bool
     ) async throws -> String {
         let (events, continuation) = AsyncStream<RedirectEvent>.makeStream()
         let presenter = Task {
-            await present(address)
-            continuation.yield(.browserClosed)
+            let opened = await present(address)
+            continuation.yield(opened ? .browserClosed : .browserFailed)
         }
         let deadline = Task {
             do {
@@ -190,6 +196,8 @@ public enum OIDCSignIn {
                         }
                         continuation.yield(.graceExpired)
                     }
+                case .browserFailed:
+                    throw OIDCSignInError.browserUnavailable
                 case .graceExpired:
                     throw CancellationError()
                 case .deadline:
@@ -224,7 +232,9 @@ public enum OIDCSignIn {
                     let id = UIApplication.shared.beginBackgroundTask(withName: "Rafiki sign-in") {
                         [weak self] in
                         guard let self else { return }
-                        Task { await self.endBackground() }
+                        MainActor.assumeIsolated {
+                            self.endBackgroundOnMain()
+                        }
                     }
                     background.withLock { current in
                         if current == .invalid { current = id }
@@ -245,15 +255,20 @@ public enum OIDCSignIn {
 
             func endBackground() async {
                 await MainActor.run {
-                    let id = background.withLock {
-                        current -> UIBackgroundTaskIdentifier in
-                        let value = current
-                        current = .invalid
-                        return value
-                    }
-                    guard id != .invalid else { return }
-                    UIApplication.shared.endBackgroundTask(id)
+                    self.endBackgroundOnMain()
                 }
+            }
+
+            @MainActor
+            private func endBackgroundOnMain() {
+                let id = background.withLock {
+                    current -> UIBackgroundTaskIdentifier in
+                    let value = current
+                    current = .invalid
+                    return value
+                }
+                guard id != .invalid else { return }
+                UIApplication.shared.endBackgroundTask(id)
             }
         }
 

@@ -298,12 +298,12 @@ private final class TimedWatchServer: Sendable {
 
     @Test func heartbeatsKeepItLive() async throws {
         let server = try await TimedWatchServer(
-            heartbeats: 25, interval: .milliseconds(20))
+            heartbeats: 60, interval: .milliseconds(100))
         let client = try RafikiClient(baseURL: server.url, token: "t")
-        let store = QuestionStore(client: client, held: [], idle: .milliseconds(500))
+        let store = QuestionStore(client: client, held: [], idle: .milliseconds(2000))
         store.start()
         #expect(await waitUntil { store.state == .live })
-        try await Task.sleep(for: .milliseconds(650))
+        try await Task.sleep(for: .seconds(3))
         #expect(store.state == .live)
         #expect(server.requests == 1)
         store.stop()

@@ -22,6 +22,7 @@ struct TranscriptHostView: View {
                     isExited: agent.map { AgentRowText.isExited($0) } ?? false,
                     isWorking: agent.map { AgentRowText.isWorking($0) } ?? false,
                     isReadOnly: agent?.isNative ?? false,
+                    failure: agent.flatMap { AgentRowText.failure(for: $0) },
                     onResume: {
                         if let agent {
                             Task { await model.resume(agent) }

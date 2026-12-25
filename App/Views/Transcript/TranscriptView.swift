@@ -16,11 +16,13 @@ struct TranscriptView: View {
     let isExited: Bool
     let isWorking: Bool
     let isReadOnly: Bool
+    let failure: String?
     let onResume: () -> Void
 
     init(
         session: TranscriptSession, composer: Composer, isOnline: Bool,
-        isExited: Bool, isWorking: Bool, isReadOnly: Bool, onResume: @escaping () -> Void
+        isExited: Bool, isWorking: Bool, isReadOnly: Bool, failure: String?,
+        onResume: @escaping () -> Void
     ) {
         self.session = session
         self.composer = composer
@@ -28,6 +30,7 @@ struct TranscriptView: View {
         self.isExited = isExited
         self.isWorking = isWorking
         self.isReadOnly = isReadOnly
+        self.failure = failure
         self.onResume = onResume
     }
 
@@ -44,6 +47,7 @@ struct TranscriptView: View {
             isExited: isExited,
             isWorking: isWorking,
             isReadOnly: isReadOnly,
+            failure: failure,
             onResume: onResume)
     }
 }
@@ -60,9 +64,10 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     let isExited: Bool
     let isWorking: Bool
     let isReadOnly: Bool
+    let failure: String?
     let onResume: () -> Void
 
-    @State private var atBottom = true
+    @State private var following = true
     @State private var hasNewMessages = false
     @State private var topVisible = false
     @State private var olderError: String?
@@ -82,65 +87,83 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     var body: some View {
         VStack(spacing: 0) {
             phaseBanner
-            GeometryReader { viewport in
-                let viewportHeight = viewport.size.height
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 14) {
-                            Color.clear
-                                .frame(height: 1)
-                                .onGeometryChange(for: Bool.self) { geometry in
-                                    geometry.frame(in: .named("transcript")).minY >= 0
-                                } action: { visible in
-                                    topVisible = visible
-                                }
-                            olderRow(using: proxy)
-                            ForEach(blocks) { block in
-                                TranscriptBlockRow(block: block, childID: childID)
-                                    .equatable()
-                                    .id(block.id)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 14) {
+                        Color.clear
+                            .frame(height: 1)
+                            .onGeometryChange(for: Bool.self) { geometry in
+                                geometry.frame(in: .named("transcript")).minY >= 0
+                            } action: { visible in
+                                topVisible = visible
                             }
-                            Color.clear
-                                .frame(height: 1)
-                                .id(transcriptBottomAnchor)
-                                .onGeometryChange(for: Bool.self) { geometry in
-                                    geometry.frame(in: .named("transcript")).maxY
-                                        <= viewportHeight + 24
-                                } action: { bottom in
-                                    atBottom = bottom
-                                    if bottom { hasNewMessages = false }
-                                }
+                        olderRow(using: proxy)
+                        ForEach(blocks) { block in
+                            TranscriptBlockRow(block: block, childID: childID)
+                                .equatable()
+                                .id(block.id)
                         }
-                        .padding(.vertical, 12)
+                        Color.clear
+                            .frame(height: 1)
+                            .id(transcriptBottomAnchor)
                     }
-                    .coordinateSpace(name: "transcript")
-                    .defaultScrollAnchor(.bottom)
-                    .onChange(of: bottomFingerprint) { _, _ in
-                        if atBottom {
-                            proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
-                        } else {
-                            hasNewMessages = true
-                        }
-                    }
-                    .onChange(of: topVisible) { _, visible in
-                        if visible {
-                            loadOlderPage(using: proxy)
-                        }
-                    }
-                    .overlay(alignment: .bottomTrailing) {
-                        if hasNewMessages {
-                            Button("New messages") {
-                                hasNewMessages = false
-                                withAnimation(.easeOut(duration: 0.2)) {
-                                    proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
-                                }
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.small)
-                            .padding(8)
-                        }
+                    .padding(.vertical, 12)
+                }
+                .coordinateSpace(name: "transcript")
+                .defaultScrollAnchor(.bottom)
+                .onScrollGeometryChange(for: TranscriptScroll.self) { geometry in
+                    TranscriptScroll(
+                        visibleBottom: geometry.visibleRect.maxY,
+                        viewportHeight: geometry.visibleRect.height,
+                        contentHeight: geometry.contentSize.height)
+                } action: { old, new in
+                    following = TranscriptScroll.follows(following, from: old, to: new)
+                    if new.isAtBottom {
+                        hasNewMessages = false
+                    } else if following, new.viewportHeight != old.viewportHeight {
+                        proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
                     }
                 }
+                .onChange(of: composer.sentCount) { _, _ in
+                    following = true
+                    hasNewMessages = false
+                    proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
+                }
+                .onChange(of: bottomFingerprint) { _, _ in
+                    if following {
+                        proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
+                    } else {
+                        hasNewMessages = true
+                    }
+                }
+                .onChange(of: topVisible) { _, visible in
+                    if visible {
+                        loadOlderPage(using: proxy)
+                    }
+                }
+                .overlay(alignment: .bottomTrailing) {
+                    if hasNewMessages {
+                        Button("New messages") {
+                            hasNewMessages = false
+                            withAnimation(.easeOut(duration: 0.2)) {
+                                proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
+                            }
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .padding(8)
+                    }
+                }
+            }
+            if let failure {
+                Text(failure)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .lineLimit(4)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal)
+                    .padding(.top, 6)
             }
             if !isReadOnly {
                 if isExited {
@@ -254,7 +277,7 @@ private func previewComposer() -> Composer {
         ],
         phase: .live, hasOlder: false, isLoadingOlder: false, loadOlder: {},
         composer: previewComposer(), isOnline: true, isExited: false, isWorking: true,
-        isReadOnly: false, onResume: {})
+        isReadOnly: false, failure: nil, onResume: {})
 }
 
 #Preview("Transcript: failure") {
@@ -269,5 +292,5 @@ private func previewComposer() -> Composer {
         phase: .failed(RafikiError(.unauthenticated, message: "Your sign-in has expired. Sign in again.")),
         hasOlder: false, isLoadingOlder: false, loadOlder: {},
         composer: previewComposer(), isOnline: false, isExited: false, isWorking: false,
-        isReadOnly: false, onResume: {})
+        isReadOnly: false, failure: nil, onResume: {})
 }

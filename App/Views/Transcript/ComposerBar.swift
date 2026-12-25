@@ -7,6 +7,7 @@ struct ComposerBar: View {
     let composer: Composer
     let isOnline: Bool
     let showsStop: Bool
+    @State private var selection: TextSelection?
 
     var body: some View {
         @Bindable var bindable = composer
@@ -18,11 +19,12 @@ struct ComposerBar: View {
                     .textSelection(.enabled)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextEditor(text: $bindable.text)
+                TextField("Message", text: $bindable.text, selection: $selection, axis: .vertical)
+                    .textFieldStyle(.plain)
                     .font(.body)
-                    .scrollContentBackground(.hidden)
-                    .frame(minHeight: 44, maxHeight: 120)
-                    .padding(6)
+                    .lineLimit(1...6)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 9)
                     .background(bubbleBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .disabled(!isOnline)
@@ -36,6 +38,8 @@ struct ComposerBar: View {
                     } label: {
                         Image(systemName: "stop.circle")
                             .font(.title2)
+                            .frame(minWidth: 36, minHeight: 38)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Stop turn")
@@ -49,6 +53,8 @@ struct ComposerBar: View {
                     } label: {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.title2)
+                            .frame(minWidth: 36, minHeight: 38)
+                            .contentShape(Rectangle())
                     } primaryAction: {
                         send(.send)
                     }
@@ -71,6 +77,19 @@ struct ComposerBar: View {
         Task { await composer.submit(action) }
     }
 
+    /// A multi-line text field gives Shift-Return no meaning of its own.
+    private func insertLine() {
+        var text = composer.text
+        var range = text.endIndex..<text.endIndex
+        if case .selection(let selected) = selection?.indices, selected.upperBound <= text.endIndex {
+            range = selected
+        }
+        let caret = text.distance(from: text.startIndex, to: range.lowerBound) + 1
+        text.replaceSubrange(range, with: "\n")
+        composer.text = text
+        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: caret))
+    }
+
     private func handleReturn(_ press: KeyPress) -> KeyPress.Result {
         if press.modifiers == .command {
             send(.queue)
@@ -78,6 +97,10 @@ struct ComposerBar: View {
         }
         if press.modifiers.isEmpty {
             send(.send)
+            return .handled
+        }
+        if press.modifiers == .shift {
+            insertLine()
             return .handled
         }
         return .ignored

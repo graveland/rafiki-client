@@ -226,6 +226,12 @@ public enum AgentRowText {
         return agent.message
     }
 
+    /// Why the agent failed, or nil when it has not.
+    public static func failure(for agent: Agent) -> String? {
+        guard agent.display == .failed else { return nil }
+        return agent.message.isEmpty ? "The last turn failed." : agent.message
+    }
+
     /// The spend in USD, or nil when nothing has reported a cost.
     public static func costText(_ cost: Double?) -> String? {
         guard let cost else { return nil }

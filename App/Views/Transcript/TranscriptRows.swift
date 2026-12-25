@@ -69,8 +69,12 @@ struct AssistantBlockRow: View {
                 }
             }
             ContentImages(images: block.images)
-            ForEach(block.toolCalls) { call in
-                ToolCallRow(call: call)
+            if !block.toolCalls.isEmpty {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(block.toolCalls) { call in
+                        ToolCallRow(call: call)
+                    }
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -185,6 +189,7 @@ struct ToolCallRow: View {
                             .foregroundStyle(.secondary)
                     }
                 }
+                .padding(.vertical, 7)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -193,7 +198,6 @@ struct ToolCallRow: View {
                 details
             }
         }
-        .padding(.vertical, 2)
     }
 
     @ViewBuilder

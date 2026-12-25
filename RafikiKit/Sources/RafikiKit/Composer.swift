@@ -35,6 +35,8 @@ public final class Composer {
     public private(set) var isSending: Bool
     public private(set) var isStopping: Bool
     public private(set) var error: String?
+    /// How many messages have been sent, so the transcript can go to the newest one.
+    public private(set) var sentCount = 0
     /// Replaced when a new session opens: the old client is shut down.
     public var client: RafikiClient
 
@@ -66,6 +68,7 @@ public final class Composer {
             self.error = Self.sendFailureMessage(error)
             return
         }
+        sentCount += 1
         if text == sent {
             text = ""
         } else if text.hasPrefix(sent) {

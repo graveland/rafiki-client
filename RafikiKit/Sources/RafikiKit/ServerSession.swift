@@ -32,7 +32,13 @@ public final class ServerSession {
     @ObservationIgnored private let pathChanges: AsyncStream<Void>
     @ObservationIgnored private let resumeDelay: Duration
     @ObservationIgnored private let saveDelay: Duration
+    @ObservationIgnored private let loadTranscript: @Sendable (String) async -> [Rafiki_V1_Event]?
     @ObservationIgnored private var transcripts: [String: TranscriptSession] = [:]
+    @ObservationIgnored private var pendingOpens: [String: Set<Int>] = [:]
+    @ObservationIgnored private var nextOpenToken = 0
+    @ObservationIgnored private var savedAgents: Rafiki_V1_ListChildrenResponse?
+    @ObservationIgnored private var savedQuestions: [Rafiki_V1_Question] = []
+    @ObservationIgnored private var savedTranscripts: [String: [Rafiki_V1_Event]] = [:]
     @ObservationIgnored private var resumeTask: Task<Void, Never>?
     @ObservationIgnored private var saveTimer: Task<Void, Never>?
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
@@ -54,7 +60,8 @@ public final class ServerSession {
 
     init(
         server: ServerProfile, token: String, cache: DiskCache, pathChanges: AsyncStream<Void>,
-        resumeDelay: Duration, saveDelay: Duration
+        resumeDelay: Duration, saveDelay: Duration,
+        transcriptLoader: (@Sendable (String) async -> [Rafiki_V1_Event]?)? = nil
     ) async throws {
         let client = try RafikiClient(baseURL: server.url, token: token)
         let cachedAgents = await cache.agents(server: server.id)
@@ -68,11 +75,17 @@ public final class ServerSession {
         self.pathChanges = pathChanges
         self.resumeDelay = resumeDelay
         self.saveDelay = saveDelay
+        self.loadTranscript =
+            transcriptLoader
+            ?? { childID in await cache.transcript(server: server.id, childID: childID)?.value }
         self.agents = agents
         self.questions = questions
         self.actions = AgentActions(client: client, agents: agents)
         self.problem = nil
         self.cachedAt = dates.min()
+        self.savedAgents = cachedAgents?.value
+        self.savedQuestions = cachedQuestions?.value ?? []
+        startPathWatch()
     }
 
     isolated deinit {
@@ -102,15 +115,20 @@ public final class ServerSession {
         resumeTask = nil
         saveTimer?.cancel()
         saveTimer = nil
+        let live = currentLive()
+        let wasOnline = isOnline
+        let leftAt = Date()
         active = false
-        stopPathWatch()
         agents.stop()
         questions.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }
         recompute()
-        enqueueSave(snapshotJob())
+        if wasOnline {
+            cachedAt = leftAt
+        }
+        enqueueSave(makeSaveJob(live: live))
     }
 
     /// Suspends, waits for the last save, then shuts the client down. Unusable afterwards.
@@ -123,16 +141,22 @@ public final class ServerSession {
         resumeTask = nil
         saveTimer?.cancel()
         saveTimer = nil
+        let live = currentLive()
+        let wasOnline = isOnline
+        let leftAt = Date()
         active = false
-        stopPathWatch()
         agents.stop()
         questions.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }
         recompute()
-        enqueueSave(snapshotJob())
+        if wasOnline {
+            cachedAt = leftAt
+        }
+        enqueueSave(makeSaveJob(live: live))
         closed = true
+        stopPathWatch()
         let pending = pendingSave
         await pending?.value
         client.shutdown()
@@ -142,15 +166,21 @@ public final class ServerSession {
     public func openTranscript(_ childID: String) async -> TranscriptSession {
         if let existing = transcripts[childID] { return existing }
         guard !closed else { return TranscriptSession(client: client, childID: childID) }
-        let cached = await cache.transcript(server: server.id, childID: childID)
-        if let existing = transcripts[childID] { return existing }
-        guard !closed else { return TranscriptSession(client: client, childID: childID) }
-        let transcript = TranscriptSession(
-            client: client, childID: childID, held: cached?.value ?? [])
-        transcripts[childID] = transcript
-        if let cached, !isOnline {
-            cachedAt = min(cachedAt ?? cached.savedAt, cached.savedAt)
+        let token = nextOpenToken
+        nextOpenToken += 1
+        pendingOpens[childID, default: []].insert(token)
+        let held = await loadTranscript(childID) ?? []
+        let pending = pendingOpens[childID]?.remove(token) != nil
+        if pendingOpens[childID]?.isEmpty == true {
+            pendingOpens.removeValue(forKey: childID)
         }
+        guard pending, !closed else {
+            return TranscriptSession(client: client, childID: childID)
+        }
+        if let existing = transcripts[childID] { return existing }
+        let transcript = TranscriptSession(client: client, childID: childID, held: held)
+        transcripts[childID] = transcript
+        savedTranscripts[childID] = transcript.transcript.held
         if active {
             transcript.start()
         }
@@ -161,9 +191,17 @@ public final class ServerSession {
     }
 
     public func closeTranscript(_ childID: String) {
-        guard !closed, let transcript = transcripts.removeValue(forKey: childID) else { return }
+        pendingOpens.removeValue(forKey: childID)
+        guard !closed, let transcript = transcripts[childID] else { return }
         let events = transcript.transcript.held
-        enqueueSave(.transcript(TranscriptSave(childID: childID, events: events)))
+        let changed = savedTranscripts[childID] != events
+        if changed || transcript.phase == .live {
+            savedTranscripts[childID] = events
+            enqueueSave(.transcript(TranscriptSave(childID: childID, events: events)))
+        } else {
+            savedTranscripts.removeValue(forKey: childID)
+        }
+        transcripts.removeValue(forKey: childID)
         transcript.stop()
         recompute()
         armProblemObservation()
@@ -177,7 +215,6 @@ public final class ServerSession {
         resumeTask = nil
         problem = nil
         active = true
-        startPathWatch()
         agents.start()
         questions.start()
         for transcript in transcripts.values {
@@ -194,7 +231,7 @@ public final class ServerSession {
             for await _ in stream {
                 guard !Task.isCancelled else { return }
                 guard let session = self else { return }
-                session.resume()
+                session.pathChanged()
             }
         }
     }
@@ -204,12 +241,14 @@ public final class ServerSession {
         pathTask = nil
     }
 
+    private func pathChanged() {
+        guard !closed, active else { return }
+        resume()
+    }
+
     /// Stops the connections but keeps what is drawn.
     private func stopEverything() {
-        resumeTask?.cancel()
-        resumeTask = nil
         active = false
-        stopPathWatch()
         agents.stop()
         questions.stop()
         for transcript in transcripts.values {
@@ -313,19 +352,56 @@ public final class ServerSession {
         let events: [Rafiki_V1_Event]
     }
 
+    private struct LiveSources: Sendable {
+        let agents: Bool
+        let questions: Bool
+        let transcripts: Set<String>
+    }
+
     private enum SaveJob: Sendable {
         case snapshot(
-            agents: Rafiki_V1_ListChildrenResponse?, questions: [Rafiki_V1_Question],
+            agents: Rafiki_V1_ListChildrenResponse?, questions: [Rafiki_V1_Question]?,
             transcripts: [TranscriptSave])
         case transcript(TranscriptSave)
     }
 
-    private func snapshotJob() -> SaveJob {
-        let saves = transcripts.map { id, transcript in
-            TranscriptSave(childID: id, events: transcript.transcript.held)
+    private func currentLive() -> LiveSources {
+        var liveTranscripts: Set<String> = []
+        for (id, transcript) in transcripts where transcript.phase == .live {
+            liveTranscripts.insert(id)
         }
-        return .snapshot(
-            agents: agents.snapshot, questions: questions.questions, transcripts: saves)
+        return LiveSources(
+            agents: agents.state == .live, questions: questions.state == .live,
+            transcripts: liveTranscripts)
+    }
+
+    /// Writes only what was live at snapshot time or changed since the last
+    /// save or cache read, so a file's timestamp stays the time its content
+    /// was last saved.
+    private func makeSaveJob(live: LiveSources) -> SaveJob {
+        let agentsValue: Rafiki_V1_ListChildrenResponse?
+        if agents.snapshot != savedAgents || live.agents {
+            agentsValue = agents.snapshot
+            savedAgents = agents.snapshot
+        } else {
+            agentsValue = nil
+        }
+        let questionsValue: [Rafiki_V1_Question]?
+        if questions.questions != savedQuestions || live.questions {
+            questionsValue = questions.questions
+            savedQuestions = questions.questions
+        } else {
+            questionsValue = nil
+        }
+        var saves: [TranscriptSave] = []
+        for (id, transcript) in transcripts {
+            let held = transcript.transcript.held
+            let changed = savedTranscripts[id] != held
+            guard changed || live.transcripts.contains(id) else { continue }
+            savedTranscripts[id] = held
+            saves.append(TranscriptSave(childID: id, events: held))
+        }
+        return .snapshot(agents: agentsValue, questions: questionsValue, transcripts: saves)
     }
 
     private func armSaveObservation() {
@@ -340,17 +416,26 @@ public final class ServerSession {
             }
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
-                guard let session = self, !session.closed, session.active,
-                    session.saveObservation == id
-                else { return }
-                session.noteChange()
+                guard let session = self, !session.closed else { return }
+                if session.saveObservation == id {
+                    session.noteChange()
+                } else {
+                    session.droppedChange()
+                }
             }
         }
     }
 
     private func noteChange() {
-        guard !closed, active else { return }
+        guard active else { return }
         armSaveObservation()
+        scheduleSave()
+    }
+
+    /// A queued change from an observation that has already been re-armed;
+    /// the new arm covers later changes, and this one still asks for a save.
+    private func droppedChange() {
+        guard active else { return }
         scheduleSave()
     }
 
@@ -369,7 +454,7 @@ public final class ServerSession {
     private func saveNow() {
         guard !closed else { return }
         saveTimer = nil
-        enqueueSave(snapshotJob())
+        enqueueSave(makeSaveJob(live: currentLive()))
     }
 
     private func enqueueSave(_ job: SaveJob) {
@@ -384,7 +469,9 @@ public final class ServerSession {
                 if let agents {
                     await cache.saveAgents(agents, server: server)
                 }
-                await cache.saveQuestions(questions, server: server)
+                if let questions {
+                    await cache.saveQuestions(questions, server: server)
+                }
                 for transcript in transcripts {
                     await cache.saveTranscript(
                         transcript.events, server: server, childID: transcript.childID)
@@ -394,10 +481,8 @@ public final class ServerSession {
                     transcript.events, server: server, childID: transcript.childID)
             }
         }
-        if !isOnline {
-            cachedAt = Date()
-        }
     }
+
 }
 
 /// The network path's changes: yields when a satisfied path becomes a

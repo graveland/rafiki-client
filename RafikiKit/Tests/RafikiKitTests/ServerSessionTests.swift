@@ -88,11 +88,12 @@ private func count(_ server: StubServer, _ name: String) -> Int {
 private func makeSession(
     _ server: StubServer, _ profile: ServerProfile, _ cache: DiskCache,
     resumeDelay: Duration = .milliseconds(20), saveDelay: Duration = .milliseconds(20),
-    paths: AsyncStream<Void> = AsyncStream<Void> { _ in }
+    paths: AsyncStream<Void> = AsyncStream<Void> { _ in },
+    transcriptLoader: (@Sendable (String) async -> [Rafiki_V1_Event]?)? = nil
 ) async throws -> ServerSession {
     try await ServerSession(
         server: profile, token: "t", cache: cache, pathChanges: paths,
-        resumeDelay: resumeDelay, saveDelay: saveDelay)
+        resumeDelay: resumeDelay, saveDelay: saveDelay, transcriptLoader: transcriptLoader)
 }
 
 private func liveHandler(_ request: StubServer.Request) throws -> StubServer.Answer {
@@ -276,6 +277,9 @@ private func waitUntil(
         }
         #expect(error.kind == .other(.notFound))
         await session.close()
+        let ghostURL = serverDirectory(root: root, server: profile.id)
+            .appending(path: "transcripts").appending(path: "ghost.pb")
+        #expect(!FileManager.default.fileExists(atPath: ghostURL.path(percentEncoded: false)))
     }
 
     @Test func resumeRestartsStoresAndTranscripts() async throws {
@@ -520,4 +524,226 @@ private func waitUntil(
         let saved = await cache.agents(server: profile.id)
         #expect(saved?.value.children.map(\.childID) == ["c1"])
     }
+
+    @Test func aPathChangeAfterSuspendResumesTheSession() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = try await StubServer { request in try liveHandler(request) }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let (paths, continuation) = AsyncStream<Void>.makeStream()
+        let session = try await makeSession(server, profile, cache, paths: paths)
+        session.resume()
+        #expect(
+            await waitUntil {
+                session.agents.state == .live && count(server, "listchildren") == 1
+            })
+        session.suspend()
+        #expect(session.agents.state == .stopped)
+        session.resume()
+        #expect(
+            await waitUntil {
+                session.agents.state == .live && count(server, "listchildren") == 2
+            })
+        continuation.yield()
+        #expect(await waitUntil { count(server, "listchildren") >= 3 })
+        await session.close()
+        continuation.finish()
+    }
+
+    @Test func anOfflineSuspendLeavesTheAgeAndTheCacheAlone() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = try await StubServer { request in try liveHandler(request) }
+        let profile = ServerProfile(name: "s", url: server.url)
+        await cache.saveAgents(listing([summary("c1", "one")]), server: profile.id)
+        await cache.saveQuestions([question("q1")], server: profile.id)
+        await cache.saveTranscript([event(ordinal: 1)], server: profile.id, childID: "c1")
+        let directory = serverDirectory(root: root, server: profile.id)
+        let agentsURL = directory.appending(path: "agents.pb")
+        let questionsURL = directory.appending(path: "questions.pb")
+        let transcriptURL = directory.appending(path: "transcripts").appending(path: "c1.pb")
+        let old = Date(timeIntervalSince1970: 1_700_000_000)
+        for url in [agentsURL, questionsURL, transcriptURL] {
+            try FileManager.default.setAttributes(
+                [.modificationDate: old], ofItemAtPath: url.path(percentEncoded: false))
+        }
+
+        let session = try await makeSession(server, profile, cache)
+        let transcript = await session.openTranscript("c1")
+        #expect(transcript.transcript.held.count == 1)
+        let cachedAt = try #require(session.cachedAt)
+        #expect(abs(cachedAt.timeIntervalSince(old)) < 1)
+        let ghost = await session.openTranscript("c2")
+        #expect(ghost.phase == .stopped)
+        session.closeTranscript("c2")
+        session.suspend()
+        try? await Task.sleep(for: .milliseconds(120))
+
+        #expect(abs((session.cachedAt ?? .distantPast).timeIntervalSince(old)) < 1)
+        for url in [agentsURL, questionsURL, transcriptURL] {
+            let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+                .contentModificationDate
+            #expect(abs((date ?? .distantPast).timeIntervalSince(old)) < 1)
+        }
+        let ghostURL = directory.appending(path: "transcripts").appending(path: "c2.pb")
+        #expect(!FileManager.default.fileExists(atPath: ghostURL.path(percentEncoded: false)))
+        #expect(server.requests.isEmpty)
+        await session.close()
+    }
+
+    @Test func aSaveSkipsSourcesThatWereNeverLive() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = try await StubServer { request in
+            if isMethod(request, "listchildren") {
+                return try StubServer.Answer.unary(listing([summary("c1", "one")]))
+            }
+            if isMethod(request, "streamevents") {
+                return try StubServer.Answer.stream([Rafiki_V1_Event](), .silent)
+            }
+            if isMethod(request, "watchquestions") {
+                return try StubServer.Answer.stream([Rafiki_V1_QuestionChange](), .silent)
+            }
+            return try StubServer.Answer.error(404, code: "not_found")
+        }
+        let profile = ServerProfile(name: "s", url: server.url)
+        await cache.saveQuestions([question("q1")], server: profile.id)
+        let directory = serverDirectory(root: root, server: profile.id)
+        let agentsURL = directory.appending(path: "agents.pb")
+        let questionsURL = directory.appending(path: "questions.pb")
+        let old = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes(
+            [.modificationDate: old], ofItemAtPath: questionsURL.path(percentEncoded: false))
+
+        let session = try await makeSession(server, profile, cache)
+        session.resume()
+        #expect(await waitUntil { session.agents.state == .live })
+        #expect(session.questions.state != .live)
+        session.suspend()
+
+        let deadline = ContinuousClock.now + .seconds(5)
+        while ContinuousClock.now < deadline {
+            if FileManager.default.fileExists(atPath: agentsURL.path(percentEncoded: false)) {
+                break
+            }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(FileManager.default.fileExists(atPath: agentsURL.path(percentEncoded: false)))
+        let questionsDate = try? questionsURL.resourceValues(forKeys: [.contentModificationDateKey])
+            .contentModificationDate
+        #expect(abs((questionsDate ?? .distantPast).timeIntervalSince(old)) < 1)
+        #expect(await cache.questions(server: profile.id)?.value.map(\.id) == ["q1"])
+        await session.close()
+    }
+
+    @Test func aNeverLoadedTranscriptIsNotWritten() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = try await StubServer { request in try liveHandler(request) }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let session = try await makeSession(server, profile, cache)
+        let transcript = await session.openTranscript("c1")
+        #expect(transcript.phase == .stopped)
+        session.closeTranscript("c1")
+        session.suspend()
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(files(under: root).isEmpty)
+        await session.close()
+    }
+
+    @Test func aResumeWithinTheDebounceSurvivesATerminalFailure() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let calls = Mutex(0)
+        let server = try await StubServer { request in
+            if isMethod(request, "listchildren") {
+                let call = calls.withLock {
+                    $0 += 1
+                    return $0
+                }
+                if call == 1 {
+                    return try StubServer.Answer.unary(listing([summary("c1")]))
+                }
+                if call == 2 {
+                    return try StubServer.Answer.error(401, code: "unauthenticated")
+                }
+                return try StubServer.Answer.unary(listing([summary("c2")]))
+            }
+            if isMethod(request, "streamevents") {
+                return try StubServer.Answer.stream([Rafiki_V1_Event](), .silent)
+            }
+            if isMethod(request, "watchquestions") {
+                return try StubServer.Answer.stream([snapshotEnd()], .silent)
+            }
+            return try StubServer.Answer.error(404, code: "not_found")
+        }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let session = try await makeSession(
+            server, profile, cache, resumeDelay: .milliseconds(800))
+        session.resume()
+        #expect(
+            await waitUntil {
+                session.agents.state == .live && session.questions.state == .live
+            })
+
+        await session.agents.refresh()
+        session.resume()
+        #expect(await waitUntil { session.problem == .signInNeeded })
+        #expect(
+            await waitUntil {
+                session.problem == nil && session.agents.state == .live
+                    && session.agents.tree.agent("c2") != nil
+            })
+        #expect(calls.withLock { $0 } >= 3)
+        await session.close()
+    }
+
+    @Test func closeTranscriptCancelsAnInFlightOpen() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = try await StubServer { request in try liveHandler(request) }
+        let profile = ServerProfile(name: "s", url: server.url)
+        let (entered, enteredContinuation) = AsyncStream<Void>.makeStream()
+        let (gate, gateContinuation) = AsyncStream<Void>.makeStream()
+        let calls = Mutex(0)
+        let loader: @Sendable (String) async -> [Rafiki_V1_Event]? = { _ in
+            let call = calls.withLock {
+                $0 += 1
+                return $0
+            }
+            guard call == 1 else { return [] }
+            enteredContinuation.yield()
+            var iterator = gate.makeAsyncIterator()
+            _ = await iterator.next()
+            return [event(ordinal: 1)]
+        }
+        let session = try await makeSession(server, profile, cache, transcriptLoader: loader)
+        session.resume()
+        #expect(await waitUntil { session.agents.state == .live })
+
+        let opening = Task { await session.openTranscript("c1") }
+        var iterator = entered.makeAsyncIterator()
+        _ = await iterator.next()
+        session.closeTranscript("c1")
+        gateContinuation.yield()
+        let transcript = await opening.value
+        #expect(transcript.phase == .stopped)
+        #expect(transcript.transcript.held.isEmpty)
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(count(server, "getchild") == 0)
+
+        let again = await session.openTranscript("c1")
+        #expect(again !== transcript)
+        #expect(await waitUntil { count(server, "getchild") >= 1 && again.phase == .live })
+        await session.close()
+        enteredContinuation.finish()
+        gateContinuation.finish()
+    }
+
 }

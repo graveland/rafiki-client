@@ -32,7 +32,7 @@ public final class ServerSession {
     @ObservationIgnored private let pathChanges: AsyncStream<Void>
     @ObservationIgnored private let resumeDelay: Duration
     @ObservationIgnored private let saveDelay: Duration
-    @ObservationIgnored private let loadTranscript: @Sendable (String) async -> [Rafiki_V1_Event]?
+    @ObservationIgnored private let loadTranscript: @Sendable (String) async -> Cached<[Rafiki_V1_Event]>?
     @ObservationIgnored private var transcripts: [String: TranscriptSession] = [:]
     @ObservationIgnored private var pendingOpens: [String: Set<Int>] = [:]
     @ObservationIgnored private var nextOpenToken = 0
@@ -47,6 +47,7 @@ public final class ServerSession {
     @ObservationIgnored private var saveObservation = 0
     @ObservationIgnored private var active = false
     @ObservationIgnored private var closed = false
+    @ObservationIgnored private var wasOnline = false
 
     /// Reads the cache first, so the first frame has content. Nothing starts.
     public static func open(
@@ -61,7 +62,7 @@ public final class ServerSession {
     init(
         server: ServerProfile, token: String, cache: DiskCache, pathChanges: AsyncStream<Void>,
         resumeDelay: Duration, saveDelay: Duration,
-        transcriptLoader: (@Sendable (String) async -> [Rafiki_V1_Event]?)? = nil
+        transcriptLoader: (@Sendable (String) async -> Cached<[Rafiki_V1_Event]>?)? = nil
     ) async throws {
         let client = try RafikiClient(baseURL: server.url, token: token)
         let cachedAgents = await cache.agents(server: server.id)
@@ -77,14 +78,14 @@ public final class ServerSession {
         self.saveDelay = saveDelay
         self.loadTranscript =
             transcriptLoader
-            ?? { childID in await cache.transcript(server: server.id, childID: childID)?.value }
+            ?? { childID in await cache.transcript(server: server.id, childID: childID) }
         self.agents = agents
         self.questions = questions
         self.actions = AgentActions(client: client, agents: agents)
         self.problem = nil
         self.cachedAt = dates.min()
         self.savedAgents = cachedAgents?.value
-        self.savedQuestions = cachedQuestions?.value ?? []
+        self.savedQuestions = questions.questions
         startPathWatch()
     }
 
@@ -116,7 +117,7 @@ public final class ServerSession {
         saveTimer?.cancel()
         saveTimer = nil
         let live = currentLive()
-        let wasOnline = isOnline
+        let online = isOnline
         let leftAt = Date()
         active = false
         agents.stop()
@@ -125,7 +126,7 @@ public final class ServerSession {
             transcript.stop()
         }
         recompute()
-        if wasOnline {
+        if online {
             cachedAt = leftAt
         }
         enqueueSave(makeSaveJob(live: live))
@@ -142,7 +143,7 @@ public final class ServerSession {
         saveTimer?.cancel()
         saveTimer = nil
         let live = currentLive()
-        let wasOnline = isOnline
+        let online = isOnline
         let leftAt = Date()
         active = false
         agents.stop()
@@ -151,7 +152,7 @@ public final class ServerSession {
             transcript.stop()
         }
         recompute()
-        if wasOnline {
+        if online {
             cachedAt = leftAt
         }
         enqueueSave(makeSaveJob(live: live))
@@ -169,7 +170,7 @@ public final class ServerSession {
         let token = nextOpenToken
         nextOpenToken += 1
         pendingOpens[childID, default: []].insert(token)
-        let held = await loadTranscript(childID) ?? []
+        let cached = await loadTranscript(childID)
         let pending = pendingOpens[childID]?.remove(token) != nil
         if pendingOpens[childID]?.isEmpty == true {
             pendingOpens.removeValue(forKey: childID)
@@ -178,9 +179,13 @@ public final class ServerSession {
             return TranscriptSession(client: client, childID: childID)
         }
         if let existing = transcripts[childID] { return existing }
-        let transcript = TranscriptSession(client: client, childID: childID, held: held)
+        let transcript = TranscriptSession(
+            client: client, childID: childID, held: cached?.value ?? [])
         transcripts[childID] = transcript
         savedTranscripts[childID] = transcript.transcript.held
+        if let cached, !isOnline {
+            cachedAt = min(cachedAt ?? cached.savedAt, cached.savedAt)
+        }
         if active {
             transcript.start()
         }
@@ -260,9 +265,13 @@ public final class ServerSession {
 
     private func recompute() {
         guard !closed else { return }
+        let wasOnline = self.wasOnline || isOnline
         if let found = currentProblem() {
             problem = found
             if Self.stopsEverything(found) {
+                if active && wasOnline {
+                    cachedAt = Date()
+                }
                 stopEverything()
             }
         } else {
@@ -276,6 +285,7 @@ public final class ServerSession {
         if isOnline {
             cachedAt = nil
         }
+        self.wasOnline = isOnline
     }
 
     private func currentProblem() -> SessionProblem? {

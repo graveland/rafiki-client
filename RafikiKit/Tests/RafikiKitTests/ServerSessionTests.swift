@@ -52,11 +52,11 @@ private func summary(
     return value
 }
 
-private func question(_ id: String) -> Rafiki_V1_Question {
+private func question(_ id: String, state: String = "open") -> Rafiki_V1_Question {
     Rafiki_V1_Question.with {
         $0.id = id
         $0.title = "Title \(id)"
-        $0.state = "open"
+        $0.state = state
     }
 }
 
@@ -89,7 +89,7 @@ private func makeSession(
     _ server: StubServer, _ profile: ServerProfile, _ cache: DiskCache,
     resumeDelay: Duration = .milliseconds(20), saveDelay: Duration = .milliseconds(20),
     paths: AsyncStream<Void> = AsyncStream<Void> { _ in },
-    transcriptLoader: (@Sendable (String) async -> [Rafiki_V1_Event]?)? = nil
+    transcriptLoader: (@Sendable (String) async -> Cached<[Rafiki_V1_Event]>?)? = nil
 ) async throws -> ServerSession {
     try await ServerSession(
         server: profile, token: "t", cache: cache, pathChanges: paths,
@@ -712,16 +712,16 @@ private func waitUntil(
         let (entered, enteredContinuation) = AsyncStream<Void>.makeStream()
         let (gate, gateContinuation) = AsyncStream<Void>.makeStream()
         let calls = Mutex(0)
-        let loader: @Sendable (String) async -> [Rafiki_V1_Event]? = { _ in
+        let loader: @Sendable (String) async -> Cached<[Rafiki_V1_Event]>? = { _ in
             let call = calls.withLock {
                 $0 += 1
                 return $0
             }
-            guard call == 1 else { return [] }
+            guard call == 1 else { return nil }
             enteredContinuation.yield()
             var iterator = gate.makeAsyncIterator()
             _ = await iterator.next()
-            return [event(ordinal: 1)]
+            return Cached(value: [event(ordinal: 1)], savedAt: Date())
         }
         let session = try await makeSession(server, profile, cache, transcriptLoader: loader)
         session.resume()
@@ -744,6 +744,125 @@ private func waitUntil(
         await session.close()
         enteredContinuation.finish()
         gateContinuation.finish()
+    }
+
+    @Test func aCachedTranscriptOlderThanTheOtherCachesSetsTheAge() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = try await StubServer { request in try liveHandler(request) }
+        let profile = ServerProfile(name: "s", url: server.url)
+        await cache.saveAgents(listing([summary("c1", "one")]), server: profile.id)
+        await cache.saveQuestions([question("q1")], server: profile.id)
+        await cache.saveTranscript([event(ordinal: 1)], server: profile.id, childID: "c1")
+        let transcriptURL = serverDirectory(root: root, server: profile.id)
+            .appending(path: "transcripts").appending(path: "c1.pb")
+        let old = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes(
+            [.modificationDate: old], ofItemAtPath: transcriptURL.path(percentEncoded: false))
+
+        let session = try await makeSession(server, profile, cache)
+        #expect(session.cachedAt ?? .distantPast > old)
+        let transcript = await session.openTranscript("c1")
+        #expect(transcript.transcript.held.count == 1)
+        let cachedAt = try #require(session.cachedAt)
+        #expect(abs(cachedAt.timeIntervalSince(old)) < 1)
+        #expect(server.requests.isEmpty)
+        await session.close()
+    }
+
+    @Test func aCachedTranscriptAloneSetsTheAge() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = try await StubServer { request in try liveHandler(request) }
+        let profile = ServerProfile(name: "s", url: server.url)
+        await cache.saveTranscript([event(ordinal: 1)], server: profile.id, childID: "c1")
+        let transcriptURL = serverDirectory(root: root, server: profile.id)
+            .appending(path: "transcripts").appending(path: "c1.pb")
+        let old = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes(
+            [.modificationDate: old], ofItemAtPath: transcriptURL.path(percentEncoded: false))
+
+        let session = try await makeSession(server, profile, cache)
+        #expect(session.cachedAt == nil)
+        let transcript = await session.openTranscript("c1")
+        #expect(transcript.transcript.held.count == 1)
+        let cachedAt = try #require(session.cachedAt)
+        #expect(abs(cachedAt.timeIntervalSince(old)) < 1)
+        await session.close()
+    }
+
+    @Test func aSignInStopFromLiveKeepsAnAge() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let calls = Mutex(0)
+        let server = try await StubServer { request in
+            if isMethod(request, "listchildren") {
+                let call = calls.withLock {
+                    $0 += 1
+                    return $0
+                }
+                if call == 1 {
+                    return try StubServer.Answer.unary(listing([summary("c1")]))
+                }
+                return try StubServer.Answer.error(401, code: "unauthenticated")
+            }
+            if isMethod(request, "streamevents") {
+                return try StubServer.Answer.stream([Rafiki_V1_Event](), .silent)
+            }
+            if isMethod(request, "watchquestions") {
+                return try StubServer.Answer.stream([snapshotEnd()], .silent)
+            }
+            return try StubServer.Answer.error(404, code: "not_found")
+        }
+        let profile = ServerProfile(name: "s", url: server.url)
+        await cache.saveAgents(listing([summary("c1")]), server: profile.id)
+        let old = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes(
+            [.modificationDate: old],
+            ofItemAtPath: serverDirectory(root: root, server: profile.id)
+                .appending(path: "agents.pb").path(percentEncoded: false))
+
+        let session = try await makeSession(server, profile, cache)
+        session.resume()
+        #expect(
+            await waitUntil {
+                session.agents.state == .live && session.questions.state == .live
+                    && session.cachedAt == nil
+            })
+        await session.agents.refresh()
+        #expect(await waitUntil { session.problem == .signInNeeded })
+        let cachedAt = try #require(session.cachedAt)
+        #expect(abs(cachedAt.timeIntervalSinceNow) < 5)
+        #expect(abs(cachedAt.timeIntervalSince(old)) > 1)
+        await session.close()
+    }
+
+    @Test func aDroppedNonOpenQuestionIsNotRewritten() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = try await StubServer { request in try liveHandler(request) }
+        let profile = ServerProfile(name: "s", url: server.url)
+        await cache.saveQuestions(
+            [question("q1"), question("q2", state: "answered")], server: profile.id)
+        let questionsURL = serverDirectory(root: root, server: profile.id)
+            .appending(path: "questions.pb")
+        let old = Date(timeIntervalSince1970: 1_700_000_000)
+        try FileManager.default.setAttributes(
+            [.modificationDate: old], ofItemAtPath: questionsURL.path(percentEncoded: false))
+
+        let session = try await makeSession(server, profile, cache)
+        #expect(session.questions.questions.map(\.id) == ["q1"])
+        session.suspend()
+        try? await Task.sleep(for: .milliseconds(120))
+        let date = try? questionsURL.resourceValues(forKeys: [.contentModificationDateKey])
+            .contentModificationDate
+        #expect(abs((date ?? .distantPast).timeIntervalSince(old)) < 1)
+        #expect(await cache.questions(server: profile.id)?.value.count == 2)
+        await session.close()
     }
 
 }

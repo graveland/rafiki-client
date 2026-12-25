@@ -16,7 +16,7 @@ public struct ServerProfile: Codable, Identifiable, Equatable, Sendable {
 
 /// Why a server list operation failed before reaching the daemon.
 public enum ServerListError: Error, LocalizedError, Equatable, Sendable {
-    /// The token is empty or holds whitespace or a control character.
+    /// The token is empty or holds a character outside printable ASCII.
     case invalidToken
     /// No server has that id.
     case unknownServer
@@ -24,7 +24,7 @@ public enum ServerListError: Error, LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .invalidToken:
-            "a token cannot be empty or contain spaces or control characters"
+            "a token must be printable ASCII with no spaces"
         case .unknownServer:
             "no server has that id"
         }
@@ -51,12 +51,8 @@ public enum ServerAddress {
         if url.scheme == "http" && !allowsLoopbackHTTP {
             throw RafikiError(.invalidURL, message: "the address must use https")
         }
-        do {
-            let client = try RafikiClient(baseURL: url, token: nil)
-            client.shutdown()
-        } catch let error as RafikiError {
-            throw error
-        }
+        let client = try RafikiClient(baseURL: url, token: nil)
+        client.shutdown()
         return url
     }
 

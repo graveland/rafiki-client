@@ -8,15 +8,16 @@ public protocol TokenStore: Sendable {
     func deleteToken(for server: UUID) throws
 }
 
-/// The token is refused before it can become a malformed header.
+/// Trims ASCII whitespace at the ends and accepts only bytes 0x21...0x7E.
 enum TokenText {
+    private static let edgeWhitespace = CharacterSet(
+        charactersIn: "\u{09}\u{0A}\u{0B}\u{0C}\u{0D} ")
+
     static func normalized(_ token: String) throws -> String {
-        let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = token.trimmingCharacters(in: Self.edgeWhitespace)
         guard !trimmed.isEmpty else { throw ServerListError.invalidToken }
-        for scalar in trimmed.unicodeScalars {
-            if scalar.properties.isWhitespace || scalar.properties.generalCategory == .control {
-                throw ServerListError.invalidToken
-            }
+        guard trimmed.unicodeScalars.allSatisfy({ (0x21...0x7E).contains($0.value) }) else {
+            throw ServerListError.invalidToken
         }
         return trimmed
     }

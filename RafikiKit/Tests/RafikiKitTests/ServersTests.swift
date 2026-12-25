@@ -180,6 +180,67 @@ import Testing
         #expect(try list.token(for: profile.id) == "token-one")
     }
 
+    @Test func changingSchemeDropsTheToken() throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let tokens = MemoryTokenStore()
+        let list = ServerList(defaults: fixture.defaults, tokens: tokens)
+        let profile = try list.add(
+            name: "One", url: url("https://127.0.0.1:8035"), token: "token-one")
+        let moved = url("http://127.0.0.1:8035")
+        try list.update(profile.id, name: profile.name, url: moved)
+
+        #expect(list.servers.first?.url == moved)
+        #expect(try list.token(for: profile.id) == nil)
+    }
+
+    @Test func changingPortDropsTheToken() throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let tokens = MemoryTokenStore()
+        let list = ServerList(defaults: fixture.defaults, tokens: tokens)
+        let profile = try list.add(
+            name: "One", url: url("https://one.example:8035"), token: "token-one")
+        let moved = url("https://one.example:8443")
+        try list.update(profile.id, name: profile.name, url: moved)
+
+        #expect(list.servers.first?.url == moved)
+        #expect(try list.token(for: profile.id) == nil)
+    }
+
+    @Test func anExplicitDefaultPortKeepsTheToken() throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let tokens = MemoryTokenStore()
+        let list = ServerList(defaults: fixture.defaults, tokens: tokens)
+        let profile = try list.add(
+            name: "One", url: url("https://one.example"), token: "token-one")
+        let moved = url("https://one.example:443")
+        try list.update(profile.id, name: profile.name, url: moved)
+
+        #expect(list.servers.first?.url == moved)
+        #expect(try list.token(for: profile.id) == "token-one")
+    }
+
+    @Test func aRefusedDeleteInUpdateLeavesTheOldURL() throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let tokens = RefusingTokenStore(refuseDelete: true)
+        let list = ServerList(defaults: fixture.defaults, tokens: tokens)
+        let profile = try list.add(
+            name: "One", url: url("https://one.example"), token: "token-one")
+        do {
+            try list.update(profile.id, name: "Moved", url: url("https://two.example"))
+            Issue.record("update succeeded though the token delete was refused")
+        } catch {}
+
+        #expect(list.servers == [profile])
+        #expect(list.servers.first?.url == profile.url)
+        #expect(list.servers.first?.name == "One")
+        #expect(list.activeID == profile.id)
+        #expect(try list.token(for: profile.id) == "token-one")
+    }
+
     @Test func aRefusedKeychainWriteLeavesNoServer() throws {
         let fixture = TestDefaults()
         defer { fixture.remove() }
@@ -260,7 +321,10 @@ import Testing
         defer { fixture.remove() }
         let tokens = MemoryTokenStore()
         let list = ServerList(defaults: fixture.defaults, tokens: tokens)
-        let bad = ["", "   ", "abc def", "abc\ndef", "abc\tdef", "abc\u{0}def", "abc\u{7F}def"]
+        let bad = [
+            "", "   ", "abc def", "abc\ndef", "abc\tdef", "abc\u{0}def", "abc\u{7F}def",
+            "abc\u{200B}def", "abc\u{FEFF}def", "token-one\u{200B}", "abc\u{00E9}def",
+        ]
 
         for token in bad {
             do {

@@ -64,7 +64,9 @@ public struct KeychainTokenStore: TokenStore {
         guard update == errSecItemNotFound else { throw KeychainError(status: update) }
         var item = Self.query(for: server)
         item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        #if !os(macOS)
+            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        #endif
         let add = SecItemAdd(item as CFDictionary, nil)
         guard add == errSecSuccess else { throw KeychainError(status: add) }
     }
@@ -76,13 +78,19 @@ public struct KeychainTokenStore: TokenStore {
     }
 
     private static func query(for server: UUID) -> [String: Any] {
-        [
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: server.uuidString,
-            kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
-            kSecUseDataProtectionKeychain as String: true,
         ]
+        // On macOS this is the login keychain. The data protection keychain refuses an app
+        // without a keychain access group (errSecMissingEntitlement), and that entitlement
+        // needs a provisioning profile, so a locally signed build could not save a server.
+        #if !os(macOS)
+            query[kSecAttrSynchronizable as String] = false
+            query[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return query
     }
 }
 

@@ -46,8 +46,8 @@ run. Or build with `make build-macos` and open
 `build/xcode/Build/Products/Debug/Rafiki.app`. To talk to a daemon on this machine, add a
 server at `http://127.0.0.1:<port>` using the port of `rafikid`'s HTTP listener; cleartext
 to loopback is allowed on macOS and in the iOS simulator, and refused everywhere else.
-`make build-macos` builds unsigned, so Keychain access needs a signed build from Xcode
-with your own team; token paste works either way in a signed run.
+Tokens are kept in the login keychain. Run a signed build from Xcode: macOS asks for
+permission again each time an unsigned build that reads a saved token changes.
 
 Phone: connect the device, select the `Rafiki` scheme and the device destination in Xcode,
 and pick your team in Signing and Capabilities. `make build-ios` only compile-checks the
@@ -59,7 +59,6 @@ false) until the OIDC loopback test on a real phone passes; use pasted tokens on
 Run the Mac app and the phone app against a real `rafikid` and follow each line. Each line
 is an action and what should happen.
 
-- On a signed Mac build (Xcode, your team), add a server and confirm the Keychain accepts it before the rest of this checklist. If it fails with -34018, a keychain-access-groups entitlement is operator work.
 - Add a server with a wrong token: the form refuses to save and says the token is wrong.
 - Add the same server with the right token: it is saved, checked with one `ListChildren`,
   becomes active and the agent list loads.

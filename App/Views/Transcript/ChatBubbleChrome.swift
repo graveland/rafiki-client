@@ -1,0 +1,71 @@
+import SwiftUI
+
+/// Which edge of a transcript a bubble hugs.
+enum ChatBubbleSide {
+    case leading
+    case trailing
+}
+
+/// The look every transcript bubble shares: the rounded fill, the edge it hugs,
+/// and the 60pt gutter that keeps it from spanning the full width. The content
+/// is the bubble's body; an accessory is drawn outside the fill, on the same
+/// side as the gutter.
+///
+/// The horizontal padding is the caller's.
+struct ChatBubbleChrome<Content: View, Accessory: View>: View {
+    let side: ChatBubbleSide
+    let background: Color
+    /// The text colour inside the fill. nil leaves the ambient style alone.
+    let foreground: Color?
+    @ViewBuilder var accessory: Accessory
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(alignment: .center) {
+            if side == .trailing {
+                Spacer(minLength: 60)
+                accessory
+            }
+            content
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(background)
+                .foregroundStyleIf(foreground)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+            if side == .leading {
+                accessory
+                Spacer(minLength: 60)
+            }
+        }
+    }
+}
+
+extension ChatBubbleChrome where Accessory == EmptyView {
+    init(
+        side: ChatBubbleSide,
+        background: Color,
+        foreground: Color? = nil,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.init(
+            side: side,
+            background: background,
+            foreground: foreground,
+            accessory: { EmptyView() },
+            content: content
+        )
+    }
+}
+
+extension View {
+    /// Apply a foreground colour only when one is given, so a bubble with no
+    /// explicit colour inherits the ambient style unchanged.
+    @ViewBuilder
+    fileprivate func foregroundStyleIf(_ color: Color?) -> some View {
+        if let color {
+            foregroundStyle(color)
+        } else {
+            self
+        }
+    }
+}

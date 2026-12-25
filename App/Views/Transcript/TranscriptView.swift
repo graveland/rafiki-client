@@ -1,0 +1,268 @@
+import RafikiKit
+import RafikiSDK
+import SwiftUI
+
+/// One child's transcript with its composer.
+///
+/// The list follows new blocks while the bottom is on screen. Scrolled up, it
+/// stays put and offers a way back to the newest. Reaching the top loads an
+/// older page; a failure there shows a retry row.
+struct TranscriptView: View {
+    let session: TranscriptSession
+    let composer: Composer
+    let isOnline: Bool
+    let isExited: Bool
+    let isWorking: Bool
+    let isReadOnly: Bool
+    let onResume: () -> Void
+
+    init(
+        session: TranscriptSession, composer: Composer, isOnline: Bool,
+        isExited: Bool, isWorking: Bool, isReadOnly: Bool, onResume: @escaping () -> Void
+    ) {
+        self.session = session
+        self.composer = composer
+        self.isOnline = isOnline
+        self.isExited = isExited
+        self.isWorking = isWorking
+        self.isReadOnly = isReadOnly
+        self.onResume = onResume
+    }
+
+    var body: some View {
+        TranscriptScreen(
+            blocks: session.transcript.blocks.map(DisplayBlock.init),
+            phase: session.phase,
+            hasOlder: session.transcript.hasOlder,
+            isLoadingOlder: session.isLoadingOlder,
+            loadOlder: { try await session.loadOlder() },
+            composer: composer,
+            isOnline: isOnline,
+            isExited: isExited,
+            isWorking: isWorking,
+            isReadOnly: isReadOnly,
+            onResume: onResume)
+    }
+}
+
+struct TranscriptScreen: View {
+    let blocks: [DisplayBlock]
+    let phase: TranscriptSession.Phase
+    let hasOlder: Bool
+    let isLoadingOlder: Bool
+    let loadOlder: () async throws -> Void
+    let composer: Composer
+    let isOnline: Bool
+    let isExited: Bool
+    let isWorking: Bool
+    let isReadOnly: Bool
+    let onResume: () -> Void
+
+    @State private var atBottom = true
+    @State private var hasNewMessages = false
+    @State private var topVisible = false
+    @State private var olderError: String?
+
+    private static let bottomAnchor = "transcript.bottom"
+
+    private var showsStop: Bool {
+        guard !isReadOnly else { return false }
+        if isWorking { return true }
+        if blocks.last?.isPartial == true { return true }
+        return blocks.contains { block in block.toolCalls.contains(where: \.isRunning) }
+    }
+
+    private var bottomFingerprint: String {
+        guard let last = blocks.last else { return "" }
+        return "\(blocks.count):\(last.id):\(last.text.count):\(last.thinking.count):\(last.toolCalls.count)"
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            phaseBanner
+            GeometryReader { viewport in
+                let viewportHeight = viewport.size.height
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 14) {
+                            Color.clear
+                                .frame(height: 1)
+                                .onGeometryChange(for: Bool.self) { geometry in
+                                    geometry.frame(in: .named("transcript")).minY >= 0
+                                } action: { visible in
+                                    topVisible = visible
+                                }
+                            olderRow(using: proxy)
+                            ForEach(blocks) { block in
+                                TranscriptBlockRow(block: block)
+                                    .id(block.id)
+                            }
+                            Color.clear
+                                .frame(height: 1)
+                                .id(Self.bottomAnchor)
+                                .onGeometryChange(for: Bool.self) { geometry in
+                                    geometry.frame(in: .named("transcript")).maxY
+                                        <= viewportHeight + 24
+                                } action: { bottom in
+                                    atBottom = bottom
+                                    if bottom { hasNewMessages = false }
+                                }
+                        }
+                        .padding(.vertical, 12)
+                    }
+                    .coordinateSpace(name: "transcript")
+                    .defaultScrollAnchor(.bottom)
+                    .onChange(of: bottomFingerprint) { _, _ in
+                        if atBottom {
+                            proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                        } else {
+                            hasNewMessages = true
+                        }
+                    }
+                    .onChange(of: topVisible) { _, visible in
+                        if visible {
+                            loadOlderPage(using: proxy)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if hasNewMessages {
+                            Button("New messages") {
+                                hasNewMessages = false
+                                withAnimation(.easeOut(duration: 0.2)) {
+                                    proxy.scrollTo(Self.bottomAnchor, anchor: .bottom)
+                                }
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .padding(8)
+                        }
+                    }
+                }
+            }
+            if !isReadOnly {
+                if isExited {
+                    resumeBar
+                } else {
+                    ComposerBar(composer: composer, isOnline: isOnline, showsStop: showsStop)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var phaseBanner: some View {
+        switch phase {
+        case .refreshing:
+            statusLine("Refreshing", isFailure: false)
+        case .reconnecting:
+            statusLine("Reconnecting", isFailure: false)
+        case .failed(let error):
+            statusLine(error.message, isFailure: true)
+        case .stopped, .live:
+            EmptyView()
+        }
+    }
+
+    private func statusLine(_ text: String, isFailure: Bool) -> some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(isFailure ? Color.red : Color.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.vertical, 6)
+    }
+
+    private var resumeBar: some View {
+        HStack(spacing: 8) {
+            Button("Resume", action: onResume)
+                .buttonStyle(.borderedProminent)
+                .disabled(!isOnline)
+            if !isOnline {
+                Text("Offline")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
+    @ViewBuilder
+    private func olderRow(using proxy: ScrollViewProxy) -> some View {
+        if let failure = olderError {
+            HStack(spacing: 8) {
+                Text(failure)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                Button("Retry") {
+                    olderError = nil
+                    loadOlderPage(using: proxy)
+                }
+                .font(.footnote)
+            }
+            .frame(maxWidth: .infinity, alignment: .center)
+        } else if isLoadingOlder {
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+    }
+
+    private func loadOlderPage(using proxy: ScrollViewProxy) {
+        guard hasOlder, !isLoadingOlder, olderError == nil else { return }
+        let anchor = blocks.first?.id
+        Task { @MainActor in
+            do {
+                try await loadOlder()
+                olderError = nil
+                if let anchor {
+                    await Task.yield()
+                    proxy.scrollTo(anchor, anchor: .top)
+                }
+            } catch is CancellationError {
+            } catch {
+                olderError = (error as? RafikiError)?.message ?? error.localizedDescription
+            }
+        }
+    }
+}
+
+@MainActor
+private func previewComposer() -> Composer {
+    let client = try! RafikiClient(baseURL: URL(string: "https://preview.invalid")!, token: nil)
+    return Composer(client: client, childID: "preview")
+}
+
+#Preview("Transcript: partial block") {
+    TranscriptScreen(
+        blocks: [
+            DisplayBlock(
+                id: "u1", kind: .user, text: "How does the stream reconnect?", thinking: "",
+                images: [], toolCalls: [], injectedKind: nil, isPartial: false),
+            DisplayBlock(
+                id: "partial", kind: .assistant,
+                text:
+                    "The stream reconnects with a **backoff** that doubles on every failed attempt until it reaches",
+                thinking: "Checking the backoff cap and jitter.", images: [], toolCalls: [],
+                injectedKind: nil, isPartial: true),
+        ],
+        phase: .live, hasOlder: false, isLoadingOlder: false, loadOlder: {},
+        composer: previewComposer(), isOnline: true, isExited: false, isWorking: true,
+        isReadOnly: false, onResume: {})
+}
+
+#Preview("Transcript: failure") {
+    TranscriptScreen(
+        blocks: [
+            DisplayBlock(
+                id: "a1", kind: .assistant,
+                text: "The last answer is still readable while the session is down.",
+                thinking: "", images: [], toolCalls: [], injectedKind: nil, isPartial: false)
+        ],
+        phase: .failed(RafikiError(.unauthenticated, message: "Your sign-in has expired. Sign in again.")),
+        hasOlder: false, isLoadingOlder: false, loadOlder: {},
+        composer: previewComposer(), isOnline: false, isExited: false, isWorking: false,
+        isReadOnly: false, onResume: {})
+}

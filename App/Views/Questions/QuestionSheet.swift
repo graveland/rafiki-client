@@ -1134,6 +1134,7 @@ struct QuestionSheet: View {
         Task { @MainActor in
             do {
                 try await store.answer(id: id, rev: rev, key: key ?? "", text: text ?? "")
+                clearSentAnswer(id: id, key: key)
                 advance(after: id, before: before, ending: .answered)
             } catch let failure as QuestionActionError {
                 handleSingleFailure(failure, sentRev: rev)
@@ -1142,6 +1143,12 @@ struct QuestionSheet: View {
             }
             inFlight = false
         }
+    }
+
+    private func clearSentAnswer(id: String, key: String?) {
+        guard var draft = drafts[id] else { return }
+        draft.clearSentAnswer(key: key)
+        drafts[id] = draft
     }
 
     private func sendReply(_ question: Rafiki_V1_Question) {

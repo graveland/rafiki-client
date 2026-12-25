@@ -88,17 +88,6 @@ public enum TranscriptFormat {
         return isWorking || lastBlockIsPartial || anyToolRunning
     }
 
-    public static func showsStop(
-        isReadOnly: Bool, isWorking: Bool, blocks: [TranscriptBlock]
-    ) -> Bool {
-        showsStop(
-            isReadOnly: isReadOnly, isWorking: isWorking,
-            lastBlockIsPartial: blocks.last?.isPartial ?? false,
-            anyToolRunning: blocks.contains { block in
-                block.toolCalls.contains(where: \.isRunning)
-            })
-    }
-
     /// The markdown cache key for a block. The child is part of it because
     /// every streaming block has the same id.
     public static func cacheKey(childID: String, blockID: String) -> String {

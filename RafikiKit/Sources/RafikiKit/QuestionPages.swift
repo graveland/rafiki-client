@@ -206,6 +206,19 @@ public enum QuestionTypedText {
     }
 }
 
+extension QuestionDraft {
+    /// Blanks the field a successful answer sent: the comment when `key` names
+    /// an option, the Other text when `key` is nil. An unsent field beside the
+    /// sent one stays.
+    public mutating func clearSentAnswer(key: String?) {
+        if key == nil {
+            otherText = ""
+        } else {
+            comment = ""
+        }
+    }
+}
+
 extension QuestionRoundAccept {
     /// The accept for a round at each member's draft revision when the sheet
     /// holds a draft for it, else at the member's own revision.

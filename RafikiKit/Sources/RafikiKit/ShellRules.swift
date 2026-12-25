@@ -1,0 +1,296 @@
+import Foundation
+import RafikiSDK
+
+extension ServerProfile {
+    /// The name to show, falling back to the address when the name is blank.
+    public var displayName: String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? url.absoluteString : name
+    }
+}
+
+/// The wording of the epoch mismatch screen and the add-server check: both
+/// epochs and which side is older. A missing daemon epoch means an older
+/// daemon.
+public enum EpochMismatchText {
+    public static func summary(app: Int, daemon: Int?) -> String {
+        if let daemon, daemon > app {
+            return "This app is older than the server. Update the app."
+        }
+        return "The server is older than this app. Update rafiki on the server."
+    }
+
+    public static func appLine(_ app: Int) -> String {
+        "App epoch \(app)"
+    }
+
+    public static func serverLine(_ daemon: Int?) -> String {
+        guard let daemon else { return "Server epoch: none" }
+        return "Server epoch \(daemon)"
+    }
+
+    public static func epochsPhrase(app: Int, daemon: Int?) -> String {
+        guard let daemon else { return "App epoch \(app); the server sent no epoch." }
+        return "App epoch \(app), server epoch \(daemon)."
+    }
+
+    public static func message(app: Int, daemon: Int?) -> String {
+        "\(summary(app: app, daemon: daemon)) \(epochsPhrase(app: app, daemon: daemon))"
+    }
+}
+
+/// What one ListChildren check of a server says about its address and token.
+public enum ServerCheckOutcome: Equatable, Sendable {
+    case ok
+    case wrongToken
+    /// The server could not be reached at all, so saving without a check is offered.
+    case unreachable
+    case epochMismatch(app: Int, daemon: Int?)
+    case invalidToken
+    case failed(String)
+
+    /// The message to show for a check that did not pass, or nil on success.
+    public var message: String? {
+        switch self {
+        case .ok:
+            return nil
+        case .wrongToken:
+            return "The server refused the token. Check that it has not expired."
+        case .unreachable:
+            return "The server could not be reached. Check the address and that rafiki is running."
+        case .epochMismatch(let app, let daemon):
+            return EpochMismatchText.message(app: app, daemon: daemon)
+        case .invalidToken:
+            return "A token must be printable ASCII with no spaces."
+        case .failed(let message):
+            return message
+        }
+    }
+
+    /// Whether the server may be saved without a passing check.
+    public var canSaveAnyway: Bool {
+        self == .unreachable
+    }
+}
+
+/// One ListChildren on a temporary client, for checking an address and token
+/// before saving them.
+public enum ServerCheck {
+    public static func run(address: URL, token: String) async -> ServerCheckOutcome {
+        let clean: String
+        do {
+            clean = try TokenText.normalized(token)
+        } catch {
+            return .invalidToken
+        }
+        let client: RafikiClient
+        do {
+            client = try RafikiClient(baseURL: address, token: clean)
+        } catch {
+            return outcome(for: error)
+        }
+        defer { client.shutdown() }
+        do {
+            _ = try await client.call { control in
+                await control.listChildren(request: Rafiki_V1_ListChildrenRequest())
+            }
+            return .ok
+        } catch {
+            return outcome(for: error)
+        }
+    }
+
+    public static func outcome(for error: any Error) -> ServerCheckOutcome {
+        if error is CancellationError { return .failed("The check was cancelled.") }
+        if let rafiki = error as? RafikiError {
+            switch rafiki.kind {
+            case .unauthenticated:
+                return .wrongToken
+            case .epochMismatch(let daemon):
+                return .epochMismatch(app: RafikiProtocol.epoch, daemon: daemon)
+            default:
+                if rafiki.isRetryable { return .unreachable }
+                let message = rafiki.message.trimmingCharacters(in: .whitespacesAndNewlines)
+                return .failed(message.isEmpty ? "The server refused the check." : message)
+            }
+        }
+        let message = error.localizedDescription.trimmingCharacters(in: .whitespacesAndNewlines)
+        return .failed(message.isEmpty ? "The check failed." : message)
+    }
+}
+
+/// Whether two addresses point at the same server. A different scheme, host or
+/// effective port is another server; the path is not part of it.
+public enum ServerEndpoint {
+    public static func moved(from old: URL, to new: URL) -> Bool {
+        !same(old, new)
+    }
+
+    public static func same(_ first: URL, _ second: URL) -> Bool {
+        endpoint(first) == endpoint(second)
+    }
+
+    private struct Endpoint: Equatable {
+        let scheme: String?
+        let host: String?
+        let port: Int?
+    }
+
+    private static func endpoint(_ url: URL) -> Endpoint {
+        let scheme = url.scheme?.lowercased()
+        let port: Int?
+        if let explicit = url.port {
+            port = explicit
+        } else if scheme == "https" {
+            port = 443
+        } else if scheme == "http" {
+            port = 80
+        } else {
+            port = nil
+        }
+        return Endpoint(scheme: scheme, host: url.host()?.lowercased(), port: port)
+    }
+}
+
+/// The text an agent row draws: the state symbol and its label, what the agent
+/// waits on or says, and its cost.
+public enum AgentRowText {
+    public static func symbol(for agent: Agent) -> String {
+        switch agent.display {
+        case .working:
+            return "play.circle.fill"
+        case .waiting:
+            return agent.needsOperator ? "hand.raised.fill" : "hourglass"
+        case .failed:
+            return "exclamationmark.triangle.fill"
+        case .idle:
+            return "pause.circle"
+        case .exited:
+            return "stop.circle"
+        }
+    }
+
+    public static func accessibilityLabel(for agent: Agent) -> String {
+        switch agent.display {
+        case .working:
+            return "Working"
+        case .waiting:
+            if agent.needsOperator { return "Waiting on you" }
+            return agent.waitingOn.isEmpty ? "Waiting" : "Waiting on \(agent.waitingOn)"
+        case .failed:
+            return "Failed"
+        case .idle:
+            return "Idle"
+        case .exited:
+            return "Exited"
+        }
+    }
+
+    /// What the agent waits on while waiting, else its one-line message.
+    public static func detail(for agent: Agent) -> String {
+        if agent.display == .waiting {
+            if agent.needsOperator { return "Waiting on you" }
+            if !agent.waitingOn.isEmpty { return "Waiting on \(agent.waitingOn)" }
+        }
+        return agent.message
+    }
+
+    /// The spend in USD, or nil when nothing has reported a cost.
+    public static func costText(_ cost: Double?) -> String? {
+        guard let cost else { return nil }
+        return String(format: "$%.2f", cost)
+    }
+
+    public static func isWorking(_ agent: Agent) -> Bool {
+        agent.display == .working
+    }
+
+    public static func isExited(_ agent: Agent) -> Bool {
+        agent.display == .exited
+    }
+}
+
+/// The wording of the stop and close confirmations.
+public enum AgentActionText {
+    public static func subagentPhrase(_ count: Int) -> String {
+        count == 1 ? "1 subagent" : "\(count) subagents"
+    }
+
+    public static func stopTitle(_ agent: Agent) -> String {
+        "Stop \(agent.title)?"
+    }
+
+    public static func stopMessage(_ agent: Agent, subagentCount: Int) -> String {
+        subagentCount > 0
+            ? "\(agent.title) has \(subagentPhrase(subagentCount))."
+            : "This stops \(agent.title)."
+    }
+
+    public static func stopOnly(_ agent: Agent) -> String {
+        "Stop \(agent.title)"
+    }
+
+    public static func stopWithSubagents(_ agent: Agent, subagentCount: Int) -> String {
+        "Stop \(agent.title) and its \(subagentPhrase(subagentCount))"
+    }
+
+    public static func closeTitle(_ agent: Agent) -> String {
+        "Close \(agent.title)?"
+    }
+
+    public static func closeMessage(_ agent: Agent, subagentCount: Int) -> String {
+        subagentCount > 0
+            ? "\(agent.title) has \(subagentPhrase(subagentCount))."
+            : "This closes \(agent.title)."
+    }
+
+    public static func closeOnly(_ agent: Agent) -> String {
+        "Close \(agent.title)"
+    }
+
+    public static func closeWithSubagents(_ agent: Agent, subagentCount: Int) -> String {
+        "Close \(agent.title) and its \(subagentPhrase(subagentCount))"
+    }
+}
+
+/// The wording of the sign-out and remove confirmations.
+public enum ServerActionText {
+    public static func signOutTitle(_ server: ServerProfile) -> String {
+        "Sign out of \(server.displayName)?"
+    }
+
+    public static func signOutMessage(_ server: ServerProfile) -> String {
+        "Signing out wipes the cached agents, questions and transcripts for "
+            + "\(server.displayName) and deletes its token. The server stays saved."
+    }
+
+    public static func removeTitle(_ server: ServerProfile) -> String {
+        "Remove \(server.displayName)?"
+    }
+
+    public static func removeMessage(_ server: ServerProfile) -> String {
+        "Removing deletes \(server.displayName), its token and its cache."
+    }
+}
+
+/// The age of drawn cached data.
+public enum CachedAge {
+    public static func text(since date: Date, now: Date) -> String {
+        let seconds = max(0, Int(now.timeIntervalSince(date)))
+        if seconds < 60 { return "just now" }
+        let minutes = seconds / 60
+        if minutes < 60 { return plural(minutes, "minute") + " ago" }
+        let hours = minutes / 60
+        if hours < 24 { return plural(hours, "hour") + " ago" }
+        let days = hours / 24
+        return plural(days, "day") + " ago"
+    }
+
+    public static func line(cachedAt: Date, now: Date) -> String {
+        "Offline. Showing cached data from \(text(since: cachedAt, now: now))."
+    }
+
+    private static func plural(_ count: Int, _ word: String) -> String {
+        "\(count) \(word)\(count == 1 ? "" : "s")"
+    }
+}

@@ -1,0 +1,117 @@
+import RafikiKit
+import SwiftUI
+
+/// One row of the agent tree: state, title, model, what it waits on or its
+/// message, and its cost, indented by depth.
+struct AgentRowView: View {
+    let model: AppModel
+    let row: AgentRow
+    let isSelected: Bool
+    let isCollapsed: Bool
+    let onSelect: () -> Void
+    let onToggle: () -> Void
+
+    private var agent: Agent { row.agent }
+
+    @ViewBuilder var body: some View {
+        if agent.isNative {
+            rowBody
+        } else {
+            rowBody
+                .contextMenu {
+                    AgentActionsMenu(model: model, agent: agent)
+                }
+        }
+    }
+
+    private var rowBody: some View {
+        HStack(alignment: .top, spacing: 4) {
+            if row.childCount > 0 {
+                Button(action: onToggle) {
+                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                        .imageScale(.small)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    isCollapsed
+                        ? "Show subagents of \(agent.title)"
+                        : "Hide subagents of \(agent.title)")
+            } else {
+                Color.clear
+                    .frame(width: 10, height: 1)
+                    .accessibilityHidden(true)
+            }
+            Button(action: onSelect) {
+                AgentRowContent(agent: agent)
+            }
+            .buttonStyle(.plain)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        }
+        .padding(.leading, CGFloat(row.depth) * 14)
+        .padding(.vertical, 2)
+        .background(
+            isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
+            in: RoundedRectangle(cornerRadius: 6)
+        )
+    }
+}
+
+private struct AgentRowContent: View {
+    let agent: Agent
+
+    private var stateTint: Color {
+        if agent.needsOperator { return .orange }
+        switch agent.display {
+        case .working:
+            return .green
+        case .waiting:
+            return .orange
+        case .failed:
+            return .red
+        case .idle, .exited:
+            return .secondary
+        }
+    }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: AgentRowText.symbol(for: agent))
+                .foregroundStyle(stateTint)
+                .accessibilityLabel(AgentRowText.accessibilityLabel(for: agent))
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(agent.title)
+                        .font(.body)
+                        .fontWeight(agent.needsOperator ? .semibold : .regular)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if let cost = AgentRowText.costText(agent.costUSD) {
+                        Text(cost)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                    }
+                }
+                HStack(spacing: 6) {
+                    if !agent.model.isEmpty {
+                        Text(agent.model)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    let detail = AgentRowText.detail(for: agent)
+                    if !detail.isEmpty {
+                        Text(detail)
+                            .font(.caption)
+                            .foregroundStyle(agent.needsOperator ? Color.orange : Color.secondary)
+                            .fontWeight(agent.needsOperator ? .semibold : .regular)
+                            .lineLimit(1)
+                    }
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+}

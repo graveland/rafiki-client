@@ -1,0 +1,141 @@
+#if os(macOS)
+    import AppKit
+    import RafikiKit
+    import SwiftUI
+
+    /// The macOS three column shell: servers and Questions, agents, transcript.
+    struct MacShellView: View {
+        @Bindable var model: AppModel
+        @State private var selection: SidebarSelection?
+        @State private var columnVisibility: NavigationSplitViewVisibility = .all
+        @State private var showingAbout = false
+
+        enum SidebarSelection: Hashable {
+            case server(UUID)
+            case questions
+        }
+
+        private var selectedServerID: UUID? {
+            if case .server(let id) = selection { return id }
+            return nil
+        }
+
+        var body: some View {
+            NavigationSplitView(columnVisibility: $columnVisibility) {
+                ServerSidebarView(model: model, selection: $selection)
+                    .navigationSplitViewColumnWidth(min: 200, ideal: 240)
+            } content: {
+                contentColumn
+                    .navigationSplitViewColumnWidth(min: 240, ideal: 300)
+            } detail: {
+                detailColumn
+                    .navigationSplitViewColumnWidth(min: 420, ideal: 520)
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        showingAbout = true
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .accessibilityLabel("About Rafiki")
+                }
+            }
+            .onAppear {
+                if selection == nil {
+                    selection = model.servers.activeID.map(SidebarSelection.server)
+                }
+            }
+            .onChange(of: model.servers.activeID) { _, newID in
+                selection = newID.map(SidebarSelection.server)
+            }
+            .onChange(of: selection) { _, newValue in
+                if case .server(let id) = newValue, model.servers.activeID != id {
+                    model.activate(id)
+                }
+            }
+            .onReceive(
+                NotificationCenter.default.publisher(for: NSWorkspace.didWakeNotification)
+            ) { _ in
+                model.resumeActive()
+            }
+            .sheet(isPresented: $showingAbout) {
+                AboutView()
+            }
+        }
+
+        @ViewBuilder private var contentColumn: some View {
+            Group {
+                if let selectedServerID, let session = model.session,
+                    session.server.id != selectedServerID
+                {
+                    ProgressView()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if selection == .questions {
+                    if let session = model.session {
+                        QuestionQueueView(
+                            store: session.questions, isOnline: session.isOnline,
+                            onOpen: { id in model.showQuestion(id) }
+                        )
+                        .id(session.server.id)
+                    } else {
+                        ContentUnavailableView(
+                            "No questions", systemImage: "questionmark.circle")
+                    }
+                } else {
+                    AgentListView(model: model)
+                        .id(model.servers.activeID)
+                }
+            }
+            .sheet(item: $model.shownQuestion) { item in
+                QuestionSheetHost(
+                    model: model, questionID: item.id,
+                    onOpenAgent: { agentID in
+                        model.closeQuestion()
+                        model.selectAgent(agentID)
+                        selection = model.servers.activeID.map(SidebarSelection.server)
+                    }
+                )
+                .frame(minWidth: 640, minHeight: 480)
+            }
+        }
+
+        @ViewBuilder private var detailColumn: some View {
+            VStack(spacing: 0) {
+                OfflineBanner(cachedAt: model.session?.cachedAt)
+                detailContent
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .overlay {
+                SessionGateOverlay(model: model)
+            }
+        }
+
+        @ViewBuilder private var detailContent: some View {
+            if let serverID = model.servers.activeID, let agentID = model.selectedAgentID,
+                let composer = model.composer(for: agentID),
+                selectedServerID == nil || selectedServerID == serverID
+            {
+                TranscriptHostView(
+                    model: model, serverID: serverID, childID: agentID, composer: composer
+                )
+                .id("\(serverID.uuidString)/\(agentID)")
+            } else if selectedServerID != nil, model.session?.server.id != selectedServerID {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if selection == .questions {
+                ContentUnavailableView {
+                    Label("Questions", systemImage: "questionmark.bubble")
+                } description: {
+                    Text("Choose a question from the queue.")
+                }
+            } else {
+                ContentUnavailableView {
+                    Label("Select an agent", systemImage: "person.crop.circle")
+                } description: {
+                    Text("Pick an agent to read its transcript.")
+                }
+            }
+        }
+    }
+#endif

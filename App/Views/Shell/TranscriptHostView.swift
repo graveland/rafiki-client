@@ -1,0 +1,73 @@
+import RafikiKit
+import RafikiSDK
+import SwiftUI
+
+/// Opens the transcript of one child on the current session and keeps it open
+/// across a replacement of that session.
+struct TranscriptHostView: View {
+    let model: AppModel
+    let serverID: UUID
+    let childID: String
+    let composer: Composer
+    @State private var transcript: TranscriptSession?
+
+    var body: some View {
+        Group {
+            if let session = model.session, session.server.id == serverID, let transcript {
+                let agent = session.agents.tree.agent(childID)
+                TranscriptView(
+                    session: transcript,
+                    composer: composer,
+                    isOnline: session.isOnline,
+                    isExited: agent.map { AgentRowText.isExited($0) } ?? false,
+                    isWorking: agent.map { AgentRowText.isWorking($0) } ?? false,
+                    isReadOnly: agent?.isNative ?? false,
+                    onResume: {
+                        if let agent {
+                            Task { await model.resume(agent) }
+                        }
+                    })
+            } else {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .navigationTitle(agentTitle)
+        .toolbar {
+            if let session = model.session, let agent = session.agents.tree.agent(childID),
+                !agent.isNative
+            {
+                ToolbarItem(placement: .primaryAction) {
+                    Menu {
+                        AgentActionsMenu(model: model, agent: agent)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .accessibilityLabel("Agent actions")
+                }
+            }
+        }
+        .task(id: openKey) {
+            await openTranscript()
+        }
+    }
+
+    private var agentTitle: String {
+        model.session?.agents.tree.agent(childID)?.title ?? "Transcript"
+    }
+
+    private var openKey: String {
+        let sessionKey = model.session.map { "\(ObjectIdentifier($0))" } ?? "none"
+        return "\(serverID.uuidString)/\(childID)/\(sessionKey)"
+    }
+
+    private func openTranscript() async {
+        guard let session = model.session, session.server.id == serverID else {
+            transcript = nil
+            return
+        }
+        let opened = await session.openTranscript(childID)
+        guard !Task.isCancelled else { return }
+        transcript = opened
+    }
+}

@@ -1,0 +1,151 @@
+import Foundation
+import RafikiSDK
+import Testing
+
+@testable import RafikiKit
+
+@Suite struct ShellRulesTests {
+    private func agent(
+        id: String = "c_a", title: String = "alpha", model: String = "m",
+        display: Agent.Display = .idle, waitingOn: String = "", message: String = "",
+        costUSD: Double? = nil
+    ) -> Agent {
+        Agent(
+            id: id, name: title, model: model, kind: "fundi", cwd: "/w", parentID: nil,
+            isNative: false, status: "running", display: display, waitingOn: waitingOn,
+            message: message, costUSD: costUSD)
+    }
+
+    @Test func theEpochMismatchNamesTheOlderSide() {
+        #expect(
+            EpochMismatchText.summary(app: 8, daemon: 12)
+                == "This app is older than the server. Update the app.")
+        #expect(
+            EpochMismatchText.summary(app: 8, daemon: 7)
+                == "The server is older than this app. Update rafiki on the server.")
+        #expect(
+            EpochMismatchText.summary(app: 8, daemon: nil)
+                == "The server is older than this app. Update rafiki on the server.")
+        #expect(EpochMismatchText.appLine(8) == "App epoch 8")
+        #expect(EpochMismatchText.serverLine(7) == "Server epoch 7")
+        #expect(EpochMismatchText.serverLine(nil) == "Server epoch: none")
+        #expect(EpochMismatchText.epochsPhrase(app: 8, daemon: nil).contains("no epoch"))
+    }
+
+    @Test func serverCheckOutcomesAreDistinct() {
+        let wrong = ServerCheck.outcome(for: RafikiError(.unauthenticated, message: "no"))
+        let unreachable = ServerCheck.outcome(for: RafikiError(.unavailable, message: "down"))
+        let deadline = ServerCheck.outcome(
+            for: RafikiError(.other(.deadlineExceeded), message: "slow"))
+        let epoch = ServerCheck.outcome(
+            for: RafikiError(.epochMismatch(daemon: 7), message: "mismatch"))
+        let failed = ServerCheck.outcome(for: RafikiError(.other(.permissionDenied), message: "no"))
+        #expect(wrong == .wrongToken)
+        #expect(unreachable == .unreachable)
+        #expect(deadline == .unreachable)
+        #expect(epoch == .epochMismatch(app: RafikiProtocol.epoch, daemon: 7))
+        #expect(failed == .failed("no"))
+        let messages: Set<String> = [
+            wrong.message ?? "", unreachable.message ?? "", epoch.message ?? "",
+        ]
+        #expect(messages.count == 3)
+        #expect(unreachable.canSaveAnyway)
+        #expect(!wrong.canSaveAnyway)
+        #expect(!epoch.canSaveAnyway)
+        #expect(ServerCheckOutcome.ok.message == nil)
+    }
+
+    @Test func aCheckMakesOneListChildren() async throws {
+        let server = try await StubServer { _ in try .unary(Rafiki_V1_ListChildrenResponse()) }
+        #expect(await ServerCheck.run(address: server.url, token: "t") == .ok)
+        #expect(server.requests.count == 1)
+        #expect(server.requests.first?.method == "ListChildren")
+    }
+
+    @Test func aCheckDistinguishesTheFailures() async throws {
+        let refused = try await StubServer { _ in try .error(401, code: "unauthenticated") }
+        #expect(await ServerCheck.run(address: refused.url, token: "t") == .wrongToken)
+        let down = try await StubServer { _ in StubServer.Answer.proxyError(503) }
+        #expect(await ServerCheck.run(address: down.url, token: "t") == .unreachable)
+        let mismatch = try await StubServer { _ in
+            var answer = try StubServer.Answer.unary(Rafiki_V1_ListChildrenResponse())
+            answer.headers["Rafiki-Protocol"] = "7"
+            return answer
+        }
+        #expect(
+            await ServerCheck.run(address: mismatch.url, token: "t")
+                == .epochMismatch(app: RafikiProtocol.epoch, daemon: 7))
+        #expect(await ServerCheck.run(address: refused.url, token: "bad token") == .invalidToken)
+    }
+
+    @Test func endpointMovesFollowSchemeHostAndPort() {
+        func url(_ text: String) -> URL { URL(string: text)! }
+        #expect(!ServerEndpoint.moved(from: url("https://a.test"), to: url("https://a.test/v1")))
+        #expect(!ServerEndpoint.moved(from: url("https://a.test"), to: url("https://a.test:443")))
+        #expect(ServerEndpoint.moved(from: url("https://a.test"), to: url("http://a.test")))
+        #expect(ServerEndpoint.moved(from: url("https://a.test"), to: url("https://b.test")))
+        #expect(ServerEndpoint.moved(from: url("https://a.test"), to: url("https://a.test:8443")))
+    }
+
+    @Test func agentRowsCarryStateDetailAndCost() {
+        let working = agent(display: .working, waitingOn: "model")
+        let waiting = agent(display: .waiting, waitingOn: "model")
+        let wantsYou = agent(display: .waiting, waitingOn: "question")
+        let failed = agent(display: .failed, message: "bad key")
+        let idle = agent(display: .idle)
+        let exited = agent(display: .exited)
+        let symbols = [working, waiting, wantsYou, failed, idle, exited].map(AgentRowText.symbol)
+        #expect(Set(symbols).count == symbols.count)
+        #expect(AgentRowText.accessibilityLabel(for: working) == "Working")
+        #expect(AgentRowText.accessibilityLabel(for: wantsYou) == "Waiting on you")
+        #expect(AgentRowText.accessibilityLabel(for: waiting) == "Waiting on model")
+        #expect(AgentRowText.accessibilityLabel(for: failed) == "Failed")
+        #expect(AgentRowText.accessibilityLabel(for: idle) == "Idle")
+        #expect(AgentRowText.accessibilityLabel(for: exited) == "Exited")
+        #expect(AgentRowText.detail(for: waiting) == "Waiting on model")
+        #expect(AgentRowText.detail(for: wantsYou) == "Waiting on you")
+        #expect(AgentRowText.detail(for: failed) == "bad key")
+        #expect(AgentRowText.detail(for: idle).isEmpty)
+        #expect(AgentRowText.costText(nil) == nil)
+        #expect(AgentRowText.costText(0) == "$0.00")
+        #expect(AgentRowText.costText(1.5) == "$1.50")
+        #expect(AgentRowText.isWorking(working))
+        #expect(!AgentRowText.isWorking(waiting))
+        #expect(AgentRowText.isExited(exited))
+    }
+
+    @Test func stopAndCloseNameTheAgentAndItsSubagents() {
+        let parent = agent(title: "alpha")
+        #expect(AgentActionText.subagentPhrase(1) == "1 subagent")
+        #expect(AgentActionText.subagentPhrase(3) == "3 subagents")
+        #expect(AgentActionText.stopTitle(parent) == "Stop alpha?")
+        #expect(AgentActionText.stopOnly(parent) == "Stop alpha")
+        #expect(
+            AgentActionText.stopWithSubagents(parent, subagentCount: 2)
+                == "Stop alpha and its 2 subagents")
+        #expect(AgentActionText.closeWithSubagents(parent, subagentCount: 1).contains("and its 1 subagent"))
+        #expect(AgentActionText.stopMessage(parent, subagentCount: 0) == "This stops alpha.")
+    }
+
+    @Test func cachedAgeReadsAsAPhrase() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        func at(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(-seconds) }
+        #expect(CachedAge.text(since: at(5), now: now) == "just now")
+        #expect(CachedAge.text(since: at(60), now: now) == "1 minute ago")
+        #expect(CachedAge.text(since: at(600), now: now) == "10 minutes ago")
+        #expect(CachedAge.text(since: at(7200), now: now) == "2 hours ago")
+        #expect(CachedAge.text(since: at(172_800), now: now) == "2 days ago")
+        #expect(
+            CachedAge.line(cachedAt: at(600), now: now)
+                == "Offline. Showing cached data from 10 minutes ago.")
+    }
+
+    @Test func serverDisplayNameAndText() {
+        let named = ServerProfile(name: "Home", url: URL(string: "https://home.test")!)
+        let blank = ServerProfile(name: "  ", url: URL(string: "https://home.test")!)
+        #expect(named.displayName == "Home")
+        #expect(blank.displayName == "https://home.test")
+        #expect(ServerActionText.signOutTitle(named) == "Sign out of Home?")
+        #expect(ServerActionText.removeMessage(blank).contains("https://home.test"))
+    }
+}

@@ -57,15 +57,16 @@
                     set: { presented in
                         if !presented { model.mac.cancelPopupDiscard() }
                     }
-                )
-            ) {
+                ),
+                presenting: model.mac.pendingPopupDiscard
+            ) { action in
                 Button("Discard", role: .destructive) {
-                    model.mac.confirmPopupDiscard()
+                    model.mac.confirmPopupDiscard(action)
                 }
                 Button("Cancel", role: .cancel) {
                     model.mac.cancelPopupDiscard()
                 }
-            } message: {
+            } message: { _ in
                 Text(QuestionTypedText.discardMessage)
             }
         }

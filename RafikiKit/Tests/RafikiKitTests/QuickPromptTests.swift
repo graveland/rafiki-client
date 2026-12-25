@@ -161,6 +161,28 @@ private func tree(_ summaries: [Rafiki_V1_ChildSummary]) -> AgentTree {
         #expect(!prompt.isSending)
     }
 
+    @Test func aSendInFlightAcrossAClearLeavesNoError() async throws {
+        let defaults = TestDefaults()
+        defer { defaults.remove() }
+
+        let server = try await StubServer { _ in
+            Thread.sleep(forTimeInterval: 0.15)
+            return try .error(403, code: "permission_denied")
+        }
+        let prompt = QuickPrompt(defaults: defaults.defaults)
+        prompt.targetID = "c1"
+        prompt.client = try client(server)
+        prompt.text = "sent"
+
+        let sending = Task { await prompt.submit() }
+        try? await Task.sleep(for: .milliseconds(30))
+        prompt.clear()
+        let sent = await sending.value
+        #expect(!sent)
+        #expect(prompt.error == nil)
+        #expect(prompt.text.isEmpty)
+    }
+
     @Test func aSendIsMadeOnce() async throws {
         let defaults = TestDefaults()
         defer { defaults.remove() }

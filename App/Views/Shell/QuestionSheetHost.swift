@@ -55,15 +55,16 @@ struct QuestionSheetHost: View {
                 set: { presented in
                     if !presented { model.cancelQuestionReplacement() }
                 }
-            )
-        ) {
+            ),
+            presenting: model.pendingQuestionReplacement
+        ) { id in
             Button("Discard", role: .destructive) {
-                model.confirmQuestionReplacement()
+                model.confirmQuestionReplacement(id)
             }
             Button("Cancel", role: .cancel) {
                 model.cancelQuestionReplacement()
             }
-        } message: {
+        } message: { _ in
             Text(QuestionTypedText.discardMessage)
         }
     }

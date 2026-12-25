@@ -19,6 +19,7 @@ public final class QuickPrompt {
     public private(set) var error: String?
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var generation = 0
 
     /// The key the last agent viewed is stored under.
     public static let lastViewedKey = "quickPromptLastViewedAgent"
@@ -71,6 +72,7 @@ public final class QuickPrompt {
     /// Clears the text, error and target when the prompt's server closes
     /// without a replacement.
     public func clear() {
+        generation += 1
         text = ""
         error = nil
         targetID = nil
@@ -115,6 +117,7 @@ public final class QuickPrompt {
         }
         let sent = text
         let mode: Rafiki_V1_SendMode = SlashCommand.isCommand(sent) ? .prompt : .steer
+        let sentGeneration = generation
         isSending = true
         error = nil
         defer { isSending = false }
@@ -122,9 +125,11 @@ public final class QuickPrompt {
             try await QuickPromptCalls.send(
                 client: client, childID: targetID, mode: mode, text: sent)
         } catch {
+            guard generation == sentGeneration else { return false }
             self.error = Self.sendFailureMessage(error)
             return false
         }
+        guard generation == sentGeneration else { return false }
         if text == sent {
             text = ""
         } else if text.hasPrefix(sent) {

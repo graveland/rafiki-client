@@ -176,6 +176,7 @@ final class AppModel {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var viewServerID: UUID?
     @ObservationIgnored private var pendingAlertQuestionID: String?
+    @ObservationIgnored private var pendingAlertServerID: UUID?
     @ObservationIgnored private var alertQuestionWatch = 0
     @ObservationIgnored private var started = false
     @ObservationIgnored private var lifecycleHeld = false
@@ -257,27 +258,18 @@ final class AppModel {
 
         @discardableResult
         func openQuestionFromAlert(_ id: String) -> Bool {
-            guard let session, session.questions.state == .live else {
-                guard servers.active != nil else {
-                    showMessage(title: "Question", message: QuestionAlerts.goneMessage)
-                    revealMainWindow()
-                    return false
-                }
-                deferAlertQuestion(id)
-                return true
-            }
-            return resolveAlertQuestion(id)
-        }
-
-        private func resolveAlertQuestion(_ id: String) -> Bool {
-            switch QuestionAlerts.openResult(for: id, in: session?.questions.questions ?? []) {
+            revealMainWindow()
+            let questions = session?.questions.questions ?? []
+            switch QuestionAlerts.openResult(for: id, in: questions) {
             case .open(let questionID):
                 requestShowQuestion(questionID)
-                revealMainWindow()
                 return true
             case .gone:
+                if servers.active != nil, session?.questions.state != .live {
+                    deferAlertQuestion(id)
+                    return true
+                }
                 showMessage(title: "Question", message: QuestionAlerts.goneMessage)
-                revealMainWindow()
                 return false
             }
         }
@@ -285,6 +277,7 @@ final class AppModel {
         /// Keeps a clicked question id until the session's store is live.
         private func deferAlertQuestion(_ id: String) {
             pendingAlertQuestionID = id
+            pendingAlertServerID = servers.activeID
             rearmAlertQuestionWatch()
         }
 
@@ -304,12 +297,19 @@ final class AppModel {
         }
 
         private func considerPendingAlertQuestion(_ id: String) {
-            guard let session, session.questions.state == .live else {
+            guard let serverID = pendingAlertServerID, servers.activeID == serverID else {
+                clearPendingAlertQuestion()
+                return
+            }
+            guard let session, session.server.id == serverID,
+                session.questions.state == .live
+            else {
                 rearmAlertQuestionWatch()
                 return
             }
             pendingAlertQuestionID = nil
-            if !resolveAlertQuestion(id) {
+            pendingAlertServerID = nil
+            if !openQuestionFromAlert(id) {
                 mac.discardQuestionAlert(id)
             }
         }
@@ -475,8 +475,8 @@ final class AppModel {
         showQuestionNow(clean)
     }
 
-    func confirmQuestionReplacement() {
-        guard let id = pendingQuestionReplacement else { return }
+    func confirmQuestionReplacement(_ id: String) {
+        pendingQuestionReplacement = nil
         showQuestionNow(id)
     }
 
@@ -634,13 +634,14 @@ final class AppModel {
         }
     }
 
-    /// Carries out the edit waiting on confirmation.
-    func confirmServerMove() async -> Bool {
-        guard let pending = pendingServerMove else { return false }
-        pendingServerMove = nil
+    /// Carries out the confirmed move.
+    func confirmServerMove(_ move: PendingServerMove) async -> Bool {
+        if pendingServerMove?.editor === move.editor {
+            pendingServerMove = nil
+        }
         return await performServerUpdate(
-            pending.editor, id: pending.server.id, name: pending.name, url: pending.url,
-            newToken: pending.newToken)
+            move.editor, id: move.server.id, name: move.name, url: move.url,
+            newToken: move.newToken)
     }
 
     func cancelServerMove() {
@@ -690,6 +691,9 @@ final class AppModel {
     @discardableResult
     func signOut(_ id: UUID) async -> String? {
         await withLifecycle {
+            if self.pendingAlertServerID == id {
+                self.clearPendingAlertQuestion()
+            }
             if self.session?.server.id == id {
                 await self.closeSessionLocked()
             }
@@ -719,6 +723,9 @@ final class AppModel {
     @discardableResult
     func remove(_ id: UUID) async -> String? {
         await withLifecycle {
+            if self.pendingAlertServerID == id {
+                self.clearPendingAlertQuestion()
+            }
             let wasActive = self.servers.activeID == id
             if self.session?.server.id == id {
                 await self.closeSessionLocked()
@@ -986,9 +993,18 @@ final class AppModel {
         let current = servers.activeID
         guard current != viewServerID else { return }
         viewServerID = current
+        if let pendingServerID = pendingAlertServerID, pendingServerID != current {
+            clearPendingAlertQuestion()
+        }
         selectedAgentID = nil
         clearShownQuestion()
         openSpawn = nil
+    }
+
+    private func clearPendingAlertQuestion() {
+        pendingAlertQuestionID = nil
+        pendingAlertServerID = nil
+        alertQuestionWatch += 1
     }
 
     private func attachClients(of session: ServerSession, serverID: UUID) {

@@ -233,8 +233,7 @@
             }
         }
 
-        func confirmPopupDiscard() {
-            guard let action = pendingPopupDiscard else { return }
+        func confirmPopupDiscard(_ action: PopupDiscardAction) {
             pendingPopupDiscard = nil
             performPopupDiscardAction(action)
         }

@@ -131,10 +131,10 @@ struct ServerFormView: View {
                 }
             ),
             presenting: pendingMove
-        ) { _ in
+        ) { move in
             Button("Move", role: .destructive) {
                 Task {
-                    if await model.confirmServerMove() {
+                    if await model.confirmServerMove(move) {
                         onDone?()
                     }
                 }

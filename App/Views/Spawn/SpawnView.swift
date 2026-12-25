@@ -30,7 +30,7 @@ struct SpawnView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", action: onCancel)
-                        .disabled(form.isSpawning)
+                        .disabled(form.isSpawning || form.isRetryingPrompt)
                 }
                 if form.spawned == nil {
                     ToolbarItem(placement: .confirmationAction) {

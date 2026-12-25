@@ -40,14 +40,10 @@ public final class SpawnForm {
     public private(set) var executors: [Rafiki_V1_ExecutorRow] = []
     public private(set) var loadError: String?
     public private(set) var isSpawning: Bool = false
+    public private(set) var isRetryingPrompt: Bool = false
     public private(set) var error: String?
     public private(set) var spawned: (childID: String, warnings: [String], promptError: String?)?
-    /// Replaced when a new session opens: the old client is shut down.
-    public var client: RafikiClient {
-        didSet {
-            if client !== oldValue { oldValue.shutdown() }
-        }
-    }
+    public var client: RafikiClient
     /// The last directories used on this server, most recent first.
     public private(set) var recentDirectories: [String]
 
@@ -55,7 +51,6 @@ public final class SpawnForm {
     @ObservationIgnored private let server: UUID
     @ObservationIgnored private var listGeneration = 0
     @ObservationIgnored private var listTask: Task<Void, Never>?
-    @ObservationIgnored private var isRetryingPrompt = false
 
     public init(client: RafikiClient, defaults: UserDefaults, server: UUID) {
         self.client = client
@@ -180,7 +175,7 @@ public final class SpawnForm {
         do {
             response = try await SpawnCalls.spawn(client: client, request: request)
         } catch is CancellationError {
-            error = "The spawn was cancelled."
+            error = Self.lostSpawnMessage
             return
         } catch let rafiki as RafikiError {
             error = Self.spawnFailure(rafiki)
@@ -277,9 +272,14 @@ public final class SpawnForm {
             _ = try await SpawnCalls.sendPrompt(client: client, childID: childID, text: text)
             return nil
         } catch is CancellationError {
-            return "The prompt was not sent."
+            return Self.uncertainPromptMessage
         } catch let rafiki as RafikiError {
-            return rafiki.message.isEmpty ? "The prompt was not sent." : rafiki.message
+            switch rafiki.kind {
+            case .unavailable, .other(.deadlineExceeded), .other(.canceled):
+                return Self.uncertainPromptMessage
+            default:
+                return rafiki.message.isEmpty ? "The prompt was not sent." : rafiki.message
+            }
         } catch {
             return error.localizedDescription
         }
@@ -332,10 +332,15 @@ public final class SpawnForm {
         return nil
     }
 
+    private static let lostSpawnMessage =
+        "The agent may have been created. Check the list before trying again."
+    private static let uncertainPromptMessage =
+        "The prompt may have been sent. Trying again may send it twice."
+
     private static func spawnFailure(_ error: RafikiError) -> String {
         switch error.kind {
-        case .unavailable, .other(.deadlineExceeded):
-            return "The agent may have been created. Check the list before trying again."
+        case .unavailable, .other(.deadlineExceeded), .other(.canceled):
+            return lostSpawnMessage
         default:
             return error.message.isEmpty ? "The spawn failed." : error.message
         }

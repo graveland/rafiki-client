@@ -176,16 +176,31 @@ struct SpawnView: View {
             Section("Prompt not sent") {
                 Text(promptError)
                     .foregroundStyle(.red)
-                Button("Retry prompt") {
+                Button {
                     Task { await form.retryPrompt() }
+                } label: {
+                    if form.isRetryingPrompt {
+                        ProgressView()
+                    } else {
+                        Text("Retry prompt")
+                    }
                 }
-                .disabled(form.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(
+                    form.isSpawning || form.isRetryingPrompt
+                        || form.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
         }
         Section {
-            Button("Done") {
+            Button {
                 onSpawned(spawned.childID)
+            } label: {
+                if form.isSpawning || form.isRetryingPrompt {
+                    ProgressView()
+                } else {
+                    Text("Done")
+                }
             }
+            .disabled(form.isSpawning || form.isRetryingPrompt)
         }
     }
 

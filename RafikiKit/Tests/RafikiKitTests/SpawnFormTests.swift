@@ -396,7 +396,9 @@ private func lists(
         #expect(sendCount.withLock { $0 } == 1)
         #expect(form.spawned?.childID == "c1")
         #expect(form.spawned?.warnings == ["no home executor"])
-        #expect(form.spawned?.promptError != nil)
+        #expect(
+            form.spawned?.promptError
+                == "The prompt may have been sent. Trying again may send it twice.")
         #expect(form.prompt == "hello")
         let first = try #require(sent.withLock { $0 })
         #expect(first.childID == "c1")
@@ -410,12 +412,37 @@ private func lists(
         #expect(spawnCount.withLock { $0 } == 1)
     }
 
+    @Test func aTimedOutPromptWarnsItMayHaveBeenSent() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await StubServer { request in
+            switch request.method {
+            case "Spawn":
+                return try .unary(Rafiki_V1_SpawnResponse.with { $0.childID = "c1" })
+            case "Send":
+                return try .error(504, code: "deadline_exceeded")
+            default:
+                return .proxyError(500)
+            }
+        }
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        form.cwd = "/work"
+        form.prompt = "hello"
+        await form.submit()
+        #expect(
+            form.spawned?.promptError
+                == "The prompt may have been sent. Trying again may send it twice.")
+    }
+
     @Test func aLostSpawnIsNotRetried() async throws {
         let fixture = TestDefaults()
         defer { fixture.remove() }
         let cases: [(Int, String, Int)] = [
             (503, "unavailable", 0),
             (504, "deadline_exceeded", 0),
+            (499, "canceled", 0),
         ]
         for (status, code, _) in cases {
             let spawnCount = Mutex(0)

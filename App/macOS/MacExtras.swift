@@ -1,0 +1,217 @@
+#if os(macOS)
+    import AppKit
+    import Foundation
+    import Observation
+    import RafikiKit
+    import RafikiSDK
+    import SwiftUI
+
+    /// The macOS extras: the question alerts and popup, the quick prompt panel
+    /// and hotkey, the notification wiring and the main window control.
+    @MainActor @Observable
+    final class MacExtras {
+        let alerts: AlertSettings
+        let quickPrompt: QuickPrompt
+        let hotkeyCenter: HotkeyCenter
+
+        /// The question the popup panel shows while it is visible.
+        private(set) var popupQuestionID: String?
+
+        @ObservationIgnored private weak var owner: AppModel?
+        @ObservationIgnored private weak var session: ServerSession?
+        @ObservationIgnored private let notifier = QuestionNotifier.shared
+        @ObservationIgnored private var planner = QuestionAlertPlanner()
+        @ObservationIgnored private let defaults: UserDefaults
+        @ObservationIgnored private let questionPopupPanel: FloatingPanel
+        @ObservationIgnored private let quickPromptPanel: FloatingPanel
+        @ObservationIgnored private weak var mainWindow: NSWindow?
+        @ObservationIgnored private var windowOpener: (@MainActor () -> Void)?
+
+        init(defaults: UserDefaults) {
+            self.defaults = defaults
+            self.alerts = AlertSettings(defaults: defaults)
+            self.quickPrompt = QuickPrompt(defaults: defaults)
+            self.hotkeyCenter = .shared
+            self.questionPopupPanel = FloatingPanel(
+                title: "Question",
+                frameAutosaveName: "rafiki.questionPopup",
+                defaultContentSize: NSSize(width: 640, height: 540),
+                minContentSize: NSSize(width: 600, height: 400))
+            self.quickPromptPanel = FloatingPanel(
+                title: "Quick prompt",
+                frameAutosaveName: "rafiki.quickPrompt",
+                defaultContentSize: NSSize(width: 460, height: 200),
+                minContentSize: NSSize(width: 360, height: 150))
+        }
+
+        /// Points the shared hotkey and notification callbacks at the app.
+        func connect(_ owner: AppModel) {
+            self.owner = owner
+            hotkeyCenter.onQuickPrompt = { [weak self] in self?.showQuickPrompt() }
+            notifier.onScreenQuestion = { [weak self] in self?.onScreenQuestionID }
+            notifier.onOpen = { [weak self] id in self?.openNotification(id) }
+            questionPopupPanel.onClose = { [weak self] in self?.popupQuestionID = nil }
+        }
+
+        func installWindowOpener(_ open: @escaping @MainActor () -> Void) {
+            windowOpener = open
+        }
+
+        func setMainWindow(_ window: NSWindow?) {
+            mainWindow = window
+        }
+
+        func revealMainWindow() {
+            NSApp.activate(ignoringOtherApps: true)
+            windowOpener?()
+            if let window = mainWindow {
+                if window.isMiniaturized {
+                    window.deminiaturize(nil)
+                }
+                window.makeKeyAndOrderFront(nil)
+            }
+        }
+
+        // MARK: - Session
+
+        func sessionOpened(_ opened: ServerSession) {
+            session = opened
+            quickPrompt.client = opened.client
+            opened.questions.onNewlyActionable = { [weak self] questions in
+                self?.newlyActionable(questions)
+            }
+            watchQuestions(opened.questions)
+            watchTree(opened.agents)
+            reconcileNotifications()
+        }
+
+        /// Forgets the session. When `replacing` is true a new session for the
+        /// same server is opening, so the panels and the posted notifications
+        /// stay; otherwise the notifications are withdrawn and the panels hide.
+        func sessionClosed(replacing: Bool) {
+            session = nil
+            quickPrompt.client = nil
+            guard !replacing else { return }
+            let ids = planner.forgetAll()
+            if !ids.isEmpty {
+                notifier.withdraw(ids: ids)
+            }
+            hideQuestionPopup()
+            hideQuickPrompt()
+        }
+
+        func agentSelected(_ id: String?) {
+            QuickPrompt.rememberViewed(id, defaults: defaults)
+        }
+
+        // MARK: - Questions
+
+        private var onScreenQuestionID: String? {
+            if let popupQuestionID { return popupQuestionID }
+            return owner?.shownQuestionID
+        }
+
+        private func newlyActionable(_ fresh: [Rafiki_V1_Question]) {
+            guard let session else { return }
+            let plan = planner.plan(
+                fresh: fresh,
+                current: session.questions.questions,
+                onScreenID: onScreenQuestionID,
+                notifications: alerts.notifications,
+                popup: alerts.popup)
+            if let popupID = plan.popupID {
+                showQuestionPopup(popupID)
+            }
+            for question in plan.post {
+                notifier.post(question)
+            }
+            if !plan.withdraw.isEmpty {
+                notifier.withdraw(ids: plan.withdraw)
+            }
+        }
+
+        private func questionsChanged(_ store: QuestionStore) {
+            guard let session, session.questions === store else { return }
+            let plan = planner.plan(
+                fresh: [],
+                current: store.questions,
+                onScreenID: onScreenQuestionID,
+                notifications: alerts.notifications,
+                popup: alerts.popup)
+            if !plan.withdraw.isEmpty {
+                notifier.withdraw(ids: plan.withdraw)
+            }
+        }
+
+        private func reconcileNotifications() {
+            guard let session else { return }
+            questionsChanged(session.questions)
+        }
+
+        private func openNotification(_ id: String) {
+            guard let owner else { return }
+            if !owner.openQuestionFromAlert(id) {
+                planner.forget(id)
+                if let clean = QuestionAlerts.normalizedID(id) {
+                    notifier.withdraw(ids: [clean])
+                }
+            }
+        }
+
+        private func showQuestionPopup(_ id: String) {
+            guard let owner else { return }
+            popupQuestionID = id
+            questionPopupPanel.show(
+                QuestionPopupView(model: owner, questionID: id), makeKey: false)
+        }
+
+        func hideQuestionPopup() {
+            questionPopupPanel.hide()
+            popupQuestionID = nil
+        }
+
+        // MARK: - Quick prompt
+
+        func showQuickPrompt() {
+            guard let owner else { return }
+            quickPrompt.useLastViewedTarget()
+            if let session {
+                quickPrompt.dropUnavailableTarget(in: session.agents.tree)
+            }
+            quickPromptPanel.show(QuickPromptView(model: owner), makeKey: true)
+        }
+
+        func hideQuickPrompt() {
+            quickPromptPanel.hide()
+        }
+
+        // MARK: - Observation
+
+        private func watchQuestions(_ store: QuestionStore) {
+            withObservationTracking {
+                _ = store.questions
+            } onChange: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, let session = self.session,
+                        session.questions === store
+                    else { return }
+                    self.questionsChanged(store)
+                    self.watchQuestions(store)
+                }
+            }
+        }
+
+        private func watchTree(_ store: AgentStore) {
+            withObservationTracking {
+                _ = store.tree
+            } onChange: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, let session = self.session, session.agents === store
+                    else { return }
+                    self.quickPrompt.dropUnavailableTarget(in: store.tree)
+                    self.watchTree(store)
+                }
+            }
+        }
+    }
+#endif

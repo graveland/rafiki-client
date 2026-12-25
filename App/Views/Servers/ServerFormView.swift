@@ -8,6 +8,8 @@ struct ServerFormView: View {
     let onSaveAnyway: () async -> Bool
     let onCancel: (() -> Void)?
     let onDone: (() -> Void)?
+    @State private var browserResult: SignInResult?
+    @State private var typedAddress: URL?
 
     var body: some View {
         Form {
@@ -21,8 +23,22 @@ struct ServerFormView: View {
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                     #endif
-                SecureField("Token", text: $editor.token)
-                    .disabled(editor.isSaving)
+                HStack(alignment: .top, spacing: 8) {
+                    SecureField("Token", text: $editor.token)
+                        .disabled(editor.isSaving)
+                    if let address = typedAddress {
+                        BrowserSignInButton(address: address) { result in
+                            browserResult = result
+                            editor.token = result.token
+                        }
+                        .disabled(editor.isSaving)
+                    }
+                }
+                if let expiry = browserResult?.expiresAt {
+                    Text(BrowserSignInText.expiresLine(expiry))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 if editor.hasStoredToken, editor.token.isEmpty {
                     Text(
                         "Leave the token empty to keep the saved one. A new scheme, host or port discards it."
@@ -88,7 +104,17 @@ struct ServerFormView: View {
             }
         }
         .onChange(of: editor.name) { _, _ in editor.clearCheck() }
-        .onChange(of: editor.address) { _, _ in editor.clearCheck() }
-        .onChange(of: editor.token) { _, _ in editor.clearCheck() }
+        .onChange(of: editor.address, initial: true) { _, newValue in
+            editor.clearCheck()
+            browserResult = nil
+            typedAddress = try? ServerAddress.parse(
+                newValue, allowsLoopbackHTTP: AppModel.allowsLoopbackHTTP)
+        }
+        .onChange(of: editor.token) { _, _ in
+            editor.clearCheck()
+            if editor.token != browserResult?.token {
+                browserResult = nil
+            }
+        }
     }
 }

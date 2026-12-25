@@ -8,6 +8,8 @@ struct SignInView: View {
     @State private var token = ""
     @State private var isChecking = false
     @State private var problem: String?
+    @State private var browserToken: String?
+    @State private var expiryLine: String?
     @FocusState private var tokenFocused: Bool
 
     private var server: ServerProfile? {
@@ -28,11 +30,24 @@ struct SignInView: View {
             Text("Anything you have typed stays while you sign in again.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            SecureField("Token", text: $token)
-                .textFieldStyle(.roundedBorder)
-                .focused($tokenFocused)
-                .disabled(isChecking)
-                .onSubmit { submit() }
+            HStack(alignment: .top, spacing: 8) {
+                SecureField("Token", text: $token)
+                    .textFieldStyle(.roundedBorder)
+                    .focused($tokenFocused)
+                    .disabled(isChecking)
+                    .onSubmit { submit() }
+                if let server {
+                    BrowserSignInButton(address: server.url) { result in
+                        browserSignedIn(result)
+                    }
+                    .disabled(isChecking)
+                }
+            }
+            if let expiryLine {
+                Text(expiryLine)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
             if let problem {
                 Text(problem)
                     .font(.footnote)
@@ -61,6 +76,12 @@ struct SignInView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(.regularMaterial)
         .onAppear { tokenFocused = true }
+        .onChange(of: token) { _, newValue in
+            if newValue != browserToken {
+                browserToken = nil
+                expiryLine = nil
+            }
+        }
     }
 
     private var trimmedToken: String {
@@ -68,8 +89,20 @@ struct SignInView: View {
     }
 
     private func submit() {
-        guard !isChecking, let server, !trimmedToken.isEmpty else { return }
-        let entered = token
+        submit(entered: token)
+    }
+
+    private func browserSignedIn(_ result: SignInResult) {
+        browserToken = result.token
+        token = result.token
+        expiryLine = result.expiresAt.map { BrowserSignInText.expiresLine($0) }
+        submit(entered: result.token)
+    }
+
+    private func submit(entered: String) {
+        guard !isChecking, let server,
+            !entered.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else { return }
         let serverID = server.id
         isChecking = true
         problem = nil

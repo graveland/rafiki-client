@@ -2,27 +2,58 @@ import RafikiKit
 import SwiftUI
 
 /// Presents the question sheet for the active session. Its identity is the
-/// server and the question, so a new session keeps the typed drafts.
+/// server and the question, so a new session keeps the typed drafts. The last
+/// session's store is held while a replacement opens, so the sheet is not
+/// torn down in between.
 struct QuestionSheetHost: View {
     @Bindable var model: AppModel
     let questionID: String
     let onOpenAgent: (String) -> Void
+    @State private var held: HeldQuestionSession?
+
+    private struct HeldQuestionSession {
+        let serverID: UUID
+        let store: QuestionStore
+        let isOnline: Bool
+    }
+
+    private var shownServerID: UUID? {
+        model.session?.server.id ?? held?.serverID
+    }
+
+    private var shownStore: QuestionStore? {
+        model.session?.questions ?? held?.store
+    }
+
+    private var shownOnline: Bool {
+        model.session?.isOnline ?? held?.isOnline ?? false
+    }
 
     var body: some View {
         ZStack {
-            if let session = model.session {
+            if let store = shownStore, let serverID = shownServerID {
                 QuestionSheet(
-                    store: session.questions,
+                    store: store,
                     startID: questionID,
-                    isOnline: session.isOnline,
+                    isOnline: shownOnline,
                     onOpenAgent: onOpenAgent,
                     onClose: { model.closeQuestion() }
                 )
-                .id("\(session.server.id.uuidString)/\(questionID)")
+                .id("\(serverID.uuidString)/\(questionID)")
             } else {
                 ContentUnavailableView("No questions", systemImage: "questionmark.circle")
             }
             SessionGateOverlay(model: model)
         }
+        .onAppear { holdSession() }
+        .onChange(of: model.session != nil) { _, _ in holdSession() }
+    }
+
+    private func holdSession() {
+        guard let session = model.session else { return }
+        held = HeldQuestionSession(
+            serverID: session.server.id,
+            store: session.questions,
+            isOnline: session.isOnline)
     }
 }

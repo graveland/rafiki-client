@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 import RafikiKit
+import RafikiSDK
+
+#if os(macOS)
+    import AppKit
+#endif
 
 /// A question presented in a sheet. Its identity is the question on the active
 /// server, never the session that opened it.
@@ -151,6 +156,10 @@ final class AppModel {
     var dialog: AppDialog?
     var renameText = ""
 
+    #if os(macOS)
+        let mac: MacExtras
+    #endif
+
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var viewServerID: UUID?
@@ -184,7 +193,102 @@ final class AppModel {
                     path: "dev.graveland.Rafiki", directoryHint: .isDirectory)
             self.cache = DiskCache(root: root)
         }
+        #if os(macOS)
+            let extras = MacExtras(defaults: defaults)
+            self.mac = extras
+            extras.connect(self)
+        #endif
     }
+
+    // MARK: - macOS extras
+
+    #if os(macOS)
+        var quickPrompt: QuickPrompt { mac.quickPrompt }
+        var alerts: AlertSettings { mac.alerts }
+        var hotkeyCenter: HotkeyCenter { mac.hotkeyCenter }
+
+        func attachMainWindow(_ window: NSWindow?) {
+            mac.setMainWindow(window)
+        }
+
+        func installWindowOpener(_ open: @escaping @MainActor () -> Void) {
+            mac.installWindowOpener(open)
+        }
+
+        func revealMainWindow() {
+            mac.revealMainWindow()
+        }
+
+        func openQuickPrompt() {
+            mac.showQuickPrompt()
+        }
+
+        func hideQuestionPopup() {
+            mac.hideQuestionPopup()
+        }
+
+        func sendQuickPrompt() async {
+            if await quickPrompt.submit() {
+                mac.hideQuickPrompt()
+            }
+        }
+
+        func newAgentFromQuickPrompt() {
+            guard canSpawn else { return }
+            let text = quickPrompt.text
+            presentSpawn(prompt: text)
+            quickPrompt.text = ""
+            mac.hideQuickPrompt()
+        }
+
+        @discardableResult
+        func openQuestionFromAlert(_ id: String) -> Bool {
+            switch QuestionAlerts.openResult(for: id, in: session?.questions.questions ?? []) {
+            case .open(let questionID):
+                shownQuestion = ShownQuestion(id: questionID)
+                revealMainWindow()
+                return true
+            case .gone:
+                showMessage(title: "Question", message: QuestionAlerts.goneMessage)
+                revealMainWindow()
+                return false
+            }
+        }
+
+        func openAgentFromQuestionPopup(_ agentID: String) {
+            mac.hideQuestionPopup()
+            selectAgent(agentID)
+            revealMainWindow()
+        }
+
+        var canShowNextQuestion: Bool {
+            QuestionMenu.next(after: shownQuestionID, in: session?.questions.questions ?? []) != nil
+        }
+
+        func showNextQuestion() {
+            guard
+                let next = QuestionMenu.next(
+                    after: shownQuestionID, in: session?.questions.questions ?? []),
+                let id = QuestionAlerts.normalizedID(next.id)
+            else { return }
+            shownQuestion = ShownQuestion(id: id)
+        }
+
+        var canStopTurn: Bool {
+            guard let session, session.problem == nil, session.isOnline else { return false }
+            guard let id = selectedAgentID, let agent = session.agents.tree.agent(id)
+            else { return false }
+            guard !agent.isNative, !AgentRowText.isExited(agent), AgentRowText.isWorking(agent)
+            else { return false }
+            return composer(for: id) != nil
+        }
+
+        func stopTurn() {
+            guard canStopTurn, let id = selectedAgentID, let composer = composer(for: id)
+            else { return }
+            Task { await composer.stop() }
+        }
+    #endif
 
     // MARK: - Lifecycle
 
@@ -281,8 +385,15 @@ final class AppModel {
     // MARK: - Selection and sheets
 
     func selectAgent(_ id: String?) {
-        selectedAgentID = id
+        setSelectedAgent(id)
         ensureComposer(for: id)
+    }
+
+    private func setSelectedAgent(_ id: String?) {
+        selectedAgentID = id
+        #if os(macOS)
+            mac.agentSelected(id)
+        #endif
     }
 
     func showQuestion(_ id: String) {
@@ -293,12 +404,21 @@ final class AppModel {
         shownQuestion = nil
     }
 
-    func presentSpawn() {
+    func presentSpawn(prompt: String = "") {
         guard let session, session.problem == nil else { return }
-        guard openSpawn == nil else { return }
-        let form = SpawnForm(
-            client: session.client, defaults: defaults, server: session.server.id)
-        openSpawn = OpenSpawn(form: form)
+        if let openSpawn {
+            if !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                openSpawn.form.prompt = prompt
+            }
+        } else {
+            let form = SpawnForm(
+                client: session.client, defaults: defaults, server: session.server.id)
+            form.prompt = prompt
+            openSpawn = OpenSpawn(form: form)
+        }
+        #if os(macOS)
+            mac.revealMainWindow()
+        #endif
     }
 
     func cancelSpawn() {
@@ -440,7 +560,7 @@ final class AppModel {
             }
             let active = self.servers.activeID == id
             if failure == nil, active {
-                self.selectedAgentID = nil
+                self.setSelectedAgent(nil)
                 self.shownQuestion = nil
                 self.openSpawn = nil
             }
@@ -498,7 +618,7 @@ final class AppModel {
             await cache.wipe(server: id)
             forgetServerContent(id)
             if wasActive {
-                selectedAgentID = nil
+                setSelectedAgent(nil)
                 shownQuestion = nil
                 openSpawn = nil
             }
@@ -608,7 +728,7 @@ final class AppModel {
     private func pruneSelection() {
         guard let selectedAgentID, let session else { return }
         if session.agents.tree.agent(selectedAgentID) == nil {
-            self.selectedAgentID = nil
+            setSelectedAgent(nil)
         }
     }
 
@@ -655,17 +775,32 @@ final class AppModel {
             token = nil
         }
         activeTokenMissing = active != nil && token == nil
-        if let current = session {
+        let previous = session
+        if let current = previous {
             session = nil
             isOpeningSession = false
+            let replacing = token != nil && active?.id == current.server.id
+            #if os(macOS)
+                mac.sessionClosed(replacing: replacing)
+            #endif
             await current.close()
             guard gen == generation else { return }
         }
         guard let active, let token else {
             isOpeningSession = false
+            if previous == nil {
+                #if os(macOS)
+                    mac.sessionClosed(replacing: false)
+                #endif
+            }
             return
         }
-        guard servers.active?.id == active.id else { return }
+        guard servers.active?.id == active.id else {
+            #if os(macOS)
+                mac.sessionClosed(replacing: false)
+            #endif
+            return
+        }
         isOpeningSession = true
         do {
             let opened = try await ServerSession.open(
@@ -680,10 +815,16 @@ final class AppModel {
             activeTokenMissing = false
             attachClients(of: opened, serverID: active.id)
             ensureComposer(for: selectedAgentID)
+            #if os(macOS)
+                mac.sessionOpened(opened)
+            #endif
             opened.resume()
         } catch {
             guard gen == generation else { return }
             isOpeningSession = false
+            #if os(macOS)
+                mac.sessionClosed(replacing: false)
+            #endif
             showMessage(title: "Could not open the server", message: message(for: error))
         }
     }
@@ -692,6 +833,9 @@ final class AppModel {
         guard let current = session else { return }
         session = nil
         isOpeningSession = false
+        #if os(macOS)
+            mac.sessionClosed(replacing: false)
+        #endif
         await current.close()
     }
 

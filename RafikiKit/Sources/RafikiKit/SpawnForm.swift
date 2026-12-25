@@ -85,6 +85,15 @@ public final class SpawnForm {
         isSpawning || isRetryingPrompt || hasUnsentPrompt
     }
 
+    /// The new agent once there is nothing left to tell the user: no warning, and the prompt,
+    /// if any, was sent.
+    public var finishedChildID: String? {
+        guard !isSpawning, !isRetryingPrompt, let spawned, spawned.warnings.isEmpty,
+            spawned.promptError == nil
+        else { return nil }
+        return spawned.childID
+    }
+
     /// Why the form cannot be submitted, or nil when it can.
     public var problem: String? {
         if isSpawning { return "Spawning..." }

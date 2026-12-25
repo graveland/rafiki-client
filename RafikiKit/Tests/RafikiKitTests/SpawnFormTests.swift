@@ -356,6 +356,36 @@ private func lists(
         #expect(form.problem == nil)
     }
 
+    @Test(arguments: [(false, false, true), (true, false, false), (false, true, false)])
+    func theFormFinishesOnlyWithNothingToTell(warns: Bool, promptFails: Bool, finishes: Bool) async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await StubServer { request in
+            switch request.method {
+            case "Spawn":
+                return try .unary(
+                    Rafiki_V1_SpawnResponse.with {
+                        $0.childID = "c1"
+                        $0.warnings = warns ? ["no home executor"] : []
+                    })
+            case "Send":
+                return promptFails
+                    ? try .error(503, code: "unavailable") : try .unary(Rafiki_V1_SendResponse())
+            default:
+                return .proxyError(500)
+            }
+        }
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        form.cwd = "/work"
+        form.prompt = "hello"
+        #expect(form.finishedChildID == nil)
+        await form.submit()
+        #expect(form.spawned?.childID == "c1")
+        #expect(form.finishedChildID == (finishes ? "c1" : nil))
+    }
+
     @Test func aFailedPromptDoesNotSpawnAgain() async throws {
         let fixture = TestDefaults()
         defer { fixture.remove() }

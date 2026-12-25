@@ -58,6 +58,9 @@ struct SpawnView: View {
                 }
             }
             .task { await form.load() }
+            .onChange(of: form.finishedChildID) { _, finished in
+                if let finished { onSpawned(finished) }
+            }
         }
         .interactiveDismissDisabled(form.blocksDismissal)
         .alert(

@@ -33,11 +33,11 @@ public actor DiskCache {
         Self.prepare(root: root, epoch: epoch)
     }
 
-    /// `<Caches>/rafiki`
+    /// `<Caches>/dev.graveland.Rafiki`
     public static func defaultRoot() throws -> URL {
         try FileManager.default
             .url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
-            .appending(path: "rafiki", directoryHint: .isDirectory)
+            .appending(path: "dev.graveland.Rafiki", directoryHint: .isDirectory)
     }
 
     public func agents(server: UUID) -> Cached<Rafiki_V1_ListChildrenResponse>? {
@@ -75,7 +75,7 @@ public actor DiskCache {
         guard Self.isValidChildID(childID) else { return }
         let url = transcriptURL(server, childID)
         guard let data = transcriptData(for: events) else {
-            try? FileManager.default.removeItem(at: url)
+            Self.removeItem(at: url)
             return
         }
         if write(data, to: url) {
@@ -85,7 +85,7 @@ public actor DiskCache {
     }
 
     public func wipe(server: UUID) {
-        try? FileManager.default.removeItem(at: serverDirectory(server))
+        Self.removeItem(at: serverDirectory(server))
     }
 
     private var epochDirectory: URL {
@@ -118,7 +118,7 @@ public actor DiskCache {
         do {
             value = try M(serializedBytes: data)
         } catch {
-            try? FileManager.default.removeItem(at: url)
+            Self.removeItem(at: url)
             return nil
         }
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey])
@@ -136,7 +136,7 @@ public actor DiskCache {
             try data.write(to: url, options: options)
             return true
         } catch {
-            cacheLog.error("cache write failed: \(String(describing: error), privacy: .public)")
+            Self.logFailure("cache write failed", error)
             return false
         }
     }
@@ -145,26 +145,41 @@ public actor DiskCache {
         do {
             return try message.serializedData()
         } catch {
-            cacheLog.error("cache encode failed: \(String(describing: error), privacy: .public)")
+            Self.logFailure("cache encode failed", error)
             return nil
         }
     }
 
     private func transcriptData(for events: [Rafiki_V1_Event]) -> Data? {
-        var kept = Array(events.suffix(Self.transcriptEventLimit))
-        if kept.isEmpty {
+        let newest = Array(events.suffix(Self.transcriptEventLimit))
+        if newest.isEmpty {
             return serialize(Rafiki_V1_GetHistoryResponse())
         }
-        while !kept.isEmpty {
-            var response = Rafiki_V1_GetHistoryResponse()
-            response.events = kept
-            guard let data = serialize(response) else { return nil }
-            if data.count < Self.transcriptByteLimit {
-                return data
-            }
-            kept.removeFirst()
+        var total = 0
+        var kept = 0
+        for event in newest.reversed() {
+            guard let encoded = serialize(event) else { return nil }
+            let size = Self.encodedEventSize(encoded.count)
+            if total + size >= Self.transcriptByteLimit { break }
+            total += size
+            kept += 1
         }
-        return nil
+        if kept == 0 { return nil }
+        var response = Rafiki_V1_GetHistoryResponse()
+        response.events = Array(newest.suffix(kept))
+        return serialize(response)
+    }
+
+    /// The response's events field is field 1 and length delimited, so each
+    /// event is a one byte tag, a varint length, and its serialized bytes.
+    private static func encodedEventSize(_ payloadSize: Int) -> Int {
+        var remaining = payloadSize
+        var lengthBytes = 1
+        while remaining >= 0x80 {
+            remaining >>= 7
+            lengthBytes += 1
+        }
+        return 1 + lengthBytes + payloadSize
     }
 
     private func touch(_ url: URL) {
@@ -201,12 +216,31 @@ public actor DiskCache {
             .sorted { $0.lastUsed < $1.lastUsed }
         for candidate in candidates {
             guard total > byteLimit else { break }
-            do {
-                try FileManager.default.removeItem(at: candidate.url)
+            if Self.removeItem(at: candidate.url) {
                 total -= candidate.size
-            } catch {
-                continue
             }
+        }
+    }
+
+    private static func logFailure(_ message: String, _ error: Error) {
+        cacheLog.error("\(message, privacy: .public): \(String(describing: error), privacy: .public)")
+    }
+
+    @discardableResult
+    private static func removeItem(at url: URL) -> Bool {
+        do {
+            try FileManager.default.removeItem(at: url)
+            return true
+        } catch {
+            let error = error as NSError
+            if error.domain == NSCocoaErrorDomain, error.code == NSFileNoSuchFileError {
+                return true
+            }
+            if error.domain == NSPOSIXErrorDomain, error.code == Int(POSIXErrorCode.ENOENT.rawValue) {
+                return true
+            }
+            Self.logFailure("cache remove failed", error)
+            return false
         }
     }
 
@@ -224,6 +258,7 @@ public actor DiskCache {
         do {
             try fm.createDirectory(at: root, withIntermediateDirectories: true)
         } catch {
+            Self.logFailure("cache root create failed", error)
             return
         }
         var values = URLResourceValues()
@@ -235,7 +270,7 @@ public actor DiskCache {
             return
         }
         for entry in entries where entry.lastPathComponent != keep {
-            try? fm.removeItem(at: entry)
+            Self.removeItem(at: entry)
         }
     }
 }

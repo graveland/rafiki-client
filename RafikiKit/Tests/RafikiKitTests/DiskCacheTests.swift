@@ -90,6 +90,16 @@ import Testing
         #expect(cachedEvents?.value == events)
     }
 
+    @Test func defaultRootIsTheAppCacheDirectory() throws {
+        let root = try DiskCache.defaultRoot()
+        let caches = try FileManager.default.url(
+            for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+        #expect(root.lastPathComponent == "dev.graveland.Rafiki")
+        #expect(
+            root.deletingLastPathComponent().path(percentEncoded: false)
+                == caches.path(percentEncoded: false))
+    }
+
     @Test func savedAtIsWhenItWasSaved() async throws {
         let (parent, root) = try temporaryRoot()
         defer { try? FileManager.default.removeItem(at: parent) }
@@ -231,6 +241,24 @@ import Testing
         #expect(cached == nil)
         let url = cacheFile(root, server: server, "transcripts", "child_1.pb")
         #expect(!FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+    }
+
+    @Test func anOversizeTranscriptDropsSeveralOldEvents() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let cache = DiskCache(root: root)
+        let server = UUID()
+        let events = [
+            event(ordinal: 0, text: String(repeating: "a", count: 500_000)),
+            event(ordinal: 1, text: String(repeating: "b", count: 2_500_000)),
+            event(ordinal: 2, text: String(repeating: "c", count: 2_500_000)),
+        ]
+
+        await cache.saveTranscript(events, server: server, childID: "child_1")
+
+        let cached = await cache.transcript(server: server, childID: "child_1")
+        let ordinals = cached?.value.map(\.ordinal) ?? []
+        #expect(ordinals == [2])
     }
 
     @Test func theLeastRecentlyUsedGoesFirst() async throws {

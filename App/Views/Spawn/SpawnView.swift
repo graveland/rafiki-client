@@ -32,6 +32,7 @@ struct SpawnView: View {
                     formContent
                 }
             }
+            .safeAreaInset(edge: .top, spacing: 0) { statusLine }
             .navigationTitle("New agent")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -78,6 +79,20 @@ struct SpawnView: View {
             }
         } message: { _ in
             Text(SpawnDiscardText.message)
+        }
+    }
+
+    /// Above the fields, because the keyboard covers the end of the form.
+    @ViewBuilder private var statusLine: some View {
+        if form.spawned == nil, let text = form.error ?? form.problem {
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(form.error == nil ? Color.secondary : Color.red)
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal)
+                .padding(.vertical, 8)
+                .background(.bar)
         }
     }
 
@@ -194,20 +209,6 @@ struct SpawnView: View {
                 Section {
                     Label(loadError, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
-                }
-            }
-
-            if let problem = form.problem {
-                Section {
-                    Text(problem)
-                        .foregroundStyle(.red)
-                }
-            }
-
-            if let error = form.error {
-                Section {
-                    Text(error)
-                        .foregroundStyle(.red)
                 }
             }
         }

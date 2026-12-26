@@ -8,6 +8,7 @@ struct ComposerBar: View {
     let isOnline: Bool
     let showsStop: Bool
     @State private var selection: TextSelection?
+    @FocusState private var isFocused: Bool
 
     var body: some View {
         @Bindable var bindable = composer
@@ -28,6 +29,8 @@ struct ComposerBar: View {
                     .background(bubbleBackground)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .disabled(!isOnline)
+                    .focused($isFocused)
+                    .onChange(of: composer.focusRequests) { _, _ in isFocused = true }
                     .accessibilityLabel("Message")
                     .onKeyPress(.return, phases: .down) { press in
                         handleReturn(press)

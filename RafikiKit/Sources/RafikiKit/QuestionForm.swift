@@ -520,17 +520,6 @@ public enum QuestionSheetLogic {
         bottomEdge <= 0
     }
 
-    /// What Escape does. It clears the focused text input first, so unsent
-    /// words survive, and only closes the surface when no field holds the
-    /// keyboard.
-    public enum EscapeAction: Equatable, Sendable {
-        case clearFocus
-        case close
-    }
-
-    public static func escapeAction(textFocused: Bool) -> EscapeAction {
-        textFocused ? .clearFocus : .close
-    }
 }
 
 private func date(_ stamp: Google_Protobuf_Timestamp) -> Date {

@@ -178,6 +178,7 @@ struct QuestionSheet: View {
                     .toolbar {
                         ToolbarItem(placement: .cancellationAction) {
                             Button("Close") { requestClose() }
+                                .keyboardShortcut(.cancelAction)
                         }
                         ToolbarItem(placement: .confirmationAction) {
                             Button("Answer") { answerCurrent() }
@@ -206,6 +207,7 @@ struct QuestionSheet: View {
                 .onKeyPress(phases: .down) { press in
                     handleKeyPress(press)
                 }
+                .onEscape { requestClose() }
                 .task { rootFocused = true }
                 .onChange(of: focused) { _, target in
                     if target == nil { rootFocused = true }
@@ -250,15 +252,6 @@ struct QuestionSheet: View {
     private func performOpenAgent(_ id: String) {
         focused = nil
         onOpenAgent(id)
-    }
-
-    private func escapeOrClose() {
-        switch QuestionSheetLogic.escapeAction(textFocused: focused != nil) {
-        case .clearFocus:
-            focused = nil
-        case .close:
-            requestClose()
-        }
     }
 
     private var isWide: Bool {
@@ -331,9 +324,8 @@ struct QuestionSheet: View {
             Spacer(minLength: 0)
             questionMenu
             #if os(macOS)
-                Button("Close") { escapeOrClose() }
+                Button("Close") { requestClose() }
                     .buttonStyle(.borderless)
-                    .keyboardShortcut(.cancelAction)
             #endif
         }
         .padding(.horizontal, 16)

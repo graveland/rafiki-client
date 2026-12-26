@@ -171,8 +171,8 @@ public struct AgentTree: Sendable {
         entries[id]?.agent
     }
 
-    /// Depth first. Children of a collapsed agent are left out.
-    public func rows(collapsed: Set<String>) -> [AgentRow] {
+    /// Depth first. Only an expanded agent's children are included; nil expands every agent.
+    public func rows(expanded: Set<String>?) -> [AgentRow] {
         let (roots, children) = tree()
         var rows: [AgentRow] = []
         var visited: Set<String> = []
@@ -181,7 +181,7 @@ public struct AgentTree: Sendable {
             visited.insert(id)
             let childCount = children[id]?.count ?? 0
             rows.append(AgentRow(agent: entry.agent, depth: depth, childCount: childCount))
-            guard !collapsed.contains(id) else { return }
+            guard expanded?.contains(id) ?? true else { return }
             for child in children[id] ?? [] {
                 walk(child, depth + 1)
             }
@@ -190,6 +190,18 @@ public struct AgentTree: Sendable {
             walk(root, 0)
         }
         return rows
+    }
+
+    /// The agents above `id`, nearest first. They must be expanded for it to have a row.
+    public func ancestors(of id: String) -> [String] {
+        var out: [String] = []
+        var seen: Set<String> = [id]
+        var current = entries[id]?.agent.parentID
+        while let parent = current, entries[parent] != nil, seen.insert(parent).inserted {
+            out.append(parent)
+            current = entries[parent]?.agent.parentID
+        }
+        return out
     }
 
     /// Every held agent below `id`, depth first.
@@ -358,7 +370,16 @@ public struct AgentTree: Sendable {
             }
         }
 
-        roots.sort { topBefore(entries[$0]!.agent, entries[$1]!.agent) }
+        // An exited agent goes last, unless something below it still runs.
+        func isFinished(_ id: String) -> Bool {
+            entries[id]!.agent.display == .exited && (children[id] ?? []).allSatisfy(isFinished)
+        }
+        let finished = Set(roots.filter(isFinished))
+        roots.sort {
+            let left = finished.contains($0)
+            if left != finished.contains($1) { return !left }
+            return topBefore(entries[$0]!.agent, entries[$1]!.agent)
+        }
         for (parent, ids) in children {
             children[parent] = ids.sorted {
                 belowBefore(entries[$0]!.agent, entries[$1]!.agent)

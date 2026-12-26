@@ -164,11 +164,24 @@ final class AppModel {
     private(set) var pendingServerMove: PendingServerMove?
     private(set) var openSpawn: OpenSpawn?
     private(set) var composersByServer: [UUID: [String: Composer]] = [:]
-    private(set) var collapsedByServer: [UUID: Set<String>] = [:]
+    private(set) var expandedByServer: [UUID: Set<String>] = [:]
     var dialog: AppDialog?
     var renameText = ""
 
     #if os(macOS)
+        /// What the first column has selected.
+        enum SidebarItem: Hashable {
+            case agents(UUID)
+            case questions(UUID)
+
+            var serverID: UUID {
+                switch self {
+                case .agents(let id), .questions(let id): return id
+                }
+            }
+        }
+
+        var sidebar: SidebarItem?
         let mac: MacExtras
     #endif
 
@@ -434,8 +447,9 @@ final class AppModel {
         return composersByServer[serverID]?[childID]
     }
 
-    func collapsedAgents(for serverID: UUID) -> Set<String> {
-        collapsedByServer[serverID] ?? []
+    /// The agents whose subagents are shown. Everything starts collapsed.
+    func expandedAgents(for serverID: UUID) -> Set<String> {
+        expandedByServer[serverID] ?? []
     }
 
     func hasStoredToken(for id: UUID) -> Bool {
@@ -450,6 +464,11 @@ final class AppModel {
     // MARK: - Selection and sheets
 
     func selectAgent(_ id: String?) {
+        if let id, let session {
+            for parent in session.agents.tree.ancestors(of: id) {
+                setExpanded(true, serverID: session.server.id, agentID: parent)
+            }
+        }
         setSelectedAgent(id)
         ensureComposer(for: id)
     }
@@ -551,12 +570,38 @@ final class AppModel {
         }
     }
 
-    func toggleCollapsed(serverID: UUID, agentID: String) {
-        var set = collapsedByServer[serverID] ?? []
-        if !set.insert(agentID).inserted {
-            set.remove(agentID)
+    func setExpanded(_ expanded: Bool, serverID: UUID, agentID: String) {
+        if expanded {
+            expandedByServer[serverID, default: []].insert(agentID)
+        } else {
+            expandedByServer[serverID]?.remove(agentID)
         }
-        collapsedByServer[serverID] = set
+    }
+
+    /// Expands or collapses every agent of the active server.
+    func setAllExpanded(_ expanded: Bool) {
+        guard let session else { return }
+        expandedByServer[session.server.id] =
+            expanded
+            ? Set(session.agents.tree.rows(expanded: nil).filter { $0.childCount > 0 }.map(\.id)) : []
+    }
+
+    /// Selects the agent `offset` rows away from the selected one.
+    func moveSelection(by offset: Int) {
+        guard let session else { return }
+        let rows = session.agents.tree.rows(expanded: expandedAgents(for: session.server.id))
+        guard !rows.isEmpty else { return }
+        guard let current = rows.firstIndex(where: { $0.id == selectedAgentID }) else {
+            selectAgent(offset > 0 ? rows.first?.id : rows.last?.id)
+            return
+        }
+        let target = min(max(current + offset, 0), rows.count - 1)
+        if target != current { selectAgent(rows[target].id) }
+    }
+
+    var selectedAgent: Agent? {
+        guard let selectedAgentID else { return nil }
+        return session?.agents.tree.agent(selectedAgentID)
     }
 
     // MARK: - Servers
@@ -759,7 +804,7 @@ final class AppModel {
 
     private func forgetServerContent(_ id: UUID) {
         composersByServer[id] = nil
-        collapsedByServer[id] = nil
+        expandedByServer[id] = nil
     }
 
     private func updateServerLocked(

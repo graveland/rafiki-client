@@ -1,9 +1,15 @@
 #if os(macOS)
+    import RafikiKit
     import SwiftUI
 
-    /// The standard menu commands with their shortcuts.
+    /// The menu commands with their shortcuts. The question sheet owns Command with a digit,
+    /// Return and the arrows, so nothing here uses those.
+    ///
+    /// No item is disabled. SwiftUI can leave a menu item as it was at launch, before a server
+    /// is open, and a disabled item swallows its shortcut. Every action checks that it applies.
     struct RafikiCommands: Commands {
         let model: AppModel
+        let servers: [ServerProfile]
 
         var body: some Commands {
             CommandGroup(replacing: .newItem) {
@@ -11,22 +17,68 @@
                     model.presentSpawn()
                 }
                 .keyboardShortcut("n", modifiers: .command)
-                .disabled(!model.canSpawn)
+            }
+            CommandGroup(before: .toolbar) {
+                Button("Agents") {
+                    model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.agents)
+                }
+                .keyboardShortcut("1", modifiers: [.command, .option])
+                Button("Questions") {
+                    model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.questions)
+                }
+                .keyboardShortcut("2", modifiers: [.command, .option])
+                Divider()
+                Button("Expand all agents") { model.setAllExpanded(true) }
+                    .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                Button("Collapse all agents") { model.setAllExpanded(false) }
+                    .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                Divider()
+                ForEach(Array(servers.enumerated()), id: \.element.id) {
+                    index, server in
+                    Button(server.displayName) { model.sidebar = .agents(server.id) }
+                        .keyboardShortcut(
+                            KeyEquivalent(Character("\(index + 1)")), modifiers: .control)
+                }
+                Divider()
+            }
+            CommandMenu("Agent") {
+                Button("Write a message") {
+                    model.selectedAgentID.flatMap(model.composer(for:))?.requestFocus()
+                }
+                .keyboardShortcut("l", modifiers: .command)
+                Button("Stop turn") {
+                    model.stopTurn()
+                }
+                .keyboardShortcut(".", modifiers: .command)
+                Divider()
+                Button("Previous agent") { model.moveSelection(by: -1) }
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                Button("Next agent") { model.moveSelection(by: 1) }
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                Divider()
+                Button("Rename") { if let selected { model.requestRename(selected) } }
+                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Resume") {
+                    if let selected, AgentRowText.isExited(selected) {
+                        Task { await model.resume(selected) }
+                    }
+                }
+                Button("Stop agent") { if let selected { model.requestStop(selected) } }
+                    .keyboardShortcut(".", modifiers: [.command, .shift])
+                Button("Close agent") { if let selected { model.requestClose(selected) } }
+                    .keyboardShortcut(.delete, modifiers: [.command, .shift])
             }
             CommandMenu("Questions") {
                 Button("Next question") {
                     model.showNextQuestion()
                 }
-                .keyboardShortcut("a", modifiers: [.command, .shift])
-                .disabled(!model.canShowNextQuestion)
+                .keyboardShortcut("j", modifiers: .command)
             }
-            CommandMenu("Agent") {
-                Button("Stop turn") {
-                    model.stopTurn()
-                }
-                .keyboardShortcut(".", modifiers: .command)
-                .disabled(!model.canStopTurn)
-            }
+        }
+
+        /// The selected agent, when it accepts actions.
+        private var selected: Agent? {
+            model.selectedAgent.flatMap { $0.isNative ? nil : $0 }
         }
     }
 #endif

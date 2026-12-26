@@ -2,27 +2,23 @@
     import RafikiKit
     import SwiftUI
 
-    /// The macOS three column shell: servers and Questions, agents, transcript.
+    /// The macOS three column shell: servers, their agents or questions, transcript.
     struct MacShellView: View {
         @Bindable var model: AppModel
-        @State private var selection: SidebarSelection?
         @State private var columnVisibility: NavigationSplitViewVisibility = .all
         @State private var showingAbout = false
         @State private var pendingServerActivation: UUID?
 
-        enum SidebarSelection: Hashable {
-            case server(UUID)
-            case questions
-        }
+        private var selectedServerID: UUID? { model.sidebar?.serverID }
 
-        private var selectedServerID: UUID? {
-            if case .server(let id) = selection { return id }
-            return nil
+        private var showsQuestions: Bool {
+            if case .questions = model.sidebar { return true }
+            return false
         }
 
         var body: some View {
             NavigationSplitView(columnVisibility: $columnVisibility) {
-                ServerSidebarView(model: model, selection: $selection)
+                ServerSidebarView(model: model)
                     .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             } content: {
                 contentColumn
@@ -42,16 +38,18 @@
                 }
             }
             .onAppear {
-                if selection == nil {
-                    selection = model.servers.activeID.map(SidebarSelection.server)
+                if model.sidebar == nil {
+                    model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.agents)
                 }
             }
             .onChange(of: model.servers.activeID) { _, newID in
                 pendingServerActivation = nil
-                selection = newID.map(SidebarSelection.server)
+                if newID == nil || newID != selectedServerID {
+                    model.sidebar = newID.map(AppModel.SidebarItem.agents)
+                }
             }
-            .onChange(of: selection) { _, newValue in
-                if case .server(let id) = newValue, model.servers.activeID != id {
+            .onChange(of: selectedServerID) { _, newValue in
+                if let id = newValue, model.servers.activeID != id {
                     if model.mac.popupHasTypedText {
                         pendingServerActivation = id
                     } else {
@@ -60,8 +58,8 @@
                 }
             }
             .onChange(of: model.openSpawn != nil) { _, hasSpawn in
-                if hasSpawn, let id = model.servers.activeID, selection != .server(id) {
-                    selection = .server(id)
+                if hasSpawn, let id = model.servers.activeID {
+                    model.sidebar = .agents(id)
                 }
             }
             .sheet(isPresented: $showingAbout) {
@@ -92,7 +90,7 @@
 
         private func cancelPendingServerActivation() {
             pendingServerActivation = nil
-            selection = model.servers.activeID.map(SidebarSelection.server)
+            model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.agents)
         }
 
         @ViewBuilder private var contentColumn: some View {
@@ -102,7 +100,7 @@
                 {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if selection == .questions {
+                } else if showsQuestions {
                     if let session = model.session {
                         QuestionQueueView(
                             store: session.questions, isOnline: session.isOnline,
@@ -124,7 +122,7 @@
                     onOpenAgent: { agentID in
                         model.closeQuestion()
                         model.selectAgent(agentID)
-                        selection = model.servers.activeID.map(SidebarSelection.server)
+                        model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.agents)
                     }
                 )
                 .frame(minWidth: 640, minHeight: 480)
@@ -155,7 +153,7 @@
             } else if selectedServerID != nil, model.session?.server.id != selectedServerID {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if selection == .questions {
+            } else if showsQuestions {
                 ContentUnavailableView {
                     Label("Questions", systemImage: "questionmark.bubble")
                 } description: {

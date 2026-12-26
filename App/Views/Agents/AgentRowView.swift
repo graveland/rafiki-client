@@ -7,7 +7,7 @@ struct AgentRowView: View {
     let model: AppModel
     let row: AgentRow
     let isSelected: Bool
-    let isCollapsed: Bool
+    let isExpanded: Bool
     let onSelect: () -> Void
     let onToggle: () -> Void
 
@@ -28,7 +28,7 @@ struct AgentRowView: View {
         HStack(alignment: .top, spacing: 4) {
             if row.childCount > 0 {
                 Button(action: onToggle) {
-                    Image(systemName: isCollapsed ? "chevron.right" : "chevron.down")
+                    Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
                         .imageScale(.small)
                         .foregroundStyle(.secondary)
                         .frame(width: 28, height: 36)
@@ -36,31 +36,39 @@ struct AgentRowView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(
-                    isCollapsed
-                        ? "Show subagents of \(agent.title)"
-                        : "Hide subagents of \(agent.title)")
+                    isExpanded
+                        ? "Hide subagents of \(agent.title)"
+                        : "Show subagents of \(agent.title)")
             } else {
                 Color.clear
                     .frame(width: 28, height: 1)
                     .accessibilityHidden(true)
             }
-            Button(action: onSelect) {
-                AgentRowContent(agent: agent)
-            }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            let content = AgentRowContent(
+                agent: agent, hiddenCount: isExpanded ? 0 : row.childCount)
+            #if os(macOS)
+                content
+            #else
+                Button(action: onSelect) { content }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isSelected ? .isSelected : [])
+            #endif
         }
         .padding(.leading, CGFloat(row.depth) * 14)
         .padding(.vertical, 2)
-        .background(
-            isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 6)
-        )
+        #if os(iOS)
+            .background(
+                isSelected ? Color.accentColor.opacity(0.12) : Color.clear,
+                in: RoundedRectangle(cornerRadius: 6)
+            )
+        #endif
     }
 }
 
 private struct AgentRowContent: View {
     let agent: Agent
+    /// How many direct subagents the row stands for while it is collapsed.
+    let hiddenCount: Int
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var lineLimit: Int { typeSize.isAccessibilitySize ? 3 : 1 }
@@ -90,6 +98,17 @@ private struct AgentRowContent: View {
                         .font(.body)
                         .fontWeight(agent.needsOperator ? .semibold : .regular)
                         .lineLimit(lineLimit)
+                    if hiddenCount > 0 {
+                        Text("\(hiddenCount)")
+                            .font(.caption2)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(.secondary.opacity(0.15), in: Capsule())
+                            .accessibilityLabel(
+                                hiddenCount == 1 ? "1 subagent" : "\(hiddenCount) subagents")
+                    }
                     Spacer(minLength: 4)
                     if let cost = AgentRowText.costText(agent.costUSD) {
                         Text(cost)

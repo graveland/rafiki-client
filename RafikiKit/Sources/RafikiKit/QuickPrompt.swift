@@ -81,7 +81,7 @@ public final class QuickPrompt {
     /// The agents the prompt can target: the top level of the tree, still
     /// running, and not a script. In the order the rail draws them.
     public func candidates(in tree: AgentTree) -> [Agent] {
-        tree.rows(collapsed: [])
+        tree.rows(expanded: [])
             .filter { row in
                 row.depth == 0 && row.agent.display != .exited && row.agent.kind != "script"
             }

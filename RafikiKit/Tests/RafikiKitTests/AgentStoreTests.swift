@@ -221,7 +221,7 @@ private func waitUntil(
             return
         }
         #expect(error.kind == .unauthenticated)
-        #expect(store.tree.rows(collapsed: []).isEmpty)
+        #expect(store.tree.rows(expanded: nil).isEmpty)
         store.stop()
     }
 

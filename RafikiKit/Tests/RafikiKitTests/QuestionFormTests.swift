@@ -652,11 +652,6 @@ import Testing
         #expect(QuestionSheetLogic.formIsScrolledOut(bottomEdge: -8))
     }
 
-    @Test func escapeClearsFocusBeforeItCloses() {
-        #expect(QuestionSheetLogic.escapeAction(textFocused: true) == .clearFocus)
-        #expect(QuestionSheetLogic.escapeAction(textFocused: false) == .close)
-    }
-
     // MARK: - Auto open
 
     @Test func aNewOperatorQuestionIsActionable() {

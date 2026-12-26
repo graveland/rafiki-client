@@ -37,6 +37,8 @@ public final class Composer {
     public private(set) var error: String?
     /// How many messages have been sent, so the transcript can go to the newest one.
     public private(set) var sentCount = 0
+    /// Raised to ask the view that shows this composer to take the keyboard.
+    public private(set) var focusRequests = 0
     /// Replaced when a new session opens: the old client is shut down.
     public var client: RafikiClient
 
@@ -47,6 +49,10 @@ public final class Composer {
         self.isSending = false
         self.isStopping = false
         self.error = nil
+    }
+
+    public func requestFocus() {
+        focusRequests += 1
     }
 
     /// Text is not blank and nothing is being sent.

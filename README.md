@@ -81,6 +81,28 @@ iOS target. Browser
 sign-in on a phone needs the app to stay alive while you switch to an authenticator app; if it
 does not come back signed in, paste a token from `rafiki token mint` instead.
 
+## Keyboard on the Mac
+
+| Keys | Action |
+|---|---|
+| Command-N | New agent |
+| Command-J | Next question |
+| Command-L | Write a message |
+| Command-Period | Stop turn |
+| Up, Down | Move through the agent list |
+| Right, Left | Expand or collapse the selected agent |
+| Option-Command-Up, Option-Command-Down | Previous or next agent, from anywhere |
+| Option-Command-Right, Option-Command-Left | Expand or collapse every agent |
+| Option-Command-1, Option-Command-2 | The server's agents or questions |
+| Control-1 to Control-9 | Switch server |
+| Shift-Command-R | Rename the agent |
+| Shift-Command-Period | Stop the agent |
+| Shift-Command-Delete | Close the agent |
+| Escape | Close the question or form |
+| Command-1 to Command-9, Command-0 | In a question: answer with that option, or write another answer |
+| Command-Return | In a question: send the answer |
+| Command-Left, Command-Right | In a question: previous or next question |
+
 ## O.2 checklist on a real daemon
 
 Run the Mac app and the phone app against a real `rafikid` and follow each line. Each line

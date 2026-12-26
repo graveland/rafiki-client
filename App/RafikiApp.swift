@@ -15,12 +15,13 @@ import SwiftUI
     var body: some Scene {
         #if os(macOS)
             let count = model.openQuestionCount
+            let servers = Array(model.servers.servers.prefix(9))
             Window("Rafiki", id: "main") {
                 RootView(model: model)
             }
             .defaultSize(width: 1120, height: 720)
             .commands {
-                RafikiCommands(model: model)
+                RafikiCommands(model: model, servers: servers)
             }
 
             MenuBarExtra(

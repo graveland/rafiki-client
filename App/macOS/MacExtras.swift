@@ -200,11 +200,17 @@
             }
         }
 
+        /// The popup takes the keyboard, so Escape closes it, only from Rafiki itself and
+        /// never from a text field.
+        private var canTakeKeyboard: Bool {
+            NSApp.isActive && !(NSApp.keyWindow?.firstResponder is NSText)
+        }
+
         private func showQuestionPopup(_ id: String) {
             guard let owner else { return }
             popupQuestionID = id
             questionPopupPanel.show(
-                QuestionPopupView(model: owner, questionID: id), makeKey: false)
+                QuestionPopupView(model: owner, questionID: id), makeKey: canTakeKeyboard)
         }
 
         func hideQuestionPopup() {

@@ -125,7 +125,7 @@ private func ids(_ rows: [AgentRow]) -> [String] {
             summary("c_live", "coordinator", status: "idle", latest: 3),
             summary("c_dead", "old worker", status: "exited", latest: 99),
         ])
-        #expect(tree.rows(collapsed: []).count == 2)
+        #expect(tree.rows(expanded: nil).count == 2)
         #expect(tree.agent("c_dead")?.display == .exited)
         #expect(tree.agent("c_dead")?.status == "exited")
         #expect(tree.agent("c_live")?.display == .idle)
@@ -167,7 +167,7 @@ private func ids(_ rows: [AgentRow]) -> [String] {
         tree.seed([summary("c_root", "coordinator", status: "idle", latest: 0)])
         #expect(
             tree.apply(spawned("c_kid", parent: "c_root", name: "scout", kind: "fundi", ordinal: 0)) == false)
-        #expect(tree.rows(collapsed: []).count == 2)
+        #expect(tree.rows(expanded: nil).count == 2)
         #expect(tree.agent("c_kid")?.parentID == "c_root")
         #expect(tree.agent("c_kid")?.name == "scout")
         #expect(tree.agent("c_kid")?.kind == "fundi")
@@ -211,7 +211,7 @@ private func ids(_ rows: [AgentRow]) -> [String] {
         #expect(tree.apply(statusEvent("c_ghost", "idle", ordinal: 1)) == true)
         #expect(tree.apply(exitedEvent("c_ghost2", ordinal: 1)) == true)
         #expect(tree.apply(closedEvent("c_ghost3", ordinal: 1)) == true)
-        #expect(tree.rows(collapsed: []).isEmpty)
+        #expect(tree.rows(expanded: nil).isEmpty)
     }
 
     @Test func aReconcileNeverRewritesAStatusNewerThanIt() {
@@ -243,7 +243,7 @@ private func ids(_ rows: [AgentRow]) -> [String] {
         tree.seed([summary("c_keep", "kept", status: "idle", latest: 1)])
         #expect(tree.agent("c_gone") == nil)
         #expect(tree.agent("c_keep") != nil)
-        #expect(tree.rows(collapsed: []).count == 1)
+        #expect(tree.rows(expanded: nil).count == 1)
     }
 
     @Test func seedingKeepsAnExitedAgentTheDaemonStillLists() {
@@ -410,10 +410,10 @@ private func ids(_ rows: [AgentRow]) -> [String] {
             summary("c_c", "charlie", status: "idle", latest: 1, displayState: "failed"),
             summary("c_d", "delta", status: "exited", latest: 1),
         ])
-        #expect(ids(tree.rows(collapsed: [])) == ["c_a", "c_b", "c_c", "c_d"])
+        #expect(ids(tree.rows(expanded: nil)) == ["c_a", "c_b", "c_c", "c_d"])
         tree.apply(operatorEvent("c_b", ordinal: 2, displayState: "idle"))
         tree.apply(operatorEvent("c_c", ordinal: 2, displayState: "working"))
-        #expect(ids(tree.rows(collapsed: [])) == ["c_a", "c_b", "c_c", "c_d"])
+        #expect(ids(tree.rows(expanded: nil)) == ["c_a", "c_b", "c_c", "c_d"])
     }
 
     @Test func orderBelowTheTopIsByNeed() {
@@ -441,7 +441,7 @@ private func ids(_ rows: [AgentRow]) -> [String] {
             summary("exited", "uu_exited", parent: "root", status: "exited", latest: 1),
         ])
         #expect(
-            ids(tree.rows(collapsed: [])) == ["root", "op", "q", "work", "other", "fail", "idle", "exited"])
+            ids(tree.rows(expanded: nil)) == ["root", "op", "q", "work", "other", "fail", "idle", "exited"])
     }
 
     @Test func displayOrderFallsBackToStatusWithoutADisplayState() {
@@ -450,7 +450,7 @@ private func ids(_ rows: [AgentRow]) -> [String] {
         tree.apply(spawned("c_quiet", parent: "c_root", name: "alpha", ordinal: 0))
         tree.apply(spawned("c_starting", parent: "c_root", name: "bravo", ordinal: 0))
         tree.apply(statusEvent("c_quiet", "idle", ordinal: 1))
-        #expect(ids(tree.rows(collapsed: [])) == ["c_root", "c_starting", "c_quiet"])
+        #expect(ids(tree.rows(expanded: nil)) == ["c_root", "c_starting", "c_quiet"])
     }
 
     @Test func displayOrderIsParentThenChildren() {
@@ -460,7 +460,7 @@ private func ids(_ rows: [AgentRow]) -> [String] {
             summary("c_b", "builder", parent: "c_root", status: "idle", latest: 0),
             summary("c_a", "scout", parent: "c_root", status: "idle", latest: 0),
         ])
-        let rows = tree.rows(collapsed: [])
+        let rows = tree.rows(expanded: nil)
         #expect(ids(rows) == ["c_root", "c_b", "c_a"])
         #expect(rows.map(\.depth) == [0, 1, 1])
         #expect(rows[0].childCount == 2)
@@ -473,7 +473,7 @@ private func ids(_ rows: [AgentRow]) -> [String] {
             summary("root", "beta", status: "idle", latest: 1),
             summary("orphan", "alpha", parent: "missing", status: "working", latest: 1),
         ])
-        let rows = tree.rows(collapsed: [])
+        let rows = tree.rows(expanded: nil)
         #expect(ids(rows) == ["orphan", "root"])
         #expect(rows.map(\.depth) == [0, 0])
     }
@@ -486,13 +486,40 @@ private func ids(_ rows: [AgentRow]) -> [String] {
             summary("c", "c", parent: "a", status: "idle", latest: 1),
             summary("self", "self", parent: "self", status: "idle", latest: 1),
         ])
-        let rows = tree.rows(collapsed: [])
+        let rows = tree.rows(expanded: nil)
         #expect(rows.count == 4)
         #expect(Set(ids(rows)).count == 4)
         #expect(rows.first { $0.id == "a" }?.depth == 0)
         #expect(rows.first { $0.id == "b" }?.depth == 0)
         #expect(rows.first { $0.id == "self" }?.depth == 0)
         #expect(rows.first { $0.id == "c" }?.depth == 1)
+    }
+
+    @Test func exitedAgentsGoLastAtTheTopUnlessSomethingBelowStillRuns() {
+        var tree = AgentTree()
+        tree.seed([
+            summary("a", "a", status: "exited", latest: 1),
+            summary("b", "b", status: "exited", latest: 1),
+            summary("b1", "b1", parent: "b", status: "exited", latest: 1),
+            summary("b2", "b2", parent: "b1", status: "idle", latest: 1),
+            summary("c", "c", status: "idle", latest: 1),
+            summary("d", "d", status: "exited", latest: 1),
+            summary("d1", "d1", parent: "d", status: "exited", latest: 1),
+        ])
+        #expect(ids(tree.rows(expanded: [])) == ["b", "c", "a", "d"])
+    }
+
+    @Test func ancestorsAreNearestFirstAndSurviveACycle() {
+        var tree = AgentTree()
+        tree.seed([
+            summary("root", "root"), summary("a", "a", parent: "root"),
+            summary("b", "b", parent: "a"), summary("x", "x", parent: "y"),
+            summary("y", "y", parent: "x"),
+        ])
+        #expect(tree.ancestors(of: "b") == ["a", "root"])
+        #expect(tree.ancestors(of: "root").isEmpty)
+        #expect(tree.ancestors(of: "x") == ["y"])
+        #expect(tree.ancestors(of: "unknown").isEmpty)
     }
 
     @Test func childrenOfACollapsedAgentAreLeftOut() {
@@ -502,11 +529,11 @@ private func ids(_ rows: [AgentRow]) -> [String] {
             summary("a", "a", parent: "root", status: "idle", latest: 1),
             summary("b", "b", parent: "a", status: "idle", latest: 1),
         ])
-        #expect(ids(tree.rows(collapsed: [])) == ["root", "a", "b"])
-        let collapsed = tree.rows(collapsed: ["root"])
+        #expect(ids(tree.rows(expanded: nil)) == ["root", "a", "b"])
+        let collapsed = tree.rows(expanded: [])
         #expect(ids(collapsed) == ["root"])
         #expect(collapsed[0].childCount == 1)
-        #expect(ids(tree.rows(collapsed: ["a"])) == ["root", "a"])
+        #expect(ids(tree.rows(expanded: ["root"])) == ["root", "a"])
         #expect(tree.descendants(of: "root").map(\.id) == ["a", "b"])
         #expect(tree.descendants(of: "b").isEmpty)
         #expect(tree.descendants(of: "unknown").isEmpty)

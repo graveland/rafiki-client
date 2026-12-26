@@ -205,7 +205,7 @@ final class AppModel {
             let root =
                 (try? DiskCache.defaultRoot())
                 ?? URL.cachesDirectory.appending(
-                    path: "dev.graveland.Rafiki", directoryHint: .isDirectory)
+                    path: "dev.graveland.rafiki", directoryHint: .isDirectory)
             self.cache = DiskCache(root: root)
         }
         #if os(macOS)

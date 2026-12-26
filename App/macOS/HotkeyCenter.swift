@@ -15,7 +15,7 @@
         static let shared = HotkeyCenter()
 
         nonisolated private static let log = Logger(
-            subsystem: "dev.graveland.Rafiki", category: "hotkey")
+            subsystem: "dev.graveland.rafiki", category: "hotkey")
         private static let defaultsKey = "quickPromptHotkey"
         nonisolated private static let signature: OSType = 0x5241_4B49
         nonisolated private static let hotkeyID: UInt32 = 1

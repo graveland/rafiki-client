@@ -3,7 +3,7 @@ import OSLog
 import RafikiSDK
 import SwiftProtobuf
 
-private let cacheLog = Logger(subsystem: "dev.graveland.Rafiki", category: "DiskCache")
+private let cacheLog = Logger(subsystem: "dev.graveland.rafiki", category: "DiskCache")
 
 /// A cached value and the modification date of the file it was read from.
 public struct Cached<Value: Sendable>: Sendable {
@@ -33,11 +33,11 @@ public actor DiskCache {
         Self.prepare(root: root, epoch: epoch)
     }
 
-    /// `<Caches>/dev.graveland.Rafiki`
+    /// `<Caches>/dev.graveland.rafiki`
     public static func defaultRoot() throws -> URL {
         try FileManager.default
             .url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
-            .appending(path: "dev.graveland.Rafiki", directoryHint: .isDirectory)
+            .appending(path: "dev.graveland.rafiki", directoryHint: .isDirectory)
     }
 
     public func agents(server: UUID) -> Cached<Rafiki_V1_ListChildrenResponse>? {

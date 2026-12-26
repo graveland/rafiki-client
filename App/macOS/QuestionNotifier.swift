@@ -105,7 +105,7 @@
         UNUserNotificationCenterDelegate
     {
         nonisolated private static let log = Logger(
-            subsystem: "dev.graveland.Rafiki", category: "notifications")
+            subsystem: "dev.graveland.rafiki", category: "notifications")
 
         private let center = UNUserNotificationCenter.current()
         private var clickHandler: ((String) -> Void)?

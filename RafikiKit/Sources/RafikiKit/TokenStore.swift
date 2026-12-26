@@ -37,7 +37,7 @@ public struct KeychainError: Error, LocalizedError, Equatable, Sendable {
 }
 
 public struct KeychainTokenStore: TokenStore {
-    private static let service = "dev.graveland.Rafiki.token"
+    private static let service = "dev.graveland.rafiki.token"
 
     public init() {}
 

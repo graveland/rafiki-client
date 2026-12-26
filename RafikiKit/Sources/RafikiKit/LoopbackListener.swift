@@ -57,7 +57,7 @@ actor LoopbackListener {
 
     nonisolated let queries: AsyncStream<String>
 
-    private let queue = DispatchQueue(label: "dev.graveland.Rafiki.loopback")
+    private let queue = DispatchQueue(label: "dev.graveland.rafiki.loopback")
     private let queryContinuation: AsyncStream<String>.Continuation
     private var callbackState = CallbackState.awaitingState
     private var listener: NWListener?

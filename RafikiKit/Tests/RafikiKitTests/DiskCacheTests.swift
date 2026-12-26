@@ -94,7 +94,7 @@ import Testing
         let root = try DiskCache.defaultRoot()
         let caches = try FileManager.default.url(
             for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
-        #expect(root.lastPathComponent == "dev.graveland.Rafiki")
+        #expect(root.lastPathComponent == "dev.graveland.rafiki")
         #expect(
             root.deletingLastPathComponent().path(percentEncoded: false)
                 == caches.path(percentEncoded: false))

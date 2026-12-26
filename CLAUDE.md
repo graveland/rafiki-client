@@ -24,7 +24,7 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | Changed question is not retried | An answer or reply refused because the question changed is not retried: reload the question, keep the draft, and say that it changed. |
 | Expiry is not a sign-out | On `unauthenticated` the app asks for sign-in again and keeps the cache and any composer text. |
 | Slash commands | A line starting with a `/command` always goes as `SEND_MODE_PROMPT`. Everything else from Send is `SEND_MODE_STEER`; Queue is `SEND_MODE_PROMPT`. |
-| Cache | For drawing only; the daemon is always right. Wiped on epoch change, explicit sign-out and server removal, not on token expiry. Files live under `<Caches>/dev.graveland.Rafiki`. |
+| Cache | For drawing only; the daemon is always right. Wiped on epoch change, explicit sign-out and server removal, not on token expiry. Files live under `<Caches>/dev.graveland.rafiki`. |
 | Membership is the daemon's | `child_closed`, and a `child_spawned` that adopts children, trigger a new `ListChildren`, which is the authority on membership and parentage. |
 | Change ordering | Apply a later change only when its `seq` is higher than the copy held. |
 | Token handling | The token never appears in a log line, an error message, UserDefaults, a cache file or a URL. No analytics and no network call to any host but the active server's (and, during sign-in, the browser opening the identity provider). |

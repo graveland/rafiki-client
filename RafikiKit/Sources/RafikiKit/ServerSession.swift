@@ -520,7 +520,7 @@ public enum NetworkPath {
             }
         }
         continuation.onTermination = { _ in monitor.cancel() }
-        monitor.start(queue: DispatchQueue(label: "dev.graveland.Rafiki.path"))
+        monitor.start(queue: DispatchQueue(label: "dev.graveland.rafiki.path"))
         return stream
     }
 }

@@ -1,6 +1,7 @@
 import Foundation
 import RafikiSDK
 import SwiftProtobuf
+import Synchronization
 import Testing
 
 @testable import RafikiKit
@@ -120,8 +121,9 @@ private func accepted() throws -> StubServer.Answer {
     }
 
     @Test func textTypedDuringASendSurvives() async throws {
+        let typed = Mutex(false)
         let server = try await StubServer { _ in
-            Thread.sleep(forTimeInterval: 0.2)
+            while !typed.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.005) }
             return try accepted()
         }
         let composer = Composer(client: try client(server), childID: "c1")
@@ -129,6 +131,7 @@ private func accepted() throws -> StubServer.Answer {
         let sending = Task { await composer.submit(.send) }
         #expect(await waitUntil { server.requests.contains { $0.method == "Send" } })
         composer.text = "first and second"
+        typed.withLock { $0 = true }
         await sending.value
         #expect(composer.text == " and second")
         #expect(composer.error == nil)

@@ -30,9 +30,15 @@ public final class AgentStore {
     @ObservationIgnored private var refreshWaiters: [Int: CheckedContinuation<Void, Never>] = [:]
     @ObservationIgnored private var unlisted: Set<String> = []
     @ObservationIgnored private var unknownCandidates: Set<String> = []
+    @ObservationIgnored private let retryDelay: Duration
 
-    public init(client: RafikiClient, held: Rafiki_V1_ListChildrenResponse? = nil) {
+    public convenience init(client: RafikiClient, held: Rafiki_V1_ListChildrenResponse? = nil) {
+        self.init(client: client, held: held, retryDelay: .milliseconds(500))
+    }
+
+    init(client: RafikiClient, held: Rafiki_V1_ListChildrenResponse? = nil, retryDelay: Duration) {
         self.client = client
+        self.retryDelay = retryDelay
         self.tree = AgentTree()
         self.state = .stopped
         self.snapshot = nil
@@ -64,10 +70,11 @@ public final class AgentStore {
         }
         let link = AgentLink(self)
         let client = self.client
-        task = Task { @MainActor [link, client, generation, stream, continuation] in
+        let retryDelay = self.retryDelay
+        task = Task { @MainActor [link, client, generation, retryDelay, stream, continuation] in
             await AgentRunner.run(
-                link: link, client: client, generation: generation, wakes: stream,
-                continuation: continuation)
+                link: link, client: client, generation: generation, retryDelay: retryDelay,
+                wakes: stream, continuation: continuation)
         }
     }
 
@@ -267,8 +274,8 @@ private enum AgentRunner {
     }
 
     static func run(
-        link: AgentLink, client: RafikiClient, generation: Int, wakes: AsyncStream<Wake>,
-        continuation: AsyncStream<Wake>.Continuation
+        link: AgentLink, client: RafikiClient, generation: Int, retryDelay: Duration,
+        wakes: AsyncStream<Wake>, continuation: AsyncStream<Wake>.Continuation
     ) async {
         var timer = TickTimer(continuation)
         var pumpTask: Task<Void, Never>?
@@ -278,7 +285,7 @@ private enum AgentRunner {
             link.store?.detach(generation)
         }
         var iterator = wakes.makeAsyncIterator()
-        var backoff = Backoff(initial: .milliseconds(500), max: .seconds(30))
+        var backoff = Backoff(initial: retryDelay, max: .seconds(30))
 
         func listReconcile() async -> ListOutcome {
             do {

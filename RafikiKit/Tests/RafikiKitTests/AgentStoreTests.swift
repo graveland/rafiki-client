@@ -347,7 +347,7 @@ private func waitUntil(
             return try StubServer.Answer.stream([Rafiki_V1_Event](), .silent)
         }
         let client = try RafikiClient(baseURL: server.url, token: "t")
-        let store = AgentStore(client: client)
+        let store = AgentStore(client: client, retryDelay: .seconds(30))
         store.start()
         #expect(
             await waitUntil {
@@ -356,7 +356,6 @@ private func waitUntil(
             })
         let first = Mutex(false)
         let second = Mutex(false)
-        let started = ContinuousClock.now
         let firstTask = Task { @MainActor in
             await store.refresh()
             first.withLock { $0 = true }
@@ -365,11 +364,10 @@ private func waitUntil(
             await store.refresh()
             second.withLock { $0 = true }
         }
-        let bothReturned = await waitUntil(.seconds(1)) {
+        let bothReturned = await waitUntil(.seconds(10)) {
             first.withLock { $0 } && second.withLock { $0 }
         }
         #expect(bothReturned)
-        #expect(ContinuousClock.now - started < .milliseconds(400))
         store.stop()
         firstTask.cancel()
         secondTask.cancel()
@@ -422,7 +420,7 @@ private func waitUntil(
             return try StubServer.Answer.stream([Rafiki_V1_Event](), number == 1 ? .end : .silent)
         }
         let client = try RafikiClient(baseURL: server.url, token: "t")
-        let store = AgentStore(client: client)
+        let store = AgentStore(client: client, retryDelay: .seconds(30))
         store.start()
         #expect(await waitUntil { streamRequests(server) >= 1 })
         #expect(
@@ -431,13 +429,11 @@ private func waitUntil(
                 return false
             })
         let finished = Mutex(false)
-        let started = ContinuousClock.now
         let refreshTask = Task { @MainActor in
             await store.refresh()
             finished.withLock { $0 = true }
         }
-        #expect(await waitUntil(.seconds(1)) { finished.withLock { $0 } })
-        #expect(ContinuousClock.now - started < .milliseconds(400))
+        #expect(await waitUntil(.seconds(10)) { finished.withLock { $0 } })
         #expect(await waitUntil { store.state == .live })
         store.stop()
         refreshTask.cancel()

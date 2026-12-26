@@ -126,9 +126,9 @@ is an action and what should happen.
 - Sleep and wake the Mac: the session resumes and the agent list refreshes.
 - Put the phone in the background for ten minutes, then return: the app refreshes the
   agent list and transcript.
-- Answer a question on the web while its sheet is open in the app: the sheet says it
-  changed, reloads, keeps your draft and shows its banner; the question answered
-  elsewhere ends as final and says how it ended.
+- Answer or withdraw a question on the web while its sheet is open in the app: the sheet
+  moves to the next question, or closes when none is left. With text typed for it, the
+  page stays and keeps the text.
 - Answer a question group with Accept all recommended: every member is answered at the
   revisions in the drafts, and the button is gone once any member has its own pick or
   comment.

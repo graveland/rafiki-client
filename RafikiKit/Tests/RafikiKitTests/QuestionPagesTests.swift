@@ -277,6 +277,30 @@ import Testing
         #expect(QuestionPages.landing(after: "q2", before: before, after: [other]) == "q4")
     }
 
+    @Test func aQuestionClosedElsewhereGivesWayToTheNextOne() {
+        let first = question(id: "q1", createdAt: at(10))
+        let second = question(id: "q2", createdAt: at(20))
+        let replied = question(id: "q3", turn: "asker", createdAt: at(30))
+        #expect(
+            QuestionPages.departure(
+                of: "q1", before: [first, second], after: [second], hasTypedText: false)
+                == .show("q2"))
+        #expect(
+            QuestionPages.departure(
+                of: "q2", before: [first, second], after: [first], hasTypedText: false)
+                == .show("q1"))
+        #expect(
+            QuestionPages.departure(of: "q1", before: [first], after: [], hasTypedText: false)
+                == .close)
+        #expect(
+            QuestionPages.departure(
+                of: "q1", before: [first, replied], after: [replied], hasTypedText: false)
+                == .close)
+        #expect(
+            QuestionPages.departure(
+                of: "q1", before: [first, second], after: [second], hasTypedText: true) == .stay)
+    }
+
     @Test func nextAfterClosedOffersTheFirstAwaitingPageElseTheFirst() {
         let waiting = question(id: "q2", turn: "asker", createdAt: at(1))
         let awaiting = question(id: "q3", createdAt: at(2))

@@ -119,6 +119,25 @@ public enum QuestionPages {
             .flatMap { QuestionIdentity.id(of: $0) }
     }
 
+    /// What a sheet does when the question it shows is answered or withdrawn elsewhere.
+    public enum Departure: Equatable, Sendable {
+        /// The page stays, because it holds text the operator typed.
+        case stay
+        case show(String)
+        /// Nothing else waits for the operator.
+        case close
+    }
+
+    public static func departure(
+        of closed: String,
+        before: [Rafiki_V1_Question],
+        after: [Rafiki_V1_Question],
+        hasTypedText: Bool
+    ) -> Departure {
+        if hasTypedText { return .stay }
+        return landing(after: closed, before: before, after: after).map(Departure.show) ?? .close
+    }
+
     /// The id of the page offered after a page closed elsewhere: the first page
     /// awaiting the operator, else the first page still listed.
     public static func nextAfterClosed(

@@ -30,6 +30,8 @@ struct QuestionSheet: View {
     @State private var errorText: String?
     @State private var uncertain = false
     @State private var inFlight = false
+    /// When the sheet last changed page by itself.
+    @State private var movedAt = Date.distantPast
     @State private var pendingDiscard: QuestionSheetDiscard?
     @State private var formScrolledOut = false
     @State private var width: CGFloat = 0
@@ -132,6 +134,9 @@ struct QuestionSheet: View {
             .onChange(of: pageKeys, initial: true) { old, new in
                 syncPages(from: old, to: new)
             }
+            .onChange(of: inFlight) { _, inFlight in
+                if !inFlight { syncPages(from: pageKeys, to: pageKeys) }
+            }
             .onChange(of: store.state) { _, state in
                 guard state == .live else { return }
                 syncPages(from: pageKeys, to: pageKeys)
@@ -139,8 +144,9 @@ struct QuestionSheet: View {
     }
 
     /// Keeps the draft of every page and remembers the questions it saw, then
-    /// reacts to the shown question leaving the store. A departure is not
-    /// pulled away: the page stays and says the question closed elsewhere.
+    /// reacts to the shown question leaving the store: the next question takes
+    /// its place, and with none left the sheet closes. While an action is on its
+    /// way its own outcome decides.
     private func syncPages(from old: [String], to new: [String]) {
         if anchorGroup == nil,
             let group = QuestionPages.anchorGroup(
@@ -158,7 +164,7 @@ struct QuestionSheet: View {
         if let item = closed, new.contains(item.id) {
             closed = nil
         }
-        guard closed == nil else { return }
+        guard closed == nil, !inFlight else { return }
         if new.contains(currentID) { return }
         let wasShown = old.contains(currentID) || known[currentID] != nil
         if QuestionPages.closedElsewhere(
@@ -167,8 +173,7 @@ struct QuestionSheet: View {
             wasShown: wasShown,
             isLive: store.state == .live
         ) {
-            closed = QuestionClosed(
-                id: currentID, finalQuestion: nil, message: nil, symbol: "xmark.circle")
+            leaveClosedPage(before: old.compactMap { known[$0] })
             return
         }
         guard !new.isEmpty else { return }
@@ -176,6 +181,44 @@ struct QuestionSheet: View {
         if pages.indices.contains(index), let key = QuestionDisplay.key(of: pages[index]) {
             currentID = key
         }
+    }
+
+    private func leaveClosedPage(before: [Rafiki_V1_Question]) {
+        let left = currentID
+        let typed = QuestionTypedText.parts(drafts: drafts, replies: replies, question: left)
+        switch QuestionPages.departure(
+            of: left, before: before, after: pages, hasTypedText: !typed.isEmpty)
+        {
+        case .stay:
+            closed = QuestionClosed(
+                id: left, finalQuestion: nil, message: nil, symbol: "xmark.circle")
+        case .show(let next):
+            clearNotices()
+            movedAt = .now
+            currentID = next
+            let title = known[left].map(QuestionDisplay.title) ?? "The question"
+            showBriefly("Closed elsewhere: \(title)")
+        case .close:
+            if hasTypedText {
+                closed = QuestionClosed(
+                    id: left, finalQuestion: nil, message: nil, symbol: "xmark.circle")
+            } else {
+                close()
+            }
+        }
+    }
+
+    private func showBriefly(_ text: String) {
+        banner = text
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(4))
+            if banner == text { banner = nil }
+        }
+    }
+
+    /// Whether an answer pressed now may be meant for the page that was just replaced.
+    private var justMoved: Bool {
+        Date.now.timeIntervalSince(movedAt) < 0.7
     }
 
     @ViewBuilder private var platformBody: some View {
@@ -1188,7 +1231,7 @@ struct QuestionSheet: View {
     }
 
     private func sendAnswer(_ question: Rafiki_V1_Question, key: String?, text: String?) {
-        guard isOnline, !inFlight, closed == nil else { return }
+        guard isOnline, !inFlight, !justMoved, closed == nil else { return }
         guard let id = QuestionDisplay.key(of: question) else { return }
         let rev = draft(for: question).rev
         let before = pages
@@ -1240,7 +1283,8 @@ struct QuestionSheet: View {
     }
 
     private func dismissQuestion() {
-        guard isOnline, !inFlight, closed == nil, let question = currentQuestion else { return }
+        guard isOnline, !inFlight, !justMoved, closed == nil, let question = currentQuestion
+        else { return }
         guard let id = QuestionDisplay.key(of: question) else { return }
         let rev = draft(for: question).rev
         let before = pages
@@ -1261,7 +1305,7 @@ struct QuestionSheet: View {
     }
 
     private func acceptRecommended(_ question: Rafiki_V1_Question) {
-        guard isOnline, !inFlight, closed == nil else { return }
+        guard isOnline, !inFlight, !justMoved, closed == nil else { return }
         let round = currentRound(question)
         guard QuestionRoundAcceptance.canOfferAccept(round, drafts: drafts) else { return }
         guard let accept = QuestionRoundAccept.draftAccept(round: round, drafts: drafts)

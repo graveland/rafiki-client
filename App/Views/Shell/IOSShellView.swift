@@ -89,6 +89,7 @@
         private func tabContent<Content: View>(@ViewBuilder content: () -> Content) -> some View {
             shellContent(content: content)
                 .toolbar {
+                    serverItem
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
                             Button("Servers") { shellSheet = .servers }
@@ -99,6 +100,15 @@
                         .accessibilityLabel("Servers and About")
                     }
                 }
+        }
+
+        @ToolbarContentBuilder private var serverItem: some ToolbarContent {
+            if #available(iOS 26, *) {
+                ToolbarItem(placement: .topBarLeading) { ServerPicker(model: model) }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .topBarLeading) { ServerPicker(model: model) }
+            }
         }
 
         @ViewBuilder private var questionsContent: some View {

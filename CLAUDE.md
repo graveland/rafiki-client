@@ -27,7 +27,8 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | Cache | For drawing only; the daemon is always right. Wiped on epoch change, explicit sign-out and server removal, not on token expiry. Files live under `<Caches>/dev.graveland.rafiki`. |
 | Membership is the daemon's | `child_closed`, and a `child_spawned` that adopts children, trigger a new `ListChildren`, which is the authority on membership and parentage. |
 | Change ordering | Apply a later change only when its `seq` is higher than the copy held. |
-| Token handling | The token never appears in a log line, an error message, UserDefaults, a cache file or a URL. No analytics and no network call to any host but the active server's (and, during sign-in, the browser opening the identity provider). |
+| Token handling | The token never appears in a log line, an error message, UserDefaults, a cache file or a URL. No analytics and no network call to any host but the saved servers' (and, during sign-in, the browser opening the identity provider). |
+| Servers that are not open | One `WatchQuestions` stream each and nothing else (`OtherServerQuestions.swift`), closed while the app is suspended. Each token goes only to its own server. |
 | Server address | `https://`, or `http://` to loopback only where allowed (macOS and the iOS simulator). No user info, query or fragment. Changing scheme, host or port drops the token. |
 | Cache after close | After `ServerSession.close` no save and no callback may run; `close` returns only when the last save has finished so a caller can wipe the cache right after it. Expiry never wipes. |
 

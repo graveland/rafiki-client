@@ -155,6 +155,7 @@ struct PendingServerMove {
 final class AppModel {
     let servers: ServerList
     let cache: DiskCache
+    private let otherQuestions = OtherServerQuestions()
 
     private(set) var session: ServerSession?
     private(set) var activeTokenMissing = false
@@ -383,10 +384,12 @@ final class AppModel {
 
     func suspendActive() {
         session?.suspend()
+        otherQuestions.pause()
     }
 
     func resumeActive() {
         session?.resume()
+        otherQuestions.resume()
     }
 
     func activate(_ id: UUID) {
@@ -423,6 +426,16 @@ final class AppModel {
 
     var openQuestionCount: Int {
         session?.questions.openCount ?? 0
+    }
+
+    /// The questions that await an answer on one server, or nil when that is not known.
+    func questionCount(for serverID: UUID) -> Int? {
+        if let session, session.server.id == serverID { return session.questions.openCount }
+        return otherQuestions.count(for: serverID)
+    }
+
+    var totalQuestionCount: Int {
+        servers.servers.reduce(0) { $0 + (questionCount(for: $1.id) ?? 0) }
     }
 
     var shownQuestionID: String? {
@@ -945,7 +958,23 @@ final class AppModel {
     private func withLifecycle<T>(_ operation: @MainActor () async -> T) async -> T {
         await acquireLifecycle()
         defer { releaseLifecycle() }
-        return await operation()
+        let result = await operation()
+        await watchOtherServers()
+        return result
+    }
+
+    /// Follows the questions of every signed-in server but the open one. It runs after
+    /// each change to the servers, because any of them can add or drop one.
+    private func watchOtherServers() async {
+        let targets = servers.servers.compactMap { server -> OtherServerQuestions.Target? in
+            guard server.id != session?.server.id,
+                let token = (try? servers.token(for: server.id)) ?? nil
+            else { return nil }
+            return .init(server: server.id, url: server.url, token: token)
+        }
+        await otherQuestions.watch(targets) { [cache] id in
+            await cache.questions(server: id)?.value ?? []
+        }
     }
 
     private func acquireLifecycle() async {

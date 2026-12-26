@@ -90,16 +90,10 @@ struct TranscriptHostView: View {
             let badge = Button {
                 model.showQuestion(first.id, asker: childID)
             } label: {
-                Text(awaiting.count, format: .number)
-                    .font(.subheadline.bold())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8)
-                    .frame(minWidth: 26, minHeight: 26)
-                    .background(Color.red, in: Capsule())
+                CountBadge(count: awaiting.count)
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(awaiting.count == 1 ? "1 question" : "\(awaiting.count) questions")
             if #available(iOS 26, macOS 26, *) {
                 ToolbarItem(placement: .primaryAction) { badge }
                     .sharedBackgroundVisibility(.hidden)

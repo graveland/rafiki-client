@@ -15,7 +15,7 @@
                         Label("Agents", systemImage: "person.3")
                             .tag(AppModel.SidebarItem.agents(server.id))
                             .contextMenu { actions(for: server) }
-                        QuestionsSidebarRow(count: isActive ? model.openQuestionCount : nil)
+                        QuestionsSidebarRow(count: model.questionCount(for: server.id))
                             .tag(AppModel.SidebarItem.questions(server.id))
                             .contextMenu { actions(for: server) }
                     } header: {
@@ -51,8 +51,8 @@
         }
     }
 
-    /// A server's Questions entry, with the count awaiting an answer. The count is nil for a
-    /// server that is not open.
+    /// A server's Questions entry, with the count awaiting an answer. The count is nil when the
+    /// server could not be asked.
     struct QuestionsSidebarRow: View {
         let count: Int?
 

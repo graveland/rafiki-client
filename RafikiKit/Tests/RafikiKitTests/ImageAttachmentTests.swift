@@ -115,8 +115,14 @@ private func properties(_ data: Data) throws -> [CFString: Any] {
         let composer = try composer(server)
         await composer.attach([try picture(.png, width: 10, height: 10)])
         await composer.submit(.send)
-        #expect(composer.error == "invalid_argument")
+        #expect(composer.outgoing.map(\.state) == [.failed("invalid_argument")])
+        #expect(composer.attachments.isEmpty)
+        composer.edit(composer.outgoing[0].id)
         #expect(composer.attachments.count == 1)
+        await composer.submit(.send)
+        let row = DeliveredRow(id: "m1", isUser: true, text: "", hasImages: true)
+        composer.rowsChanged([row])
+        #expect(composer.outgoing.isEmpty)
     }
 
     @Test func anUnreadableImageIsReportedAndTheRestKept() async throws {

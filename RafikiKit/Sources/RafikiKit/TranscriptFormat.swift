@@ -53,6 +53,13 @@ public enum TranscriptFormat {
         }
     }
 
+    public static func hasImages(_ content: [Rafiki_V1_ContentBlock]) -> Bool {
+        content.contains { block in
+            if case .image? = block.block { return true }
+            return false
+        }
+    }
+
     /// Whether a block gets a row. The daemon puts the time in front of the messages that wake an
     /// agent, as a block of its own. It is for the model and says nothing to a reader.
     public static func isShown(injectedKind: String?) -> Bool {

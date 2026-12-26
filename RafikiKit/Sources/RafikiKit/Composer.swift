@@ -19,8 +19,8 @@ public enum SlashCommand {
     }
 }
 
-/// The message box for one child: the draft, the one send in flight, the stop
-/// and the error of the last attempt.
+/// The message box for one child: the draft, the messages on their way, the stop
+/// and the error of the last attempt to stop or attach.
 @MainActor @Observable
 public final class Composer {
     public enum Action: Sendable {
@@ -35,7 +35,10 @@ public final class Composer {
     public private(set) var attachments: [ImageAttachment] = []
     /// Images being read. Nothing is sent meanwhile, or it would go without them.
     private var preparing = 0
-    public private(set) var isSending: Bool
+    /// The messages the transcript does not show yet, oldest first.
+    public private(set) var outgoing: [OutgoingMessage] = []
+    private var matcher = OutgoingMatcher()
+    @ObservationIgnored private var lastSend: Task<Void, Never>?
     public private(set) var isStopping: Bool
     public private(set) var error: String?
     /// How many messages have been sent, so the transcript can go to the newest one.
@@ -49,7 +52,6 @@ public final class Composer {
         self.client = client
         self.childID = childID
         self.text = ""
-        self.isSending = false
         self.isStopping = false
         self.error = nil
     }
@@ -64,9 +66,9 @@ public final class Composer {
 
     public var isPreparing: Bool { preparing > 0 }
 
-    /// There is text or an image, and nothing is being read or sent.
+    /// There is text or an image, and nothing is being read.
     public var canSend: Bool {
-        !isSending && !isPreparing && (hasText || !attachments.isEmpty)
+        !isPreparing && (hasText || !attachments.isEmpty)
     }
 
     /// Adds images to the draft, in order. One that cannot be read is left out and reported.
@@ -93,29 +95,93 @@ public final class Composer {
         attachments.removeAll { $0.id == id }
     }
 
-    public func submit(_ action: Action) async {
+    /// Moves the draft to `outgoing` and sends it, after the messages before it.
+    /// `lastRow` is the last row of the transcript.
+    public func submit(_ action: Action, lastRow: String? = nil) async {
         guard canSend else { return }
-        let sent = text
-        let images = attachments
-        let mode: Rafiki_V1_SendMode =
-            action == .queue || SlashCommand.isCommand(sent) ? .prompt : .steer
-        isSending = true
+        let message = OutgoingMessage(
+            id: UUID(), text: hasText ? text : "", images: attachments, state: .sending,
+            action: action, after: lastRow)
+        text = ""
+        attachments = []
         error = nil
-        defer { isSending = false }
+        outgoing.append(message)
+        sentCount += 1
+        await deliver(message)
+    }
+
+    /// Sends a failed message again, as the newest one.
+    public func retry(_ id: OutgoingMessage.ID, lastRow: String? = nil) async {
+        guard var message = takeFailed(id) else { return }
+        message.state = .sending
+        message.after = lastRow
+        outgoing.append(message)
+        sentCount += 1
+        await deliver(message)
+    }
+
+    /// Puts a failed message back in the box, in front of what is there.
+    public func edit(_ id: OutgoingMessage.ID) {
+        guard let message = takeFailed(id) else { return }
+        text = [message.text, text].filter { !$0.isEmpty }.joined(separator: "\n")
+        attachments = message.images + attachments
+        requestFocus()
+    }
+
+    public func discard(_ id: OutgoingMessage.ID) {
+        _ = takeFailed(id)
+    }
+
+    /// Takes away the messages the transcript now shows, whatever became of their call.
+    public func rowsChanged(_ rows: [DeliveredRow]) {
+        guard !outgoing.isEmpty else { return }
+        outgoing = matcher.undelivered(outgoing, in: rows)
+    }
+
+    /// Takes away the messages the daemon took more than `age` ago. For an agent that is
+    /// idle: it has read them, and its transcript words them in a way that did not match.
+    public func forgetSent(olderThan age: TimeInterval, now: Date = .now) {
+        outgoing.removeAll { message in
+            guard case .sent(let date) = message.state else { return false }
+            return now.timeIntervalSince(date) >= age
+        }
+    }
+
+    private func takeFailed(_ id: OutgoingMessage.ID) -> OutgoingMessage? {
+        guard let index = outgoing.firstIndex(where: { $0.id == id }),
+            case .failed = outgoing[index].state
+        else { return nil }
+        return outgoing.remove(at: index)
+    }
+
+    private func deliver(_ message: OutgoingMessage) async {
+        let previous = lastSend
+        let send = Task {
+            await previous?.value
+            await self.call(message)
+        }
+        lastSend = send
+        await send.value
+    }
+
+    private func call(_ message: OutgoingMessage) async {
+        let isCommand = SlashCommand.isCommand(message.text)
+        let state: OutgoingMessage.State
         do {
             try await ComposerCalls.send(
-                client: client, childID: childID, mode: mode, text: hasText ? sent : "",
-                images: images)
+                client: client, childID: childID,
+                mode: message.action == .queue || isCommand ? .prompt : .steer,
+                text: message.text, images: message.images)
+            state = .sent(at: .now)
         } catch {
-            self.error = Self.sendFailureMessage(error)
-            return
+            state = .failed(Self.sendFailureMessage(error))
         }
-        sentCount += 1
-        attachments.removeAll { attachment in images.contains { $0.id == attachment.id } }
-        if text == sent {
-            text = ""
-        } else if text.hasPrefix(sent) {
-            text.removeFirst(sent.count)
+        guard let index = outgoing.firstIndex(where: { $0.id == message.id }) else { return }
+        // The daemon carries out a command itself, so no row will show it.
+        if isCommand, case .sent = state {
+            outgoing.remove(at: index)
+        } else {
+            outgoing[index].state = state
         }
     }
 
@@ -142,7 +208,7 @@ public final class Composer {
     private static func sendFailureMessage(_ error: any Error) -> String {
         if let rafiki = error as? RafikiError {
             if isUncertain(rafiki.kind) {
-                return "The message may have been sent. Check the transcript before sending it again."
+                return "This may have been sent. Check the conversation before you retry."
             }
             return rafiki.message
         }

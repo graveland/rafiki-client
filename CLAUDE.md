@@ -14,13 +14,14 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | Where are question rules? | `QuestionForm.swift` and `QuestionPages.swift`; drafts stay in the sheet's own state and every action uses the revision in the draft. |
 | Where is markdown/filtering policy? | `MarkdownRules.swift` and `TranscriptFormat.swift`. Markdown loads no remote image and links open only for `http` and `https`. |
 | Swift language mode? | Swift 6. No `@unchecked Sendable` and no `nonisolated(unsafe)` in new code outside test doubles (`StubServer`, `GatedServer`). |
+| How does the transcript scroll? | A plain `VStack` over a bounded window of rows (`TranscriptWindow.swift`), never a lazy stack: that guesses the heights of rows of very different sizes and can stop on an empty screen. |
 | Text and buttons? | System text styles, never fixed font sizes. Every icon-only button has an accessibility label. |
 
 ## Rules that outlive any one change
 
 | Rule | Detail |
 |---|---|
-| Never retry `Send` | `Send` carries no idempotency key. The app never retries it on its own. A failed send stays in the composer with its error. |
+| Never retry `Send` | `Send` carries no idempotency key. The app never retries it on its own. A failed send stays after the transcript with its error, and the operator retries, edits or deletes it. |
 | Changed question is not retried | An answer or reply refused because the question changed is not retried: reload the question, keep the draft, and say that it changed. |
 | Expiry is not a sign-out | On `unauthenticated` the app asks for sign-in again and keeps the cache and any composer text. |
 | Slash commands | A line starting with a `/command` always goes as `SEND_MODE_PROMPT`. Everything else from Send is `SEND_MODE_STEER`; Queue is `SEND_MODE_PROMPT`. |

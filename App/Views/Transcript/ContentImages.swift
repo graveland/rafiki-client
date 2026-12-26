@@ -126,7 +126,7 @@ private struct ContentImageView: View {
 enum ContentImage {
     /// Decodes `data` with ImageIO, thumbnailed to at most `longestSide` pixels on
     /// the longer side. Nil when the bytes do not decode.
-    static func thumbnail(from data: Data, longestSide: Int = 1600) -> CGImage? {
+    static func thumbnail(from data: Data, longestSide: Int = 1080) -> CGImage? {
         guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
         let options: [CFString: Any] = [
             kCGImageSourceCreateThumbnailFromImageAlways: true,

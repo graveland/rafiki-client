@@ -8,6 +8,8 @@ struct ComposerBar: View {
     let composer: Composer
     let isOnline: Bool
     let showsStop: Bool
+    /// The last row of the transcript, which a sent message follows.
+    var lastRow: String?
     @FocusState private var isFocused: Bool
     @State private var isPickingPhotos = false
     @State private var isPickingFiles = false
@@ -147,7 +149,7 @@ struct ComposerBar: View {
 
     private func send(_ action: Composer.Action) {
         guard isOnline, composer.canSend else { return }
-        Task { await composer.submit(action) }
+        Task { await composer.submit(action, lastRow: lastRow) }
     }
 
     private func handleReturn(_ press: KeyPress) -> KeyPress.Result {

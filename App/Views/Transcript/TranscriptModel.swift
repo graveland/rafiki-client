@@ -10,6 +10,8 @@ protocol TranscriptRowContent: Identifiable, Equatable where ID == String {
     var hasRunningTool: Bool { get }
     var changeKey: String { get }
     var kind: TranscriptBlock.Kind { get }
+    var text: String { get }
+    var hasImages: Bool { get }
 }
 
 /// A transcript block flattened for drawing. It carries the strings and image
@@ -38,6 +40,7 @@ struct DisplayToolCall: Identifiable, Equatable {
 
 extension DisplayBlock: TranscriptRowContent {
     var display: DisplayBlock { self }
+    var hasImages: Bool { !images.isEmpty }
     var hasRunningTool: Bool { toolCalls.contains(where: \.isRunning) }
     var changeKey: String {
         TranscriptFormat.bottomChangeKey(
@@ -47,6 +50,7 @@ extension DisplayBlock: TranscriptRowContent {
 
 extension TranscriptBlock: TranscriptRowContent {
     var display: DisplayBlock { DisplayBlock(self) }
+    var hasImages: Bool { TranscriptFormat.hasImages(content) }
     var hasRunningTool: Bool { toolCalls.contains(where: \.isRunning) }
     var changeKey: String {
         TranscriptFormat.bottomChangeKey(

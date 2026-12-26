@@ -61,7 +61,7 @@ private func accepted() throws -> StubServer.Answer {
         for command in ["/clear", "/compact keep the schema", "/exit", "/model claude-sonnet-5"] {
             composer.text = command
             await composer.submit(.send)
-            #expect(composer.error == nil)
+            #expect(composer.outgoing.isEmpty)
         }
         let requests = try sends(server)
         #expect(requests.count == 4)
@@ -69,16 +69,38 @@ private func accepted() throws -> StubServer.Answer {
         #expect(requests.allSatisfy { $0.blocks.count == 1 })
     }
 
-    @Test func aFailedSendKeepsTheText() async throws {
+    private func failure(_ composer: Composer) -> String? {
+        guard case .failed(let message)? = composer.outgoing.first?.state else { return nil }
+        return message
+    }
+
+    private func row(_ id: String, _ text: String, isUser: Bool = true, hasImages: Bool = false)
+        -> DeliveredRow
+    {
+        DeliveredRow(id: id, isUser: isUser, text: text, hasImages: hasImages)
+    }
+
+    @Test func aFailedMessageWaitsForTheOperator() async throws {
         let server = try await StubServer { _ in
             try .error(403, code: "permission_denied")
         }
         let composer = Composer(client: try client(server), childID: "c1")
         composer.text = "keep me"
         await composer.submit(.send)
-        #expect(composer.text == "keep me")
-        #expect(composer.error == "permission_denied")
-        #expect(composer.canSend)
+        #expect(composer.text.isEmpty)
+        #expect(composer.outgoing.map(\.text) == ["keep me"])
+        #expect(failure(composer) == "permission_denied")
+        composer.forgetSent(olderThan: 0)
+        composer.rowsChanged([row("m1", "do keep me posted")])
+        #expect(composer.outgoing.count == 1)
+        composer.text = "typed since"
+        composer.edit(composer.outgoing[0].id)
+        #expect(composer.text == "keep me\ntyped since")
+        #expect(composer.outgoing.isEmpty)
+        await composer.submit(.send)
+        composer.discard(composer.outgoing[0].id)
+        #expect(composer.outgoing.isEmpty)
+        #expect(composer.text.isEmpty)
     }
 
     @Test func aLostSendSaysItMayHaveArrived() async throws {
@@ -90,10 +112,11 @@ private func accepted() throws -> StubServer.Answer {
             let composer = Composer(client: try client(server), childID: "c1")
             composer.text = "did it land"
             await composer.submit(.send)
-            #expect(composer.text == "did it land")
             #expect(
-                composer.error
-                    == "The message may have been sent. Check the transcript before sending it again.")
+                failure(composer)
+                    == "This may have been sent. Check the conversation before you retry.")
+            composer.rowsChanged([row("m1", "did it land")])
+            #expect(composer.outgoing.isEmpty)
         }
     }
 
@@ -104,10 +127,9 @@ private func accepted() throws -> StubServer.Answer {
         let composer = Composer(client: try client(server), childID: "c1")
         composer.text = "cut off"
         await composer.submit(.send)
-        #expect(composer.text == "cut off")
         #expect(
-            composer.error
-                == "The message may have been sent. Check the transcript before sending it again.")
+            failure(composer)
+                == "This may have been sent. Check the conversation before you retry.")
     }
 
     @Test func aSendIsMadeOnce() async throws {
@@ -117,42 +139,85 @@ private func accepted() throws -> StubServer.Answer {
         await composer.submit(.send)
         try await Task.sleep(for: .milliseconds(300))
         #expect(server.requests.filter { $0.method == "Send" }.count == 1)
-        #expect(composer.text == "once")
+        #expect(composer.outgoing.map(\.text) == ["once"])
     }
 
-    @Test func textTypedDuringASendSurvives() async throws {
-        let typed = Mutex(false)
+    @Test func messagesGoOutInOrderWhileTheNextIsTyped() async throws {
+        let open = Mutex(false)
         let server = try await StubServer { _ in
-            while !typed.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.005) }
+            while !open.withLock({ $0 }) { Thread.sleep(forTimeInterval: 0.005) }
             return try accepted()
         }
         let composer = Composer(client: try client(server), childID: "c1")
         composer.text = "first"
-        let sending = Task { await composer.submit(.send) }
+        let first = Task { await composer.submit(.send) }
         #expect(await waitUntil { server.requests.contains { $0.method == "Send" } })
-        composer.text = "first and second"
-        typed.withLock { $0 = true }
-        await sending.value
-        #expect(composer.text == " and second")
-        #expect(composer.error == nil)
+        #expect(composer.text.isEmpty)
+        #expect(composer.outgoing.map(\.state) == [.sending])
+        composer.text = "second"
+        #expect(composer.canSend)
+        let second = Task { await composer.submit(.send) }
+        #expect(await waitUntil { composer.outgoing.count == 2 })
+        composer.text = "third"
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(try sends(server).count == 1)
+        open.withLock { $0 = true }
+        await first.value
+        await second.value
+        #expect(composer.text == "third")
+        #expect(try sends(server).map { $0.blocks[0].text.text } == ["first", "second"])
+        composer.rowsChanged([row("m1", "first")])
+        #expect(composer.outgoing.map(\.text) == ["second"])
+        composer.forgetSent(olderThan: 3600)
+        #expect(composer.outgoing.count == 1)
+        composer.forgetSent(olderThan: 0)
+        #expect(composer.outgoing.isEmpty)
     }
 
-    @Test func aReplacedClientSendsTheKeptText() async throws {
+    @Test func aRowAccountsForOneMessage() async throws {
+        let server = try await StubServer { _ in try accepted() }
+        let composer = Composer(client: try client(server), childID: "c1")
+        let old = row("m1", "yes")
+        for _ in 0..<2 {
+            composer.text = "yes "
+            await composer.submit(.send, lastRow: "m1")
+        }
+        composer.rowsChanged([old])
+        #expect(composer.outgoing.count == 2)
+        composer.rowsChanged([old, row("m2", "yes", isUser: false), row("m3", "yes")])
+        #expect(composer.outgoing.count == 1)
+        composer.rowsChanged([old, row("m3", "yes")])
+        #expect(composer.outgoing.count == 1)
+        composer.rowsChanged([old, row("m3", "yes"), row("m4", "yes")])
+        #expect(composer.outgoing.isEmpty)
+    }
+
+    @Test func messagesReadTogetherShareARow() async throws {
+        let server = try await StubServer { _ in try accepted() }
+        let composer = Composer(client: try client(server), childID: "c1")
+        for text in ["one thing", "another"] {
+            composer.text = text
+            await composer.submit(.send)
+        }
+        composer.rowsChanged([row("m1", "one thing\nanother")])
+        #expect(composer.outgoing.isEmpty)
+    }
+
+    @Test func aRetryUsesTheReplacedClient() async throws {
         let old = try await StubServer { _ in .proxyError(503) }
         let fresh = try await StubServer { _ in try accepted() }
         let composer = Composer(client: try client(old), childID: "c1")
         composer.text = "kept"
-        await composer.submit(.send)
-        #expect(composer.text == "kept")
-        #expect(composer.error != nil)
+        await composer.submit(.queue)
+        #expect(failure(composer) != nil)
         composer.client = try client(fresh)
-        await composer.submit(.send)
-        #expect(composer.text.isEmpty)
-        #expect(composer.error == nil)
+        await composer.retry(composer.outgoing[0].id)
+        #expect(composer.outgoing.count == 1)
+        #expect(failure(composer) == nil)
         let requests = try sends(fresh)
         #expect(requests.count == 1)
         #expect(requests[0].blocks.first?.text.text == "kept")
-        #expect(requests[0].mode == .steer)
+        #expect(requests[0].mode == .prompt)
     }
 
     @Test func blankTextIsNotSent() async throws {

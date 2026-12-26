@@ -68,8 +68,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     let onResume: () -> Void
 
     @State private var following = true
-    // The edge, not a row at the end: a lazy stack guesses where a row it has not laid out
-    // is, and after a very long message it can stop past the content and show nothing.
+    @State private var window = TranscriptWindow()
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var hasNewMessages = false
     @State private var topVisible = false
@@ -90,6 +89,20 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
         }
     }
 
+    private var ids: [String] { blocks.map(\.id) }
+
+    private var deliveredRows: [DeliveredRow] {
+        blocks.map {
+            DeliveredRow(id: $0.id, isUser: $0.kind == .user, text: $0.text, hasImages: $0.hasImages)
+        }
+    }
+
+    /// Changes when a row is added or replaced. Two ids, because a streamed block can settle in
+    /// the update that starts the next one.
+    private var rowsKey: [String] {
+        ["\(blocks.count)"] + blocks.suffix(2).map(\.id)
+    }
+
     private var bottomFingerprint: String {
         blocks.last?.changeKey ?? ""
     }
@@ -102,7 +115,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
             phaseBanner
             ScrollViewReader { proxy in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 14) {
                         Color.clear
                             .frame(height: 1)
                             .onGeometryChange(for: Bool.self) { geometry in
@@ -111,7 +124,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                                 topVisible = visible
                             }
                         olderRow(using: proxy)
-                        ForEach(blocks) { block in
+                        ForEach(blocks[window.start(in: ids)...]) { block in
                             TranscriptBlockRow(
                                 block: block, childID: childID,
                                 thinking: thinkingMemory,
@@ -122,6 +135,13 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                             )
                             .equatable()
                             .id(block.id)
+                        }
+                        ForEach(composer.outgoing) { message in
+                            OutgoingRow(
+                                message: message, isOnline: isOnline,
+                                retry: { Task { await composer.retry(message.id, lastRow: ids.last) } },
+                                edit: { composer.edit(message.id) },
+                                discard: { composer.discard(message.id) })
                         }
                     }
                     .padding(.vertical, 12)
@@ -139,6 +159,10 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                     if new.isAtBottom {
                         hasNewMessages = false
                     }
+                }
+                .onChange(of: rowsKey, initial: true) { _, _ in
+                    window.rowsChanged(ids, following: following)
+                    composer.rowsChanged(deliveredRows)
                 }
                 .onChange(of: composer.sentCount) { _, _ in
                     following = true
@@ -185,9 +209,16 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                 if isExited {
                     resumeBar
                 } else {
-                    ComposerBar(composer: composer, isOnline: isOnline, showsStop: showsStop)
+                    ComposerBar(
+                        composer: composer, isOnline: isOnline, showsStop: showsStop,
+                        lastRow: ids.last)
                 }
             }
+        }
+        .task(id: "\(isWorking) \(composer.outgoing.count)") {
+            guard !isWorking, !composer.outgoing.isEmpty else { return }
+            try? await Task.sleep(for: .seconds(10))
+            if !Task.isCancelled { composer.forgetSent(olderThan: 8) }
         }
         .onDrop(of: [.image], isTargeted: nil) { providers in
             guard isOnline, !isReadOnly, !isExited else { return false }
@@ -258,13 +289,19 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
         }
     }
 
+    /// Shows older rows above the first one, which stays where it is. The first layout has the
+    /// top in view for a moment, before the list goes to its end, and that asks for nothing.
     private func loadOlderPage(using proxy: ScrollViewProxy) {
-        guard hasOlder, !isLoadingOlder, olderError == nil else { return }
-        let anchor = blocks.first?.id
+        guard !following, !isLoadingOlder, olderError == nil else { return }
+        let anchor = blocks.isEmpty ? nil : ids[window.start(in: ids)]
         Task { @MainActor in
             do {
-                try await loadOlder()
-                olderError = nil
+                if !window.showOlder(ids) {
+                    guard hasOlder else { return }
+                    try await loadOlder()
+                    olderError = nil
+                    _ = window.showOlder(ids)
+                }
                 if let anchor, topVisible {
                     await Task.yield()
                     proxy.scrollTo(anchor, anchor: .top)

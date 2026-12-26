@@ -404,7 +404,7 @@ private func waitUntil(
         let profile = ServerProfile(name: "s", url: server.url)
         let session = try await makeSession(
             server, profile, cache, resumeDelay: .milliseconds(10),
-            saveDelay: .milliseconds(400))
+            saveDelay: .milliseconds(1500))
         session.resume()
         #expect(
             await waitUntil {
@@ -424,7 +424,7 @@ private func waitUntil(
         #expect(session.agents.tree.agent("c4") != nil)
 
         var seen: Set<Date> = []
-        let deadline = ContinuousClock.now + .seconds(5)
+        let deadline = ContinuousClock.now + .seconds(10)
         var saved = false
         while ContinuousClock.now < deadline {
             if let values = try? agentsURL.resourceValues(forKeys: [.contentModificationDateKey]),
@@ -443,7 +443,7 @@ private func waitUntil(
         #expect(saved)
         #expect(seen.count == 1)
         let savedAt = seen.first
-        try? await Task.sleep(for: .milliseconds(300))
+        try? await Task.sleep(for: .milliseconds(1700))
         let later = try? agentsURL.resourceValues(forKeys: [.contentModificationDateKey])
             .contentModificationDate
         #expect(later == savedAt)

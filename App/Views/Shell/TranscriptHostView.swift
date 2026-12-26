@@ -41,6 +41,7 @@ struct TranscriptHostView: View {
             .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
         #endif
         .toolbar {
+            questionsItem
             if let session = model.session, let agent = session.agents.tree.agent(childID),
                 !agent.isNative
             {
@@ -83,6 +84,35 @@ struct TranscriptHostView: View {
             }
         }
     #endif
+
+    @ToolbarContentBuilder private var questionsItem: some ToolbarContent {
+        if let first = awaiting.first {
+            let badge = Button {
+                model.showQuestion(first.id, asker: childID)
+            } label: {
+                Text(awaiting.count, format: .number)
+                    .font(.subheadline.bold())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8)
+                    .frame(minWidth: 26, minHeight: 26)
+                    .background(Color.red, in: Capsule())
+                    .contentShape(Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(awaiting.count == 1 ? "1 question" : "\(awaiting.count) questions")
+            if #available(iOS 26, macOS 26, *) {
+                ToolbarItem(placement: .primaryAction) { badge }
+                    .sharedBackgroundVisibility(.hidden)
+            } else {
+                ToolbarItem(placement: .primaryAction) { badge }
+            }
+        }
+    }
+
+    /// What this agent waits on the operator to answer.
+    private var awaiting: [Rafiki_V1_Question] {
+        QuestionPages.awaiting(from: childID, in: model.session?.questions.questions ?? [])
+    }
 
     private var agentTitle: String {
         model.session?.agents.tree.agent(childID)?.title ?? "Transcript"

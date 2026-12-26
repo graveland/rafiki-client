@@ -46,21 +46,21 @@
                     tabContent {
                         questionsContent
                     }
-                    .sheet(item: $model.shownQuestion) { item in
-                        QuestionSheetHost(
-                            model: model, questionID: item.id,
-                            onOpenAgent: { agentID in
-                                model.closeQuestion()
-                                model.selectAgent(agentID)
-                                tab = .agents
-                            })
-                    }
                 }
                 .tabItem {
                     Label("Questions", systemImage: "questionmark.bubble")
                 }
                 .badge(model.openQuestionCount)
                 .tag(Tab.questions)
+            }
+            .sheet(item: $model.shownQuestion) { item in
+                QuestionSheetHost(
+                    model: model, questionID: item.id, asker: item.asker,
+                    onOpenAgent: { agentID in
+                        model.closeQuestion()
+                        model.selectAgent(agentID)
+                        tab = .agents
+                    })
             }
             .sheet(item: $shellSheet) { sheet in
                 shellSheetView(sheet)

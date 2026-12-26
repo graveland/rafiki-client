@@ -11,6 +11,8 @@ import RafikiSDK
 /// server, never the session that opened it.
 struct ShownQuestion: Identifiable, Equatable {
     let id: String
+    /// The agent whose chat opened it, which limits the sheet to that agent's questions.
+    var asker: String?
 }
 
 /// An open spawn form. Its identity stays while the form lives on the server,
@@ -485,20 +487,20 @@ final class AppModel {
         #endif
     }
 
-    func showQuestion(_ id: String) {
-        requestShowQuestion(id)
+    func showQuestion(_ id: String, asker: String? = nil) {
+        requestShowQuestion(id, asker: asker)
     }
 
     /// Shows a question, asking first when the open sheet holds typed text and
     /// another question would replace it.
-    func requestShowQuestion(_ id: String) {
+    func requestShowQuestion(_ id: String, asker: String? = nil) {
         guard let clean = QuestionAlerts.normalizedID(id) else { return }
         guard shownQuestionID != clean else { return }
         if shownQuestion != nil, shownQuestionHasTypedText {
             pendingQuestionReplacement = clean
             return
         }
-        showQuestionNow(clean)
+        showQuestionNow(clean, asker: asker)
     }
 
     func confirmQuestionReplacement(_ id: String) {
@@ -514,10 +516,10 @@ final class AppModel {
         shownQuestionHasTypedText = hasTypedText
     }
 
-    private func showQuestionNow(_ id: String) {
+    private func showQuestionNow(_ id: String, asker: String? = nil) {
         pendingQuestionReplacement = nil
         shownQuestionHasTypedText = false
-        shownQuestion = ShownQuestion(id: id)
+        shownQuestion = ShownQuestion(id: id, asker: asker)
     }
 
     func closeQuestion() {

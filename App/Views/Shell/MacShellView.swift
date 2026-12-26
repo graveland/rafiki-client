@@ -108,7 +108,7 @@
             }
             .sheet(item: $model.shownQuestion) { item in
                 QuestionSheetHost(
-                    model: model, questionID: item.id,
+                    model: model, questionID: item.id, asker: item.asker,
                     onOpenAgent: { agentID in
                         model.closeQuestion()
                         model.selectAgent(agentID)

@@ -5,6 +5,23 @@ import RafikiSDK
 /// the queue lists open questions. Pure functions over the questions and
 /// drafts, so the views carry none of these decisions.
 public enum QuestionPages {
+    /// The questions `asker` asked, or all of them when it is nil.
+    public static func asked(
+        by asker: String?, in questions: [Rafiki_V1_Question]
+    ) -> [Rafiki_V1_Question] {
+        guard let asker else { return questions }
+        return questions.filter { $0.askedBy == asker }
+    }
+
+    /// The questions `asker` waits on the operator to answer, oldest first.
+    public static func awaiting(
+        from asker: String, in questions: [Rafiki_V1_Question]
+    ) -> [Rafiki_V1_Question] {
+        asked(by: asker, in: questions)
+            .filter(\.awaitingOperator)
+            .sorted(by: QuestionVisibility.ordered)
+    }
+
     /// The group that anchors the pages for `start`: the group remembered from
     /// an earlier read, else the group of the start question when the store
     /// lists it. Nil when the start question is ungrouped or absent.

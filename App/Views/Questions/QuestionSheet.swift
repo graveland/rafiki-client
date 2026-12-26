@@ -13,6 +13,7 @@ import SwiftUI
 struct QuestionSheet: View {
     private let store: QuestionStore
     private let startID: String
+    private let asker: String?
     private let isOnline: Bool
     private let onOpenAgent: (String) -> Void
     private let onClose: () -> Void
@@ -46,6 +47,7 @@ struct QuestionSheet: View {
     init(
         store: QuestionStore,
         startID: String,
+        asker: String? = nil,
         isOnline: Bool,
         onOpenAgent: @escaping (String) -> Void,
         onClose: @escaping () -> Void,
@@ -55,6 +57,7 @@ struct QuestionSheet: View {
         self.store = store
         let start = QuestionDisplay.key(startID) ?? ""
         self.startID = start
+        self.asker = asker
         self.isOnline = isOnline
         self.onOpenAgent = onOpenAgent
         self.onClose = onClose
@@ -67,10 +70,11 @@ struct QuestionSheet: View {
 
     /// The round the start question belongs to, then every other question
     /// awaiting the operator, with the current page kept while the store holds it.
+    /// A sheet opened from a chat stays with the questions of that agent.
     private var pages: [Rafiki_V1_Question] {
         QuestionPages.pages(
             forStart: startID,
-            in: store.questions,
+            in: QuestionPages.asked(by: asker, in: store.questions),
             rememberedGroup: anchorGroup,
             current: currentID
         )

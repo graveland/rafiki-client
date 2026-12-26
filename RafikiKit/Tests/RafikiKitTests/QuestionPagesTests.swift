@@ -55,6 +55,27 @@ import Testing
 
     // MARK: - Pages
 
+    @Test func aChatCountsAndPagesOnlyItsOwnQuestions() {
+        func asked(_ by: String, _ question: Rafiki_V1_Question) -> Rafiki_V1_Question {
+            var question = question
+            question.askedBy = by
+            return question
+        }
+        let questions = [
+            asked("c1", question(id: "replied", turn: "asker", createdAt: at(10))),
+            asked("c2", question(id: "other", createdAt: at(20))),
+            asked("c1", question(id: "newer", createdAt: at(40))),
+            asked("c1", question(id: "older", createdAt: at(30))),
+        ]
+        #expect(keys(QuestionPages.awaiting(from: "c1", in: questions)) == ["older", "newer"])
+        #expect(QuestionPages.awaiting(from: "c3", in: questions).isEmpty)
+        let pages = QuestionPages.pages(
+            forStart: "older", in: QuestionPages.asked(by: "c1", in: questions),
+            rememberedGroup: nil, current: "older")
+        #expect(keys(pages) == ["older", "newer"])
+        #expect(QuestionPages.asked(by: nil, in: questions).count == 4)
+    }
+
     @Test func pagesPutTheRoundFirstThenOtherAwaitingQuestions() {
         let first = question(id: "q1", groupID: "g1", createdAt: at(10))
         let second = question(id: "q2", turn: "asker", groupID: "g1", createdAt: at(20))

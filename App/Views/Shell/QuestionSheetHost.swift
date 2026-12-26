@@ -8,6 +8,7 @@ import SwiftUI
 struct QuestionSheetHost: View {
     @Bindable var model: AppModel
     let questionID: String
+    let asker: String?
     let onOpenAgent: (String) -> Void
     @State private var held: HeldQuestionSession?
 
@@ -35,6 +36,7 @@ struct QuestionSheetHost: View {
                 QuestionSheet(
                     store: store,
                     startID: questionID,
+                    asker: asker,
                     isOnline: shownOnline,
                     onOpenAgent: onOpenAgent,
                     onClose: { model.closeQuestion() },

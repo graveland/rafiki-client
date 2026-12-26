@@ -2,6 +2,11 @@ import RafikiKit
 import RafikiSDK
 import SwiftUI
 
+#if os(macOS)
+    import AppKit
+    import Carbon.HIToolbox
+#endif
+
 /// The sheet that answers a question or a round of questions. Each page is one
 /// question: the answer form, the thread and, when the asker is open, a reply
 /// box. Nothing is retried, and no refusal discards what the operator typed.
@@ -204,10 +209,7 @@ struct QuestionSheet: View {
                 .focusable()
                 .focusEffectDisabled()
                 .focused($rootFocused)
-                .onKeyPress(phases: .down) { press in
-                    handleKeyPress(press)
-                }
-                .onEscape { requestClose() }
+                .onWindowKeyDown { handleKey($0) }
                 .task { rootFocused = true }
                 .onChange(of: focused) { _, target in
                     if target == nil { rootFocused = true }
@@ -469,7 +471,7 @@ struct QuestionSheet: View {
 
     private func canAnswer(_ question: Rafiki_V1_Question) -> Bool {
         guard isOnline, !inFlight else { return false }
-        return draft(for: question).payload != nil
+        return payload(for: question) != nil
     }
 
     private var canAnswerCurrent: Bool {
@@ -553,7 +555,7 @@ struct QuestionSheet: View {
             if pages.count > 1 { parts.append("⌘←/→ page") }
             if !question.options.isEmpty { parts.append("⌘1-9 answer") }
             parts.append("⌘0 other")
-            if draft(for: question).payload != nil { parts.append("⌘⏎ send") }
+            if payload(for: question) != nil { parts.append("⌘⏎ send") }
             return parts.joined(separator: " · ")
         }
     #endif
@@ -1097,61 +1099,79 @@ struct QuestionSheet: View {
     // MARK: - Command shortcuts
 
     #if os(macOS)
-        private func handleKeyPress(_ press: KeyPress) -> KeyPress.Result {
-            if QuestionSheetLogic.isPageChord(QuestionModifiers(press.modifiers)),
-                press.key == .leftArrow || press.key == .rightArrow
-            {
-                guard closed == nil, let position = currentIndex else { return .ignored }
-                guard
-                    let target = QuestionSheetLogic.pageMove(
-                        press.key == .leftArrow ? -1 : 1,
-                        index: position,
-                        count: pages.count,
-                        inFlight: inFlight
-                    )
-                else { return .ignored }
-                go(to: target)
-                return .handled
+        /// Every shortcut is a chord with Command, so it means the same from a text field as from
+        /// the options. Returns whether the key was used.
+        private func handleKey(_ event: NSEvent) -> Bool {
+            let modifiers = QuestionModifiers(event.modifierFlags)
+            let code = Int(event.keyCode)
+            if code == kVK_Escape, modifiers.isEmpty {
+                requestClose()
+                return true
             }
-            guard press.modifiers == .command else { return .ignored }
-            guard closed == nil, let question = currentQuestion else { return .ignored }
-            if press.key == .return {
-                guard
-                    let payload = QuestionSheetLogic.submitPress(
-                        draft: draft(for: question),
-                        inFlight: inFlight || !isOnline
-                    )
-                else { return .ignored }
-                sendAnswer(question, key: payload.key, text: payload.text)
-                return .handled
+            if code == kVK_LeftArrow || code == kVK_RightArrow {
+                let text = (event.window?.firstResponder as? NSText)?.string ?? ""
+                guard QuestionSheetLogic.pages(with: modifiers, whileEditingText: !text.isEmpty) else {
+                    return false
+                }
+                if closed == nil, let position = currentIndex,
+                    let target = pageTarget(from: position, by: code == kVK_LeftArrow ? -1 : 1)
+                {
+                    go(to: target)
+                }
+                return true
             }
-            guard let character = press.characters.first,
+            guard modifiers == .command, closed == nil, let question = currentQuestion else {
+                return false
+            }
+            if code == kVK_Return || code == kVK_ANSI_KeypadEnter {
+                if let payload = QuestionSheetLogic.submitPress(
+                    draft: draft(for: question), reply: replyText(for: question),
+                    inFlight: inFlight || !isOnline)
+                {
+                    sendAnswer(question, key: payload.key, text: payload.text)
+                }
+                return true
+            }
+            guard let character = event.charactersIgnoringModifiers?.first,
                 let digit = QuestionAnswerForm.digit(character)
-            else { return .ignored }
+            else { return false }
             switch QuestionSheetLogic.digitPress(
                 digit,
                 optionsCount: question.options.count,
                 inFlight: inFlight
             ) {
             case .answer(let number):
-                guard isOnline, question.options.indices.contains(number - 1) else { return .ignored }
+                guard isOnline, question.options.indices.contains(number - 1) else { return false }
                 let option = question.options[number - 1]
-                guard let payload = draft(for: question).payload(forOption: option.key) else {
-                    return .ignored
-                }
+                guard
+                    let payload = draft(for: question).payload(
+                        for: .option(option.key), reply: replyText(for: question))
+                else { return false }
                 sendAnswer(question, key: payload.key, text: payload.text)
-                return .handled
-            case .focusOther:
+                return true
+            case .other:
+                if isOnline,
+                    let payload = draft(for: question).payload(
+                        for: .other, reply: replyText(for: question))
+                {
+                    sendAnswer(question, key: payload.key, text: payload.text)
+                    return true
+                }
                 updateDraft(question) { $0.choose(.other) }
                 focused = QuestionDisplay.key(of: question).map(QuestionFocus.other)
-                return .handled
+                return true
             case .none:
-                return .ignored
+                return false
             }
         }
     #endif
 
     // MARK: - Actions
+
+    /// The answer as it stands, with everything typed on the page.
+    private func payload(for question: Rafiki_V1_Question) -> QuestionAnswerBody? {
+        draft(for: question).payload(reply: replyText(for: question))
+    }
 
     private func answerCurrent() {
         guard let question = currentQuestion else { return }
@@ -1159,7 +1179,7 @@ struct QuestionSheet: View {
     }
 
     private func sendAnswer(_ question: Rafiki_V1_Question) {
-        guard let payload = draft(for: question).payload else { return }
+        guard let payload = payload(for: question) else { return }
         sendAnswer(question, key: payload.key, text: payload.text)
     }
 
@@ -1174,7 +1194,7 @@ struct QuestionSheet: View {
         Task { @MainActor in
             do {
                 try await store.answer(id: id, rev: rev, key: key ?? "", text: text ?? "")
-                clearSentAnswer(id: id, key: key)
+                clearSentAnswer(id: id)
                 advance(after: id, before: before, ending: .answered)
             } catch let failure as QuestionActionError {
                 handleSingleFailure(failure, sentRev: rev)
@@ -1185,9 +1205,10 @@ struct QuestionSheet: View {
         }
     }
 
-    private func clearSentAnswer(id: String, key: String?) {
+    private func clearSentAnswer(id: String) {
+        replies[id] = ""
         guard var draft = drafts[id] else { return }
-        draft.clearSentAnswer(key: key)
+        draft.clearSentAnswer()
         drafts[id] = draft
     }
 
@@ -1343,19 +1364,18 @@ struct QuestionSheet: View {
     }
 }
 
-/// The modifier set `QuestionSheetLogic.isPageChord` reads, built from the
-/// SwiftUI event modifiers of a key press.
-extension QuestionModifiers {
-    fileprivate init(_ modifiers: EventModifiers) {
-        var value = QuestionModifiers()
-        if modifiers.contains(.command) { value.insert(.command) }
-        if modifiers.contains(.option) { value.insert(.option) }
-        if modifiers.contains(.shift) { value.insert(.shift) }
-        if modifiers.contains(.control) { value.insert(.control) }
-        if modifiers.contains(.numericPad) { value.insert(.numericPad) }
-        self = value
+#if os(macOS)
+    extension QuestionModifiers {
+        /// The chord alone: an arrow key also reports the numeric pad.
+        fileprivate init(_ flags: NSEvent.ModifierFlags) {
+            self = []
+            if flags.contains(.command) { insert(.command) }
+            if flags.contains(.option) { insert(.option) }
+            if flags.contains(.shift) { insert(.shift) }
+            if flags.contains(.control) { insert(.control) }
+        }
     }
-}
+#endif
 
 private enum QuestionFocus: Hashable {
     case comment(String)

@@ -53,12 +53,15 @@ deploy: deploy-macos deploy-ios
 deploy-ios: upload
 	@echo "Uploaded. TestFlight shows the build once Apple has processed it."
 
-deploy-macos: archive-macos ## Install in /Applications on this Mac and open it.
+deploy-macos: archive-macos ## Build, install in /Applications and (re)start it on this Mac.
 	@APP=build/Rafiki-macOS.xcarchive/Products/Applications/Rafiki.app; \
+	RUNNING='/Rafiki\.app/Contents/MacOS/Rafiki'; \
 	[ -d "$$APP" ] || { echo "$$APP is not in the archive"; exit 1; }; \
-	pkill -f '^$(INSTALL_PATH)/' || true; \
-	sleep 1; \
-	rm -rf "$(INSTALL_PATH)" && cp -R "$$APP" "$(INSTALL_PATH)" && open "$(INSTALL_PATH)"
+	pkill -f "$$RUNNING"; \
+	for _ in $$(seq 50); do pgrep -f "$$RUNNING" >/dev/null || break; sleep 0.1; done; \
+	pkill -9 -f "$$RUNNING"; \
+	rm -rf "$(INSTALL_PATH)" && cp -R "$$APP" "$(INSTALL_PATH)" && open "$(INSTALL_PATH)" && \
+	echo "Started $(INSTALL_PATH), build $(BUILD)"
 
 sideload: archive ## Install a release build on a connected phone, without TestFlight.
 	$(MAKE) sideload-fast

@@ -128,8 +128,8 @@ public enum QuestionAnswerForm {
     public enum DigitAction: Equatable, Sendable {
         /// Answer with the option at this one-based number.
         case answer(option: Int)
-        /// Select Other and put the cursor in its text.
-        case focusOther
+        /// Answer with the operator's own words, or go to that field when there are none.
+        case other
         case none
     }
 
@@ -169,28 +169,32 @@ public enum QuestionAnswerForm {
         return .option(recommended)
     }
 
-    /// The answer the form holds, or nil while nothing can be sent. A picked
-    /// option answers with its key and carries the comment when there is one;
-    /// Other answers with the typed text alone, and is refused while that text
-    /// is blank because the text is the answer.
+    /// The answer the form holds, or nil while nothing can be sent. Everything typed goes with
+    /// it, the picked row's own text first, so no answer leaves words behind. Other is refused
+    /// while nothing is typed, because the text is the answer.
     ///
     /// Whitespace is only used to decide emptiness: the operator's text and the
     /// agent's option key are sent as typed.
     public static func answerPayload(
         selection: Selection?,
         comment: String,
-        otherText: String
+        otherText: String,
+        reply: String = ""
     ) -> QuestionAnswerBody? {
+        func typed(_ parts: String...) -> String? {
+            let kept = parts.filter {
+                !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            }
+            return kept.isEmpty ? nil : kept.joined(separator: "\n\n")
+        }
         switch selection {
         case .option(let key):
             let isBlank = key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             guard !isBlank else { return nil }
-            let hasComment = !comment.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            return QuestionAnswerBody(key: key, text: hasComment ? comment : nil)
+            return QuestionAnswerBody(key: key, text: typed(comment, otherText, reply))
         case .other:
-            let isBlank = otherText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            guard !isBlank else { return nil }
-            return QuestionAnswerBody(key: nil, text: otherText)
+            guard let text = typed(otherText, comment, reply) else { return nil }
+            return QuestionAnswerBody(key: nil, text: text)
         case nil:
             return nil
         }
@@ -208,7 +212,7 @@ public enum QuestionAnswerForm {
         _ digit: Int,
         optionsCount: Int
     ) -> DigitAction {
-        if digit == otherNumber { return .focusOther }
+        if digit == otherNumber { return .other }
         guard (1...9).contains(digit), digit <= optionsCount else { return .none }
         return .answer(option: digit)
     }
@@ -350,23 +354,20 @@ public struct QuestionDraft: Equatable, Sendable {
 
     /// The answer body the form would send, or nil while nothing is ready. A
     /// pick the current revision dropped cannot be sent, so it answers nil.
-    public var payload: QuestionAnswerBody? {
+    ///
+    /// `reply` is the text waiting in the question's reply box.
+    public func payload(reply: String) -> QuestionAnswerBody? {
         guard unavailableKey == nil else { return nil }
-        return QuestionAnswerForm.answerPayload(
-            selection: selection,
-            comment: comment,
-            otherText: otherText
-        )
+        return payload(for: selection, reply: reply)
     }
 
-    /// The answer a shortcut sends for `key`: that option with this question's
-    /// comment, exactly as the Answer button would send it.
-    public func payload(forOption key: String) -> QuestionAnswerBody? {
+    /// The answer a shortcut sends for `selection`, exactly as the Answer button would send it
+    /// with that row picked.
+    public func payload(
+        for selection: QuestionAnswerForm.Selection?, reply: String
+    ) -> QuestionAnswerBody? {
         QuestionAnswerForm.answerPayload(
-            selection: .option(key),
-            comment: comment,
-            otherText: ""
-        )
+            selection: selection, comment: comment, otherText: otherText, reply: reply)
     }
 
     /// Pick a row, clearing any pick the last stale revision made unavailable.
@@ -450,7 +451,6 @@ public struct QuestionModifiers: OptionSet, Sendable, Equatable {
     public static let option = QuestionModifiers(rawValue: 1 << 1)
     public static let shift = QuestionModifiers(rawValue: 1 << 2)
     public static let control = QuestionModifiers(rawValue: 1 << 3)
-    public static let numericPad = QuestionModifiers(rawValue: 1 << 4)
 }
 
 /// The pure choices the sheet makes about its pages.
@@ -483,16 +483,17 @@ public enum QuestionSheetLogic {
     /// is nothing to send or an action is in flight.
     public static func submitPress(
         draft: QuestionDraft,
+        reply: String,
         inFlight: Bool
     ) -> QuestionAnswerBody? {
         guard !inFlight else { return nil }
-        return draft.payload
+        return draft.payload(reply: reply)
     }
 
-    /// Whether the modifiers are a paging chord, `⌘` or `⌥⌘`.
-    public static func isPageChord(_ modifiers: QuestionModifiers) -> Bool {
-        let chord = modifiers.intersection([.command, .option, .shift, .control])
-        return chord == .command || chord == [.command, .option]
+    /// Whether an arrow with these modifiers changes the question. `⌘` does unless a text field
+    /// holds text, where it moves the cursor to the end of the line. `⌥⌘` always does.
+    public static func pages(with modifiers: QuestionModifiers, whileEditingText hasText: Bool) -> Bool {
+        modifiers == [.command, .option] || (modifiers == .command && !hasText)
     }
 
     /// The page a command-arrow moves to: one step in `direction` (-1 or 1), or

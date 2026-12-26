@@ -452,39 +452,11 @@ import Testing
         #expect(QuestionTypedText.parts(drafts: drafts, replies: replies, question: " ").isEmpty)
     }
 
-    @Test func clearingTheSentFieldLeavesUnsentTextInPlace() {
-        let question = question(
-            id: "q1",
-            recommended: "a",
-            options: [option("a", "First")]
-        )
-
-        var sentComment = QuestionDraft(question: question)
-        sentComment.comment = "already sent"
-        sentComment.clearSentAnswer(key: "a")
-        #expect(sentComment.comment.isEmpty)
-        #expect(!QuestionTypedText.hasAny(drafts: ["q1": sentComment], replies: [:]))
-
-        var sentOther = QuestionDraft(question: question)
-        sentOther.otherText = "already sent"
-        sentOther.clearSentAnswer(key: nil)
-        #expect(sentOther.otherText.isEmpty)
-        #expect(!QuestionTypedText.hasAny(drafts: ["q1": sentOther], replies: [:]))
-
-        var besideSentOption = QuestionDraft(question: question)
-        besideSentOption.comment = "already sent"
-        besideSentOption.otherText = "still unsent"
-        besideSentOption.clearSentAnswer(key: "a")
-        #expect(besideSentOption.comment.isEmpty)
-        #expect(besideSentOption.otherText == "still unsent")
-        #expect(QuestionTypedText.hasAny(drafts: ["q1": besideSentOption], replies: [:]))
-
-        var besideSentOther = QuestionDraft(question: question)
-        besideSentOther.otherText = "already sent"
-        besideSentOther.comment = "still unsent"
-        besideSentOther.clearSentAnswer(key: nil)
-        #expect(besideSentOther.otherText.isEmpty)
-        #expect(besideSentOther.comment == "still unsent")
-        #expect(QuestionTypedText.hasAny(drafts: ["q1": besideSentOther], replies: [:]))
+    @Test func aSentAnswerLeavesNoTextBehind() {
+        var draft = QuestionDraft(question: question(id: "q1", options: [option("a", "First")]))
+        draft.comment = "sent"
+        draft.otherText = "sent too"
+        draft.clearSentAnswer()
+        #expect(!QuestionTypedText.hasAny(drafts: ["q1": draft], replies: [:]))
     }
 }

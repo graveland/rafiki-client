@@ -178,7 +178,7 @@ import Testing
     @Test func aPickedOptionAnswersWithItsKeyAndTheCommentAsTyped() {
         #expect(
             QuestionAnswerForm.answerPayload(
-                selection: .option("b"), comment: "  prefer b  ", otherText: "unused")
+                selection: .option("b"), comment: "  prefer b  ", otherText: "")
                 == QuestionAnswerBody(key: "b", text: "  prefer b  "))
         #expect(
             QuestionAnswerForm.answerPayload(
@@ -189,7 +189,7 @@ import Testing
     @Test func otherAnswersWithItsTextAsTypedAndNoKey() {
         #expect(
             QuestionAnswerForm.answerPayload(
-                selection: .other, comment: "a comment", otherText: "  port 8080  ")
+                selection: .other, comment: "", otherText: "  port 8080  ")
                 == QuestionAnswerBody(key: nil, text: "  port 8080  "))
         #expect(
             QuestionAnswerForm.answerPayload(
@@ -200,7 +200,7 @@ import Testing
     @Test func otherWithBlankTextIsRefused() {
         #expect(
             QuestionAnswerForm.answerPayload(
-                selection: .other, comment: "a comment", otherText: "  ") == nil)
+                selection: .other, comment: " ", otherText: "  ") == nil)
         #expect(
             QuestionAnswerForm.answerPayload(selection: .other, comment: "", otherText: "")
                 == nil)
@@ -256,8 +256,8 @@ import Testing
     }
 
     @Test func commandZeroFocusesOther() {
-        #expect(QuestionAnswerForm.digitAction(0, optionsCount: 3) == .focusOther)
-        #expect(QuestionAnswerForm.digitAction(0, optionsCount: 0) == .focusOther)
+        #expect(QuestionAnswerForm.digitAction(0, optionsCount: 3) == .other)
+        #expect(QuestionAnswerForm.digitAction(0, optionsCount: 0) == .other)
     }
 
     @Test func shortcutLabelNamesTheChordWhereThereIsOne() {
@@ -399,7 +399,33 @@ import Testing
                 options: [option("a", "First"), option("b", "Second")]))
         draft.comment = "2"
         #expect(
-            draft.payload(forOption: "b") == QuestionAnswerBody(key: "b", text: "2"))
+            draft.payload(for: .option("b"), reply: "") == QuestionAnswerBody(key: "b", text: "2"))
+    }
+
+    @Test func everyAnswerCarriesEverythingTyped() {
+        var draft = QuestionDraft(
+            question: question(
+                rev: 1, recommended: "a",
+                options: [option("a", "First"), option("b", "Second")]))
+        draft.comment = "note"
+        draft.otherText = "own words"
+        #expect(
+            draft.payload(for: .option("b"), reply: "aside")
+                == QuestionAnswerBody(key: "b", text: "note\n\nown words\n\naside"))
+        #expect(
+            draft.payload(for: .other, reply: "aside")
+                == QuestionAnswerBody(key: nil, text: "own words\n\nnote\n\naside"))
+        #expect(
+            QuestionSheetLogic.submitPress(draft: draft, reply: "aside", inFlight: false)
+                == QuestionAnswerBody(key: "a", text: "note\n\nown words\n\naside"))
+    }
+
+    @Test func aReplyAloneIsAnAnswerInYourOwnWords() {
+        let draft = QuestionDraft(question: question(rev: 1, recommended: "", options: []))
+        #expect(
+            draft.payload(for: .other, reply: "just do it")
+                == QuestionAnswerBody(key: nil, text: "just do it"))
+        #expect(draft.payload(for: .other, reply: " \n") == nil)
     }
 
     @Test func aShortcutAnswerWithNoCommentSendsNoText() {
@@ -408,10 +434,10 @@ import Testing
                 rev: 1, recommended: "a",
                 options: [option("a", "First"), option("b", "Second")]))
         #expect(
-            draft.payload(forOption: "b") == QuestionAnswerBody(key: "b", text: nil))
+            draft.payload(for: .option("b"), reply: "") == QuestionAnswerBody(key: "b", text: nil))
         draft.comment = "  \n "
         #expect(
-            draft.payload(forOption: "b") == QuestionAnswerBody(key: "b", text: nil))
+            draft.payload(for: .option("b"), reply: "") == QuestionAnswerBody(key: "b", text: nil))
     }
 
     @Test func draftPreselectsTheRecommendedOption() {
@@ -420,14 +446,14 @@ import Testing
                 rev: 2, recommended: "b",
                 options: [option("a", "First"), option("b", "Second")]))
         #expect(draft.selection == .option("b"))
-        #expect(draft.payload == QuestionAnswerBody(key: "b", text: nil))
+        #expect(draft.payload(reply: "") == QuestionAnswerBody(key: "b", text: nil))
         #expect(draft.rev == 2)
     }
 
     @Test func draftWithoutARecommendationStartsUnpicked() {
         let draft = QuestionDraft(question: question(options: [option("a", "First")]))
         #expect(draft.selection == nil)
-        #expect(draft.payload == nil)
+        #expect(draft.payload(reply: "") == nil)
     }
 
     @Test func recommendationThatNamesNoOptionIsNotPreselected() {
@@ -439,7 +465,7 @@ import Testing
     @Test func freeTextQuestionStartsUnpicked() {
         let draft = QuestionDraft(question: question(rev: 4))
         #expect(draft.selection == nil)
-        #expect(draft.payload == nil)
+        #expect(draft.payload(reply: "") == nil)
     }
 
     @Test func pickedOptionCarriesTheCommentAsTyped() {
@@ -447,7 +473,7 @@ import Testing
         draft.selection = .option("a")
         draft.comment = "  the second one is stale  "
         #expect(
-            draft.payload
+            draft.payload(reply: "")
                 == QuestionAnswerBody(key: "a", text: "  the second one is stale  "))
     }
 
@@ -455,14 +481,14 @@ import Testing
         var draft = QuestionDraft(question: question(rev: 2, options: [option("a", "First")]))
         draft.selection = .option("a")
         draft.comment = "   "
-        #expect(draft.payload == QuestionAnswerBody(key: "a", text: nil))
+        #expect(draft.payload(reply: "") == QuestionAnswerBody(key: "a", text: nil))
     }
 
     @Test func otherTextIsTheAnswerAsTypedAndCarriesNoKey() {
         var draft = QuestionDraft(question: question(rev: 4))
         draft.selection = .other
         draft.otherText = "  port 8080  "
-        #expect(draft.payload == QuestionAnswerBody(key: nil, text: "  port 8080  "))
+        #expect(draft.payload(reply: "") == QuestionAnswerBody(key: nil, text: "  port 8080  "))
     }
 
     @Test func otherWithoutTextCannotBeAnswered() {
@@ -470,9 +496,9 @@ import Testing
             question: question(rev: 4, recommended: "a", options: [option("a", "First")]))
         draft.selection = .other
         draft.otherText = "   "
-        #expect(draft.payload == nil)
+        #expect(draft.payload(reply: "") == nil)
         draft.otherText = "port 8080"
-        #expect(draft.payload != nil)
+        #expect(draft.payload(reply: "") != nil)
     }
 
     @Test func staleKeepsAnExplicitUnavailableSelection() {
@@ -490,11 +516,11 @@ import Testing
         #expect(draft.unavailableKey == "b")
         #expect(draft.comment == "prefer the second")
         #expect(draft.rev == 5)
-        #expect(draft.payload == nil)
+        #expect(draft.payload(reply: "") == nil)
 
         draft.choose(.option("a"))
         #expect(draft.unavailableKey == nil)
-        #expect(draft.payload == QuestionAnswerBody(key: "a", text: "prefer the second"))
+        #expect(draft.payload(reply: "") == QuestionAnswerBody(key: "a", text: "prefer the second"))
     }
 
     @Test func bannerIsPlainWhenTheWatchAlreadyAdvancedTheDraft() {
@@ -518,7 +544,7 @@ import Testing
         #expect(draft.selection == .option("a"))
         #expect(draft.comment == "note")
         #expect(draft.rev == 3)
-        #expect(draft.payload == QuestionAnswerBody(key: "a", text: "note"))
+        #expect(draft.payload(reply: "") == QuestionAnswerBody(key: "a", text: "note"))
     }
 
     @Test func staleKeepsTheOtherTextAtTheNewRevision() {
@@ -528,7 +554,7 @@ import Testing
         draft.apply(stale: question(rev: 9))
         #expect(draft.selection == .other)
         #expect(draft.rev == 9)
-        #expect(draft.payload == QuestionAnswerBody(key: nil, text: "yes, do it"))
+        #expect(draft.payload(reply: "") == QuestionAnswerBody(key: nil, text: "yes, do it"))
     }
 
     @Test func bannerNamesBothRevisions() {
@@ -578,13 +604,12 @@ import Testing
         #expect(QuestionSheetLogic.startIndex(in: [], start: "gone") == 0)
     }
 
-    @Test func anArrowKeysNumericPadFlagDoesNotHideThePagingChord() {
-        #expect(QuestionSheetLogic.isPageChord(.command))
-        #expect(QuestionSheetLogic.isPageChord([.command, .numericPad]))
-        #expect(QuestionSheetLogic.isPageChord([.command, .option, .numericPad]))
-        #expect(QuestionSheetLogic.isPageChord([.numericPad]) == false)
-        #expect(QuestionSheetLogic.isPageChord([.command, .shift, .numericPad]) == false)
-        #expect(QuestionSheetLogic.isPageChord([.command, .control]) == false)
+    @Test func commandArrowsPageUnlessTheyWouldMoveTheCursorInText() {
+        #expect(QuestionSheetLogic.pages(with: .command, whileEditingText: false))
+        #expect(!QuestionSheetLogic.pages(with: .command, whileEditingText: true))
+        #expect(QuestionSheetLogic.pages(with: [.command, .option], whileEditingText: true))
+        #expect(!QuestionSheetLogic.pages(with: [], whileEditingText: false))
+        #expect(!QuestionSheetLogic.pages(with: [.command, .shift], whileEditingText: false))
     }
 
     @Test func commandArrowsMoveOnePageAndStopAtTheEnds() {
@@ -601,7 +626,7 @@ import Testing
             QuestionSheetLogic.digitPress(2, optionsCount: 3, inFlight: false)
                 == .answer(option: 2))
         #expect(
-            QuestionSheetLogic.digitPress(0, optionsCount: 3, inFlight: false) == .focusOther)
+            QuestionSheetLogic.digitPress(0, optionsCount: 3, inFlight: false) == .other)
         #expect(QuestionSheetLogic.digitPress(9, optionsCount: 3, inFlight: false) == .none)
     }
 
@@ -611,7 +636,7 @@ import Testing
         let draft = QuestionDraft(
             question: question(
                 rev: 1, recommended: "a", options: [option("a", "First")]))
-        #expect(QuestionSheetLogic.submitPress(draft: draft, inFlight: true) == nil)
+        #expect(QuestionSheetLogic.submitPress(draft: draft, reply: "", inFlight: true) == nil)
     }
 
     @Test func commandReturnSendsTheFormAsItStands() {
@@ -619,25 +644,26 @@ import Testing
         var draft = QuestionDraft(
             question: question(rev: 1, recommended: "b", options: options))
         #expect(
-            QuestionSheetLogic.submitPress(draft: draft, inFlight: false)
+            QuestionSheetLogic.submitPress(draft: draft, reply: "", inFlight: false)
                 == QuestionAnswerBody(key: "b", text: nil))
 
         draft.choose(.option("a"))
         draft.comment = "why"
         #expect(
-            QuestionSheetLogic.submitPress(draft: draft, inFlight: false)
+            QuestionSheetLogic.submitPress(draft: draft, reply: "", inFlight: false)
                 == QuestionAnswerBody(key: "a", text: "why"))
 
         draft.choose(.other)
-        #expect(QuestionSheetLogic.submitPress(draft: draft, inFlight: false) == nil)
+        draft.comment = ""
+        #expect(QuestionSheetLogic.submitPress(draft: draft, reply: "", inFlight: false) == nil)
         draft.otherText = "6"
         #expect(
-            QuestionSheetLogic.submitPress(draft: draft, inFlight: false)
+            QuestionSheetLogic.submitPress(draft: draft, reply: "", inFlight: false)
                 == QuestionAnswerBody(key: nil, text: "6"))
 
         let none = QuestionDraft(
             question: question(rev: 1, recommended: "", options: options))
-        #expect(QuestionSheetLogic.submitPress(draft: none, inFlight: false) == nil)
+        #expect(QuestionSheetLogic.submitPress(draft: none, reply: "", inFlight: false) == nil)
     }
 
     @Test func returnSendsUnlessShiftIsHeld() {

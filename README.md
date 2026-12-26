@@ -36,7 +36,7 @@ and spawn new agents.
 | `make build-macos` | `xcodebuild` for a generic macOS destination, unsigned |
 | `make build-ios` | `xcodebuild` for a generic iOS destination, unsigned |
 | `make deploy-ios` | Release build for the phone, uploaded to TestFlight |
-| `make deploy-macos` | Release build installed in `/Applications` on this Mac and opened |
+| `make deploy-macos` | Release build installed in `/Applications` on this Mac, then started or restarted |
 | `make deploy` | Both |
 | `make sideload` | Release build on a connected phone, without TestFlight |
 | `make icon` | Redraws the app icon from `scripts/icon.swift` |
@@ -99,9 +99,10 @@ does not come back signed in, paste a token from `rafiki token mint` instead.
 | Shift-Command-Period | Stop the agent |
 | Shift-Command-Delete | Close the agent |
 | Escape | Close the question or form |
-| Command-1 to Command-9, Command-0 | In a question: answer with that option, or write another answer |
-| Command-Return | In a question: send the answer |
-| Command-Left, Command-Right | In a question: previous or next question |
+| Command-1 to Command-9 | In a question: answer with that option |
+| Command-0 | In a question: answer in your own words, or go to that field when it is empty |
+| Command-Return | In a question: answer with the selected option. Every answer carries all the text typed for the question |
+| Command-Left, Command-Right | In a question: previous or next question. In a field with text they move the cursor; add Option to change question from there too |
 
 ## O.2 checklist on a real daemon
 

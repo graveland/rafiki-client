@@ -211,15 +211,10 @@ public enum QuestionTypedText {
 }
 
 extension QuestionDraft {
-    /// Blanks the field a successful answer sent: the comment when `key` names
-    /// an option, the Other text when `key` is nil. An unsent field beside the
-    /// sent one stays.
-    public mutating func clearSentAnswer(key: String?) {
-        if key == nil {
-            otherText = ""
-        } else {
-            comment = ""
-        }
+    /// Blanks the text a successful answer sent, which is all of it.
+    public mutating func clearSentAnswer() {
+        comment = ""
+        otherText = ""
     }
 }
 

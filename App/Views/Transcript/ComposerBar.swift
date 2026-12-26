@@ -7,7 +7,6 @@ struct ComposerBar: View {
     let composer: Composer
     let isOnline: Bool
     let showsStop: Bool
-    @State private var selection: TextSelection?
     @FocusState private var isFocused: Bool
 
     var body: some View {
@@ -20,7 +19,7 @@ struct ComposerBar: View {
                     .textSelection(.enabled)
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField("Message", text: $bindable.text, selection: $selection, axis: .vertical)
+                TextField("Message", text: $bindable.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.body)
                     .lineLimit(1...6)
@@ -80,19 +79,6 @@ struct ComposerBar: View {
         Task { await composer.submit(action) }
     }
 
-    /// A multi-line text field gives Shift-Return no meaning of its own.
-    private func insertLine() {
-        var text = composer.text
-        var range = text.endIndex..<text.endIndex
-        if case .selection(let selected) = selection?.indices, selected.upperBound <= text.endIndex {
-            range = selected
-        }
-        let caret = text.distance(from: text.startIndex, to: range.lowerBound) + 1
-        text.replaceSubrange(range, with: "\n")
-        composer.text = text
-        selection = TextSelection(insertionPoint: text.index(text.startIndex, offsetBy: caret))
-    }
-
     private func handleReturn(_ press: KeyPress) -> KeyPress.Result {
         if press.modifiers == .command {
             send(.queue)
@@ -102,10 +88,14 @@ struct ComposerBar: View {
             send(.send)
             return .handled
         }
-        if press.modifiers == .shift {
-            insertLine()
-            return .handled
-        }
+        #if os(macOS)
+            // A multi-line text field gives Shift-Return no meaning of its own.
+            if press.modifiers == .shift {
+                let editor = NSApp.currentEvent?.window?.firstResponder as? NSTextView
+                editor?.insertNewlineIgnoringFieldEditor(nil)
+                return .handled
+            }
+        #endif
         return .ignored
     }
 }

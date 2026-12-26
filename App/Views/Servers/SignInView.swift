@@ -30,7 +30,7 @@ struct SignInView: View {
             Text("Anything you have typed stays while you sign in again.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            HStack(alignment: .top, spacing: 8) {
+            VStack(alignment: .leading, spacing: 8) {
                 SecureField("Token", text: $token)
                     .textFieldStyle(.roundedBorder)
                     .focused($tokenFocused)

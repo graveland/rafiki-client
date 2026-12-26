@@ -77,8 +77,9 @@ permission again each time an unsigned build that reads a saved token changes.
 
 Phone: connect the device, select the `Rafiki` scheme and the device destination in Xcode,
 and pick your team in Signing and Capabilities. `make build-ios` only compile-checks the
-iOS target. On iOS, browser sign-in is switched off (`OIDCSignIn.isAvailableOnIOS` is
-false) until the OIDC loopback test on a real phone passes; use pasted tokens on a phone.
+iOS target. Browser
+sign-in on a phone needs the app to stay alive while you switch to an authenticator app; if it
+does not come back signed in, paste a token from `rafiki token mint` instead.
 
 ## O.2 checklist on a real daemon
 

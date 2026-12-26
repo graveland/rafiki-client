@@ -43,10 +43,6 @@ enum OIDCSignInError: Error, LocalizedError, Equatable, Sendable {
 }
 
 public enum OIDCSignIn {
-    /// Whether iOS offers browser sign-in. It depends on the loopback listener surviving a
-    /// switch to an authenticator app.
-    public static let isAvailableOnIOS = false
-
     private static let callbackDeadline = Duration.seconds(300)
     private static let browserGrace = Duration.seconds(1)
 

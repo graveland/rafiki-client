@@ -36,15 +36,13 @@ struct ServerFormView: View {
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                     #endif
-                HStack(alignment: .top, spacing: 8) {
-                    SecureField("Token", text: $editor.token)
-                        .disabled(editor.isSaving)
-                    if let address = typedAddress {
-                        BrowserSignInButton(address: address) { result in
-                            acceptBrowserResult(result, address: address)
-                        }
-                        .disabled(editor.isSaving)
+                SecureField("Token", text: $editor.token)
+                    .disabled(editor.isSaving)
+                if let address = typedAddress {
+                    BrowserSignInButton(address: address) { result in
+                        acceptBrowserResult(result, address: address)
                     }
+                    .disabled(editor.isSaving)
                 }
                 if let expiry = browserResult?.expiresAt {
                     Text(BrowserSignInText.expiresLine(expiry))

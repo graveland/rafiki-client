@@ -16,35 +16,25 @@ struct BrowserSignInButton: View {
         self.onSignedIn = onSignedIn
     }
 
-    private static var isAvailable: Bool {
-        #if os(iOS)
-            OIDCSignIn.isAvailableOnIOS
-        #else
-            true
-        #endif
-    }
-
     var body: some View {
-        if Self.isAvailable {
-            VStack(alignment: .leading, spacing: 6) {
-                if isSigningIn {
-                    HStack(spacing: 8) {
-                        ProgressView()
-                            .controlSize(.small)
-                        Text("Waiting for the browser")
-                        Button("Cancel") { task?.cancel() }
-                    }
-                } else {
-                    Button("Sign in with browser") { signIn() }
+        VStack(alignment: .leading, spacing: 6) {
+            if isSigningIn {
+                HStack(spacing: 8) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text("Waiting for the browser")
+                    Button("Cancel") { task?.cancel() }
                 }
-                if let errorMessage {
-                    Text(errorMessage)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                }
+            } else {
+                Button("Sign in with browser") { signIn() }
             }
-            .onDisappear { task?.cancel() }
+            if let errorMessage {
+                Text(errorMessage)
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+            }
         }
+        .onDisappear { task?.cancel() }
     }
 
     private func signIn() {

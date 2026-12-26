@@ -53,6 +53,12 @@ public enum TranscriptFormat {
         }
     }
 
+    /// Whether a block gets a row. The daemon puts the time in front of the messages that wake an
+    /// agent, as a block of its own. It is for the model and says nothing to a reader.
+    public static func isShown(injectedKind: String?) -> Bool {
+        injectedKind != "clock"
+    }
+
     /// The title of a system block: its injected kind, else the first line.
     public static func systemTitle(injectedKind: String?, text: String) -> String {
         if let injectedKind, !injectedKind.isEmpty {

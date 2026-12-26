@@ -38,6 +38,12 @@ import Testing
         #expect(TranscriptFormat.toolSummary("") == "")
     }
 
+    @Test func onlyTheClockHasNoRow() {
+        #expect(!TranscriptFormat.isShown(injectedKind: "clock"))
+        #expect(TranscriptFormat.isShown(injectedKind: "jobs"))
+        #expect(TranscriptFormat.isShown(injectedKind: nil))
+    }
+
     @Test func theSystemTitleIsTheKindOrFirstLine() {
         #expect(TranscriptFormat.systemTitle(injectedKind: "monitor", text: "x\ny") == "monitor")
         #expect(TranscriptFormat.systemTitle(injectedKind: "", text: "First line\nsecond") == "First line")

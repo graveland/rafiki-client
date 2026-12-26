@@ -37,7 +37,9 @@ struct TranscriptView: View {
     var body: some View {
         TranscriptScreen(
             childID: session.childID,
-            blocks: session.transcript.blocks,
+            blocks: session.transcript.blocks.filter {
+                TranscriptFormat.isShown(injectedKind: $0.injectedKind)
+            },
             phase: session.phase,
             hasOlder: session.transcript.hasOlder,
             isLoadingOlder: session.isLoadingOlder,

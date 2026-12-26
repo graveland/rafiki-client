@@ -5,26 +5,34 @@ import SwiftUI
 nonisolated struct TranscriptBlockRow<Block: TranscriptRowContent>: View, Equatable {
     let block: Block
     let childID: String
+    let thinking: ThinkingMemory
+    let revealThinking: @MainActor () -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.block == rhs.block && lhs.childID == rhs.childID
     }
 
     @MainActor var body: some View {
-        TranscriptRow(block: block.display, childID: childID)
+        TranscriptRow(
+            block: block.display, childID: childID, thinking: thinking,
+            revealThinking: revealThinking)
     }
 }
 
 private struct TranscriptRow: View {
     let block: DisplayBlock
     let childID: String
+    let thinking: ThinkingMemory
+    let revealThinking: () -> Void
 
     var body: some View {
         switch block.kind {
         case .user:
             UserBlockRow(block: block)
         case .assistant:
-            AssistantBlockRow(block: block, childID: childID)
+            AssistantBlockRow(
+                block: block, childID: childID, thinking: thinking,
+                revealThinking: revealThinking)
         case .system:
             SystemBlockRow(block: block, childID: childID)
         }
@@ -51,6 +59,8 @@ struct UserBlockRow: View {
 struct AssistantBlockRow: View {
     let block: DisplayBlock
     let childID: String
+    let thinking: ThinkingMemory
+    let revealThinking: () -> Void
 
     private var markdownKey: String {
         TranscriptFormat.cacheKey(childID: childID, blockID: block.id)
@@ -58,8 +68,10 @@ struct AssistantBlockRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !block.thinking.isEmpty {
-                ThinkingDisclosure(text: block.thinking)
+            if !block.thinking.allSatisfy(\.isWhitespace) {
+                ThinkingBox(
+                    blockID: block.id, text: block.thinking, memory: thinking,
+                    reveal: revealThinking)
             }
             if !block.text.isEmpty || !block.images.isEmpty {
                 ChatBubbleChrome(side: .leading, background: bubbleBackground) {
@@ -88,25 +100,81 @@ struct AssistantBlockRow: View {
     }
 }
 
-struct ThinkingDisclosure: View {
+/// Remembers which thinking boxes are open for as long as the transcript is on
+/// screen, so a box keeps its state when its row is unloaded or settles.
+@MainActor
+final class ThinkingMemory {
+    private var open = OpenThinking()
+    private var rows: [OpenThinking.Row] = []
+
+    func rowsChanged(_ rows: [OpenThinking.Row]) {
+        self.rows = rows
+        open.rowsChanged(rows)
+    }
+
+    func isOpen(_ id: String) -> Bool { open.contains(id) }
+
+    func toggle(_ id: String) { open.toggle(id, in: rows) }
+
+    static func anchor(_ blockID: String) -> String { "thinking.\(blockID)" }
+}
+
+struct ThinkingBox: View {
+    let blockID: String
     let text: String
-    @State private var expanded = false
+    let memory: ThinkingMemory
+    let reveal: () -> Void
+    @State private var isOpen: Bool
+    @State private var justOpened = false
+
+    init(blockID: String, text: String, memory: ThinkingMemory, reveal: @escaping () -> Void) {
+        self.blockID = blockID
+        self.text = text
+        self.memory = memory
+        self.reveal = reveal
+        self._isOpen = State(initialValue: memory.isOpen(blockID))
+    }
 
     var body: some View {
-        DisclosureGroup(isExpanded: $expanded) {
-            Text(text)
-                .font(.system(.caption, design: .monospaced))
+        VStack(alignment: .leading, spacing: 0) {
+            Button {
+                memory.toggle(blockID)
+                isOpen = memory.isOpen(blockID)
+                justOpened = isOpen
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                        .font(.caption2)
+                        .accessibilityHidden(true)
+                    Text("Thinking")
+                        .font(.subheadline)
+                    Spacer(minLength: 0)
+                }
                 .foregroundStyle(.secondary)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.top, 4)
-        } label: {
-            Text("Thinking")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .padding(.vertical, 9)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
+            if isOpen {
+                Text(text)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.bottom, 8)
+            }
         }
-        .padding(.vertical, 4)
         .transcriptCard()
+        .id(ThinkingMemory.anchor(blockID))
+        // The list keeps its bottom in place, so a long thought opens with its start off the top.
+        .onGeometryChange(for: CGRect.self) { geometry in
+            geometry.frame(in: .named("transcript"))
+        } action: { frame in
+            guard justOpened else { return }
+            justOpened = false
+            if frame.minY < 0 { reveal() }
+        }
     }
 }
 

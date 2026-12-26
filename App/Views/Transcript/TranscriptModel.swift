@@ -9,6 +9,7 @@ protocol TranscriptRowContent: Identifiable, Equatable where ID == String {
     var isPartial: Bool { get }
     var hasRunningTool: Bool { get }
     var changeKey: String { get }
+    var kind: TranscriptBlock.Kind { get }
 }
 
 /// A transcript block flattened for drawing. It carries the strings and image

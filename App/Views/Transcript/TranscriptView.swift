@@ -2,8 +2,6 @@ import RafikiKit
 import RafikiSDK
 import SwiftUI
 
-private let transcriptBottomAnchor = "transcript.bottom"
-
 /// One child's transcript with its composer.
 ///
 /// The list follows new blocks while the bottom is on screen. Scrolled up, it
@@ -70,9 +68,13 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     let onResume: () -> Void
 
     @State private var following = true
+    // The edge, not a row at the end: a lazy stack guesses where a row it has not laid out
+    // is, and after a very long message it can stop past the content and show nothing.
+    @State private var position = ScrollPosition(edge: .bottom)
     @State private var hasNewMessages = false
     @State private var topVisible = false
     @State private var olderError: String?
+    @State private var thinkingMemory = ThinkingMemory()
 
     private var showsStop: Bool {
         TranscriptFormat.showsStop(
@@ -82,11 +84,18 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
             anyToolRunning: blocks.contains(where: \.hasRunningTool))
     }
 
+    private var thinkingRows: [OpenThinking.Row] {
+        blocks.map {
+            OpenThinking.Row(id: $0.id, isAssistant: $0.kind == .assistant, isPartial: $0.isPartial)
+        }
+    }
+
     private var bottomFingerprint: String {
         blocks.last?.changeKey ?? ""
     }
 
     var body: some View {
+        let _ = thinkingMemory.rowsChanged(thinkingRows)
         VStack(spacing: 0) {
             // A scroll view that touches the bar draws its text behind the title and buttons.
             Divider()
@@ -103,17 +112,22 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                             }
                         olderRow(using: proxy)
                         ForEach(blocks) { block in
-                            TranscriptBlockRow(block: block, childID: childID)
-                                .equatable()
-                                .id(block.id)
+                            TranscriptBlockRow(
+                                block: block, childID: childID,
+                                thinking: thinkingMemory,
+                                revealThinking: {
+                                    following = false
+                                    proxy.scrollTo(ThinkingMemory.anchor(block.id), anchor: .top)
+                                }
+                            )
+                            .equatable()
+                            .id(block.id)
                         }
-                        Color.clear
-                            .frame(height: 1)
-                            .id(transcriptBottomAnchor)
                     }
                     .padding(.vertical, 12)
                 }
                 .coordinateSpace(name: "transcript")
+                .scrollPosition($position)
                 .defaultScrollAnchor(.bottom)
                 .onScrollGeometryChange(for: TranscriptScroll.self) { geometry in
                     TranscriptScroll(
@@ -124,18 +138,16 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                     following = TranscriptScroll.follows(following, from: old, to: new)
                     if new.isAtBottom {
                         hasNewMessages = false
-                    } else if following, new.viewportHeight != old.viewportHeight {
-                        proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
                     }
                 }
                 .onChange(of: composer.sentCount) { _, _ in
                     following = true
                     hasNewMessages = false
-                    proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
+                    position.scrollTo(edge: .bottom)
                 }
                 .onChange(of: bottomFingerprint) { _, _ in
                     if following {
-                        proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
+                        position.scrollTo(edge: .bottom)
                     } else {
                         hasNewMessages = true
                     }
@@ -150,7 +162,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                         Button("New messages") {
                             hasNewMessages = false
                             withAnimation(.easeOut(duration: 0.2)) {
-                                proxy.scrollTo(transcriptBottomAnchor, anchor: .bottom)
+                                position.scrollTo(edge: .bottom)
                             }
                         }
                         .buttonStyle(.borderedProminent)

@@ -34,6 +34,12 @@ struct TranscriptHostView: View {
             }
         }
         .navigationTitle(agentTitle)
+        #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackgroundVisibility(.visible, for: .navigationBar)
+        #else
+            .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+        #endif
         .toolbar {
             if let session = model.session, let agent = session.agents.tree.agent(childID),
                 !agent.isNative
@@ -48,6 +54,9 @@ struct TranscriptHostView: View {
                 }
             }
         }
+        #if os(macOS)
+            .toolbar { titleItem }
+        #endif
         .task(id: openKey) {
             await openTranscript()
         }
@@ -57,6 +66,23 @@ struct TranscriptHostView: View {
             }
         }
     }
+
+    #if os(macOS)
+        /// The window's title belongs to the agent list, so the conversation names itself.
+        @ToolbarContentBuilder private var titleItem: some ToolbarContent {
+            let title = Text(agentTitle)
+                .font(.headline)
+                .lineLimit(1)
+                .padding(.horizontal, 6)
+            if #available(macOS 26, *) {
+                ToolbarItem(placement: .primaryAction) { title }
+                    .sharedBackgroundVisibility(.hidden)
+                ToolbarSpacer(.flexible, placement: .primaryAction)
+            } else {
+                ToolbarItem(placement: .primaryAction) { title }
+            }
+        }
+    #endif
 
     private var agentTitle: String {
         model.session?.agents.tree.agent(childID)?.title ?? "Transcript"

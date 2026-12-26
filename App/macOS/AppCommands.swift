@@ -12,6 +12,12 @@
         let servers: [ServerProfile]
 
         var body: some Commands {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Rafiki") {
+                    model.mac.revealMainWindow()
+                    model.showsAbout = true
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New agent") {
                     model.presentSpawn()

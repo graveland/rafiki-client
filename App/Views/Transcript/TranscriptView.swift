@@ -88,6 +88,8 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            // A scroll view that touches the bar draws its text behind the title and buttons.
+            Divider()
             phaseBanner
             ScrollViewReader { proxy in
                 ScrollView {

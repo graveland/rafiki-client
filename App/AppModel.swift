@@ -182,6 +182,7 @@ final class AppModel {
         }
 
         var sidebar: SidebarItem?
+        var showsAbout = false
         let mac: MacExtras
     #endif
 

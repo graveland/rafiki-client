@@ -6,7 +6,6 @@
     struct MacShellView: View {
         @Bindable var model: AppModel
         @State private var columnVisibility: NavigationSplitViewVisibility = .all
-        @State private var showingAbout = false
         @State private var pendingServerActivation: UUID?
 
         private var selectedServerID: UUID? { model.sidebar?.serverID }
@@ -26,16 +25,6 @@
             } detail: {
                 detailColumn
                     .navigationSplitViewColumnWidth(min: 420, ideal: 520)
-            }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        showingAbout = true
-                    } label: {
-                        Image(systemName: "info.circle")
-                    }
-                    .accessibilityLabel("About Rafiki")
-                }
             }
             .onAppear {
                 if model.sidebar == nil {
@@ -62,7 +51,7 @@
                     model.sidebar = .agents(id)
                 }
             }
-            .sheet(isPresented: $showingAbout) {
+            .sheet(isPresented: $model.showsAbout) {
                 AboutView()
             }
             .alert(
@@ -94,7 +83,8 @@
         }
 
         @ViewBuilder private var contentColumn: some View {
-            Group {
+            VStack(spacing: 0) {
+                Divider()
                 if let selectedServerID, let session = model.session,
                     session.server.id != selectedServerID
                 {

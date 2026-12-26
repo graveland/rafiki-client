@@ -12,16 +12,6 @@ import RafikiSDK
         self.agents = agents
     }
 
-    public func rename(_ id: String, to name: String) async throws {
-        do {
-            try await AgentActionCalls.rename(client: client, id: id, name: name)
-        } catch {
-            await agents.refresh()
-            throw error
-        }
-        await agents.refresh()
-    }
-
     public func resume(_ id: String) async throws {
         do {
             try await AgentActionCalls.resume(client: client, id: id)
@@ -93,16 +83,6 @@ import RafikiSDK
 /// The unary calls, kept out of the main actor so their request closures are
 /// not isolated to it.
 private enum AgentActionCalls {
-    static func rename(client: RafikiClient, id: String, name: String) async throws {
-        _ = try await client.call { control in
-            await control.rename(
-                request: .with {
-                    $0.childID = id
-                    $0.name = name
-                })
-        }
-    }
-
     static func resume(client: RafikiClient, id: String) async throws {
         _ = try await client.call { control in
             await control.resume(request: .with { $0.childID = id })

@@ -46,6 +46,16 @@ public final class SpawnForm {
     public var client: RafikiClient
     /// The last directories used on this server, most recent first.
     public private(set) var recentDirectories: [String]
+    /// What the model picker shows. Its filters and order are kept for the next form.
+    public var modelQuery: ModelQuery {
+        didSet {
+            var saved = modelQuery
+            saved.text = ""
+            guard let data = try? JSONEncoder().encode(saved) else { return }
+            defaults.set(data, forKey: Self.modelQueryKey)
+        }
+    }
+    private var recentModelIDs: [String: [String]]
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let server: UUID
@@ -60,6 +70,11 @@ public final class SpawnForm {
         self.kind = "fundi"
         self.executorID = nil
         self.recentDirectories = Self.loadRecentDirectories(defaults: defaults, server: server)
+        self.modelQuery =
+            defaults.data(forKey: Self.modelQueryKey)
+            .flatMap { try? JSONDecoder().decode(ModelQuery.self, from: $0) } ?? ModelQuery()
+        self.recentModelIDs =
+            defaults.dictionary(forKey: Self.recentModelsKey(server)) as? [String: [String]] ?? [:]
     }
 
     isolated deinit {
@@ -105,6 +120,25 @@ public final class SpawnForm {
         }
         if let budgetProblem = Self.budgetProblem(budget) { return budgetProblem }
         return nil
+    }
+
+    /// The models last spawned with this kind on this server that it still offers, newest first.
+    public var recentModels: [Rafiki_V1_ModelRow] {
+        (recentModelIDs[effectiveKind] ?? []).compactMap { id in models.first { $0.id == id } }
+    }
+
+    /// What an empty model means: the preset's own model, or the daemon's default.
+    public var defaultModelTitle: String {
+        guard let name = Self.clean(preset),
+            let model = Self.clean(presets.first(where: { $0.name == name })?.model)
+        else { return "Default" }
+        return "From preset: \(model)"
+    }
+
+    /// The chosen model as the form shows it.
+    public var modelTitle: String {
+        guard !model.isEmpty else { return defaultModelTitle }
+        return models.first { $0.id == model }.map(ModelFacts.title) ?? model
     }
 
     /// The directory suggestions the form offers: the server's recent
@@ -181,7 +215,7 @@ public final class SpawnForm {
         case .failure(let failure):
             failures.append(failure.message)
         }
-        loadError = failures.isEmpty ? nil : failures.joined(separator: "\n")
+        loadError = Self.summary(failures)
         if let reloadFor, reloadFor != kindUsed {
             reloadLists(for: reloadFor)
         }
@@ -207,6 +241,7 @@ public final class SpawnForm {
             return
         }
         rememberDirectory(cwd)
+        rememberModel(request.model, kind: effectiveKind)
         spawned = (response.childID, response.warnings, nil)
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -248,8 +283,15 @@ public final class SpawnForm {
             case .failure(let failure):
                 failures.append(failure.message)
             }
-            self.loadError = failures.isEmpty ? nil : failures.joined(separator: "\n")
+            self.loadError = Self.summary(failures)
         }
+    }
+
+    /// One line for each different failure: all lists fail alike when the server is away.
+    private static func summary(_ failures: [String]) -> String? {
+        var seen: Set<String> = []
+        let different = failures.filter { seen.insert($0).inserted }
+        return different.isEmpty ? nil : different.joined(separator: "\n")
     }
 
     private func applyModels(_ rows: [Rafiki_V1_ModelRow]) {
@@ -316,6 +358,13 @@ public final class SpawnForm {
         defaults.set(updated, forKey: Self.recentKey(server))
     }
 
+    private func rememberModel(_ id: String, kind: String) {
+        guard !id.isEmpty else { return }
+        let others = (recentModelIDs[kind] ?? []).filter { $0 != id }
+        recentModelIDs[kind] = Array(([id] + others).prefix(5))
+        defaults.set(recentModelIDs, forKey: Self.recentModelsKey(server))
+    }
+
     private static func resolvedKind(
         preset: String?, kind: String, presets: [Rafiki_V1_PresetRow]
     ) -> String {
@@ -332,7 +381,7 @@ public final class SpawnForm {
         return trimmed
     }
 
-    private static func parsedBudget(_ text: String) -> Double? {
+    static func parsedBudget(_ text: String) -> Double? {
         guard let typed = clean(text) else { return nil }
         let formatter = NumberFormatter()
         formatter.locale = Locale.current
@@ -344,7 +393,7 @@ public final class SpawnForm {
         return value
     }
 
-    private static func budgetProblem(_ text: String) -> String? {
+    static func budgetProblem(_ text: String) -> String? {
         guard clean(text) != nil else { return nil }
         guard let value = parsedBudget(text) else {
             return "Enter a budget above 0. Leave it empty for no limit."
@@ -366,6 +415,12 @@ public final class SpawnForm {
         default:
             return error.message.isEmpty ? "The spawn failed." : error.message
         }
+    }
+
+    private static let modelQueryKey = "modelQuery"
+
+    private static func recentModelsKey(_ server: UUID) -> String {
+        "recentModels.\(server.uuidString)"
     }
 
     private static func recentKey(_ server: UUID) -> String {

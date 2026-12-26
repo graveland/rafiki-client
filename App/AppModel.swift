@@ -29,11 +29,10 @@ enum SessionGate: Equatable {
     case epochMismatch(app: Int, daemon: Int?)
 }
 
-/// The alert the shell shows for an error, a close warning, a rename prompt or
-/// a destructive confirmation.
+/// The alert the shell shows for an error, a close warning or a
+/// destructive confirmation.
 enum AppDialog {
     case message(title: String, message: String)
-    case rename(agent: Agent)
     case confirmStop(agent: Agent, subagentCount: Int)
     case confirmClose(agent: Agent, subagentCount: Int)
     case confirmSignOut(server: ServerProfile)
@@ -43,8 +42,6 @@ enum AppDialog {
         switch self {
         case .message(let title, _):
             return title
-        case .rename(let agent):
-            return "Rename \(agent.title)"
         case .confirmStop(let agent, _):
             return AgentActionText.stopTitle(agent)
         case .confirmClose(let agent, _):
@@ -60,8 +57,6 @@ enum AppDialog {
         switch self {
         case .message(_, let message):
             return message
-        case .rename(let agent):
-            return "Enter the new name for \(agent.title)."
         case .confirmStop(let agent, let count):
             return AgentActionText.stopMessage(agent, subagentCount: count)
         case .confirmClose(let agent, let count):
@@ -169,7 +164,10 @@ final class AppModel {
     private(set) var composersByServer: [UUID: [String: Composer]] = [:]
     private(set) var expandedByServer: [UUID: Set<String>] = [:]
     var dialog: AppDialog?
-    var renameText = ""
+    /// The open edit dialog.
+    var agentEdit: AgentEditForm?
+    let usage = ClaudeUsage()
+    let pins: PinnedAgents
 
     #if os(macOS)
         /// What the first column has selected.
@@ -215,6 +213,7 @@ final class AppModel {
         cache: DiskCache? = nil
     ) {
         self.defaults = defaults
+        self.pins = PinnedAgents(defaults: defaults)
         self.servers = ServerList(defaults: defaults, tokens: tokens ?? KeychainTokenStore())
         if let cache {
             self.cache = cache
@@ -250,6 +249,24 @@ final class AppModel {
 
         func revealMainWindow() {
             mac.revealMainWindow()
+        }
+
+        /// Gives the keyboard to the open agent's message box, unless a sheet is in front of it.
+        func focusMessageBox() {
+            guard shownQuestion == nil, openSpawn == nil, agentEdit == nil else { return }
+            selectedAgentID.flatMap(composer(for:))?.requestFocus()
+        }
+
+        /// Opens the pinned agent with this number, ready to type.
+        func openPinned(_ number: Int) {
+            guard shownQuestion == nil, openSpawn == nil, agentEdit == nil, dialog == nil,
+                let session
+            else { return }
+            let pinned = pins.shown(server: session.server.id, in: session.agents.tree)
+            guard pinned.indices.contains(number - 1) else { return }
+            sidebar = .agents(session.server.id)
+            selectAgent(pinned[number - 1])
+            focusMessageBox()
         }
 
         func openQuickPrompt() {
@@ -602,10 +619,28 @@ final class AppModel {
             ? Set(session.agents.tree.rows(expanded: nil).filter { $0.childCount > 0 }.map(\.id)) : []
     }
 
+    /// The rows of the agent list: the pinned agents, then the others.
+    func agentRows(_ session: ServerSession) -> (pinned: [AgentRow], rest: [AgentRow]) {
+        let tree = session.agents.tree
+        return tree.rows(
+            expanded: expandedAgents(for: session.server.id),
+            pinned: pins.shown(server: session.server.id, in: tree))
+    }
+
+    func isPinned(_ agent: Agent) -> Bool {
+        session.map { pins.isPinned(agent.id, server: $0.server.id) } ?? false
+    }
+
+    func togglePin(_ agent: Agent) {
+        guard let session else { return }
+        pins.toggle(agent.id, server: session.server.id)
+    }
+
     /// Selects the agent `offset` rows away from the selected one.
     func moveSelection(by offset: Int) {
         guard let session else { return }
-        let rows = session.agents.tree.rows(expanded: expandedAgents(for: session.server.id))
+        let (pinned, rest) = agentRows(session)
+        let rows = pinned + rest
         guard !rows.isEmpty else { return }
         guard let current = rows.firstIndex(where: { $0.id == selectedAgentID }) else {
             selectAgent(offset > 0 ? rows.first?.id : rows.last?.id)
@@ -775,6 +810,7 @@ final class AppModel {
                             self.setSelectedAgent(nil)
                             self.clearShownQuestion()
                             self.openSpawn = nil
+                            self.agentEdit = nil
                         }
                         if active {
                             self.generation += 1
@@ -795,7 +831,10 @@ final class AppModel {
             let wasActive = self.servers.activeID == id
             do {
                 try await ServerDeparture.perform(
-                    { try self.servers.remove(id) },
+                    {
+                        try self.servers.remove(id)
+                        self.pins.forget(server: id)
+                    },
                     then: {
                         if self.pendingAlertServerID == id {
                             self.clearPendingAlertQuestion()
@@ -842,6 +881,7 @@ final class AppModel {
                 setSelectedAgent(nil)
                 clearShownQuestion()
                 openSpawn = nil
+                agentEdit = nil
             }
         }
         do {
@@ -867,10 +907,18 @@ final class AppModel {
 
     // MARK: - Agent actions
 
-    func requestRename(_ agent: Agent) {
-        guard !agent.isNative else { return }
-        renameText = agent.name
-        dialog = .rename(agent: agent)
+    func requestEdit(_ agent: Agent) {
+        guard !agent.isNative, let session else { return }
+        agentEdit = AgentEditForm(agent: agent, client: session.client)
+    }
+
+    /// Closes the edit dialog. Some of a failed save may have been taken, so the list is read
+    /// again either way.
+    func finishEdit() {
+        agentEdit = nil
+        if let session {
+            Task { await session.agents.refresh() }
+        }
     }
 
     func requestStop(_ agent: Agent) {
@@ -889,20 +937,6 @@ final class AppModel {
 
     func requestRemove(_ server: ServerProfile) {
         dialog = .confirmRemove(server: server)
-    }
-
-    func rename(_ agent: Agent) async {
-        guard let session, !agent.isNative else { return }
-        let name = renameText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty else {
-            showMessage(title: "Rename \(agent.title)", message: "Enter a name.")
-            return
-        }
-        do {
-            try await session.actions.rename(agent.id, to: name)
-        } catch {
-            showMessage(title: "Could not rename \(agent.title)", message: message(for: error))
-        }
     }
 
     func resume(_ agent: Agent) async {
@@ -1086,6 +1120,7 @@ final class AppModel {
         selectedAgentID = nil
         clearShownQuestion()
         openSpawn = nil
+        agentEdit = nil
     }
 
     private func clearPendingAlertQuestion() {
@@ -1103,6 +1138,7 @@ final class AppModel {
         if let openSpawn {
             openSpawn.form.client = session.client
         }
+        agentEdit?.client = session.client
     }
 
     private func ensureComposer(for childID: String?) {

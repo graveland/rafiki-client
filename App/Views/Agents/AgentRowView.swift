@@ -8,6 +8,8 @@ struct AgentRowView: View {
     let row: AgentRow
     let isSelected: Bool
     let isExpanded: Bool
+    /// The digit that opens this pinned agent with Command.
+    let shortcut: Int?
     let onSelect: () -> Void
     let onToggle: () -> Void
 
@@ -45,7 +47,7 @@ struct AgentRowView: View {
                     .accessibilityHidden(true)
             }
             let content = AgentRowContent(
-                agent: agent, hiddenCount: isExpanded ? 0 : row.childCount)
+                agent: agent, hiddenCount: isExpanded ? 0 : row.childCount, shortcut: shortcut)
             #if os(macOS)
                 content
             #else
@@ -69,6 +71,7 @@ private struct AgentRowContent: View {
     let agent: Agent
     /// How many direct subagents the row stands for while it is collapsed.
     let hiddenCount: Int
+    let shortcut: Int?
     @Environment(\.dynamicTypeSize) private var typeSize
 
     private var lineLimit: Int { typeSize.isAccessibilitySize ? 3 : 1 }
@@ -89,9 +92,16 @@ private struct AgentRowContent: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Image(systemName: AgentRowText.symbol(for: agent))
-                .foregroundStyle(stateTint)
-                .accessibilityLabel(AgentRowText.accessibilityLabel(for: agent))
+            Group {
+                if AgentRowText.isWorking(agent) {
+                    WorkingSymbol()
+                } else {
+                    Image(systemName: AgentRowText.symbol(for: agent))
+                }
+            }
+            .foregroundStyle(stateTint)
+            .frame(width: 18)
+            .accessibilityLabel(AgentRowText.accessibilityLabel(for: agent))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(agent.title)
@@ -110,6 +120,15 @@ private struct AgentRowContent: View {
                                 hiddenCount == 1 ? "1 subagent" : "\(hiddenCount) subagents")
                     }
                     Spacer(minLength: 4)
+                    #if os(macOS)
+                        if let shortcut {
+                            Text("\u{2318}\(shortcut)")
+                                .font(.caption2)
+                                .monospacedDigit()
+                                .foregroundStyle(.tertiary)
+                                .accessibilityLabel("Command \(shortcut)")
+                        }
+                    #endif
                     if let cost = AgentRowText.costText(agent.costUSD) {
                         Text(cost)
                             .font(.caption)

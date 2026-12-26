@@ -65,6 +65,8 @@
             panel.level = .floating
             panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
             panel.hidesOnDeactivate = false
+            // A question or the quick prompt must still open while the app is hidden.
+            panel.canHide = false
             panel.isReleasedWhenClosed = false
             panel.isMovableByWindowBackground = true
             panel.delegate = self

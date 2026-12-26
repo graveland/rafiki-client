@@ -8,6 +8,9 @@ protocol TranscriptRowContent: Identifiable, Equatable where ID == String {
     var display: DisplayBlock { get }
     var isPartial: Bool { get }
     var hasRunningTool: Bool { get }
+    /// The names of the tools with no result.
+    var openTools: [String] { get }
+    var thinking: String { get }
     var changeKey: String { get }
     var kind: TranscriptBlock.Kind { get }
     var text: String { get }
@@ -31,7 +34,8 @@ struct DisplayToolCall: Identifiable, Equatable {
     let id: String
     let name: String
     let inputJSON: String
-    let resultText: String
+    /// Nil while there is no result.
+    let resultText: String?
     let resultImages: [Data]
     let isRunning: Bool
     let isError: Bool
@@ -42,6 +46,7 @@ extension DisplayBlock: TranscriptRowContent {
     var display: DisplayBlock { self }
     var hasImages: Bool { !images.isEmpty }
     var hasRunningTool: Bool { toolCalls.contains(where: \.isRunning) }
+    var openTools: [String] { toolCalls.filter { $0.resultText == nil }.map(\.name) }
     var changeKey: String {
         TranscriptFormat.bottomChangeKey(
             blockID: id, text: text, thinking: thinking, toolCallCount: toolCalls.count)
@@ -52,6 +57,7 @@ extension TranscriptBlock: TranscriptRowContent {
     var display: DisplayBlock { DisplayBlock(self) }
     var hasImages: Bool { TranscriptFormat.hasImages(content) }
     var hasRunningTool: Bool { toolCalls.contains(where: \.isRunning) }
+    var openTools: [String] { toolCalls.filter { $0.result == nil }.map(\.name) }
     var changeKey: String {
         TranscriptFormat.bottomChangeKey(
             blockID: id, text: text, thinking: thinking, toolCallCount: toolCalls.count)
@@ -79,7 +85,7 @@ extension DisplayToolCall {
             id: call.id,
             name: call.name,
             inputJSON: call.inputJSON,
-            resultText: TranscriptFormat.resultText(content),
+            resultText: call.result.map { _ in TranscriptFormat.resultText(content) },
             resultImages: TranscriptFormat.imageData(content),
             isRunning: call.isRunning,
             isError: call.isError,

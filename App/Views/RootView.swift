@@ -12,6 +12,9 @@ struct RootView: View {
     var body: some View {
         content
             .task { model.start() }
+            .sheet(item: $model.agentEdit) { form in
+                AgentEditView(form: form) { model.finishEdit() }
+            }
             .alert(
                 model.dialog?.title ?? "",
                 isPresented: Binding(
@@ -68,12 +71,6 @@ struct RootView: View {
         switch dialog {
         case .message:
             Button("OK", role: .cancel) {}
-        case .rename(let agent):
-            TextField("Name", text: $model.renameText)
-            Button("Rename") {
-                Task { await model.rename(agent) }
-            }
-            Button("Cancel", role: .cancel) {}
         case .confirmStop(let agent, let count):
             if count > 0 {
                 Button(AgentActionText.stopWithSubagents(agent, subagentCount: count)) {

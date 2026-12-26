@@ -9,8 +9,11 @@ struct AgentActionsMenu: View {
 
     var body: some View {
         if !agent.isNative {
-            Button("Rename") {
-                model.requestRename(agent)
+            Button(model.isPinned(agent) ? "Unpin" : "Pin") {
+                model.togglePin(agent)
+            }
+            Button("Edit") {
+                model.requestEdit(agent)
             }
             if AgentRowText.isExited(agent) {
                 Button("Resume") {

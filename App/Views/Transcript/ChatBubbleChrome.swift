@@ -1,4 +1,25 @@
+import RafikiKit
 import SwiftUI
+
+/// What an agent says: a muted green, apart from the operator's blue and the grey tool calls.
+let agentBubbleBackground = Color("AgentBubble")
+
+extension ToolKind {
+    var tint: Color {
+        switch self {
+        case .shell: .orange
+        case .read: .blue
+        case .edit: .yellow
+        case .search: .teal
+        case .web: .indigo
+        case .agent: .pink
+        case .memory: .purple
+        case .task: .mint
+        case .question: .orange
+        case .other: .secondary
+        }
+    }
+}
 
 /// Which edge of a transcript a bubble hugs.
 enum ChatBubbleSide {
@@ -75,6 +96,6 @@ extension View {
     /// full width, so the messages stand out.
     func transcriptCard() -> some View {
         padding(.horizontal, 10)
-            .background(Color.secondary.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+            .background(Color.secondary.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
     }
 }

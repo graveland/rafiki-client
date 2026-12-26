@@ -30,8 +30,11 @@
             TabView(selection: $tab) {
                 NavigationStack(path: agentsPath) {
                     tabContent {
-                        AgentListView(model: model)
-                            .id(model.servers.activeID)
+                        VStack(spacing: 0) {
+                            UsageView(model: model)
+                            AgentListView(model: model)
+                                .id(model.servers.activeID)
+                        }
                     }
                     .navigationDestination(for: String.self) { agentID in
                         transcriptDestination(agentID)
@@ -62,6 +65,7 @@
                         tab = .agents
                     })
             }
+            .modifier(UsageFollower(model: model))
             .sheet(item: $shellSheet) { sheet in
                 shellSheetView(sheet)
             }

@@ -2,8 +2,8 @@
     import RafikiKit
     import SwiftUI
 
-    /// The menu commands with their shortcuts. The question sheet owns Command with a digit,
-    /// Return and the arrows, so nothing here uses those.
+    /// The menu commands with their shortcuts. The question sheet owns Command with Return and the
+    /// arrows, so nothing here uses those. Command with a digit is the sheet's while it is open.
     ///
     /// No item is disabled. SwiftUI can leave a menu item as it was at launch, before a server
     /// is open, and a disabled item swallows its shortcut. Every action checks that it applies.
@@ -49,7 +49,7 @@
             }
             CommandMenu("Agent") {
                 Button("Write a message") {
-                    model.selectedAgentID.flatMap(model.composer(for:))?.requestFocus()
+                    model.focusMessageBox()
                 }
                 .keyboardShortcut("l", modifiers: .command)
                 Button("Stop turn") {
@@ -62,8 +62,17 @@
                 Button("Next agent") { model.moveSelection(by: 1) }
                     .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                 Divider()
-                Button("Rename") { if let selected { model.requestRename(selected) } }
-                    .keyboardShortcut("r", modifiers: [.command, .shift])
+                Menu("Pinned agents") {
+                    ForEach(1...PinnedAgents.shortcutCount, id: \.self) { number in
+                        Button("Pinned agent \(number)") { model.openPinned(number) }
+                            .keyboardShortcut(
+                                KeyEquivalent(Character("\(number)")), modifiers: .command)
+                    }
+                }
+                Button("Pin or unpin agent") { if let selected { model.togglePin(selected) } }
+                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                Button("Edit agent") { if let selected { model.requestEdit(selected) } }
+                    .keyboardShortcut("e", modifiers: .command)
                 Button("Resume") {
                     if let selected, AgentRowText.isExited(selected) {
                         Task { await model.resume(selected) }

@@ -5,16 +5,18 @@ import SwiftUI
 nonisolated struct TranscriptBlockRow<Block: TranscriptRowContent>: View, Equatable {
     let block: Block
     let childID: String
+    /// Whether the agent still works on this message, so its calls can get results.
+    let isAwaited: Bool
     let thinking: ThinkingMemory
     let revealThinking: @MainActor () -> Void
 
     static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.block == rhs.block && lhs.childID == rhs.childID
+        lhs.block == rhs.block && lhs.childID == rhs.childID && lhs.isAwaited == rhs.isAwaited
     }
 
     @MainActor var body: some View {
         TranscriptRow(
-            block: block.display, childID: childID, thinking: thinking,
+            block: block.display, childID: childID, isAwaited: isAwaited, thinking: thinking,
             revealThinking: revealThinking)
     }
 }
@@ -22,6 +24,7 @@ nonisolated struct TranscriptBlockRow<Block: TranscriptRowContent>: View, Equata
 private struct TranscriptRow: View {
     let block: DisplayBlock
     let childID: String
+    let isAwaited: Bool
     let thinking: ThinkingMemory
     let revealThinking: () -> Void
 
@@ -31,7 +34,7 @@ private struct TranscriptRow: View {
             UserBlockRow(block: block)
         case .assistant:
             AssistantBlockRow(
-                block: block, childID: childID, thinking: thinking,
+                block: block, childID: childID, isAwaited: isAwaited, thinking: thinking,
                 revealThinking: revealThinking)
         case .system:
             SystemBlockRow(block: block, childID: childID)
@@ -59,6 +62,7 @@ struct UserBlockRow: View {
 struct AssistantBlockRow: View {
     let block: DisplayBlock
     let childID: String
+    let isAwaited: Bool
     let thinking: ThinkingMemory
     let revealThinking: () -> Void
 
@@ -74,7 +78,7 @@ struct AssistantBlockRow: View {
                     reveal: revealThinking)
             }
             if !block.text.isEmpty || !block.images.isEmpty {
-                ChatBubbleChrome(side: .leading, background: bubbleBackground) {
+                ChatBubbleChrome(side: .leading, background: agentBubbleBackground) {
                     VStack(alignment: .leading, spacing: 6) {
                         ContentImages(images: block.images)
                         if !block.text.isEmpty {
@@ -90,7 +94,7 @@ struct AssistantBlockRow: View {
             if !block.toolCalls.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(block.toolCalls) { call in
-                        ToolCallRow(call: call)
+                        ToolCallRow(call: call, isAwaited: isAwaited)
                     }
                 }
             }
@@ -145,6 +149,11 @@ struct ThinkingBox: View {
                 HStack(spacing: 6) {
                     Image(systemName: isOpen ? "chevron.down" : "chevron.right")
                         .font(.caption2)
+                        .accessibilityHidden(true)
+                    Image(systemName: "brain")
+                        .font(.caption)
+                        .foregroundStyle(.purple)
+                        .frame(width: 18)
                         .accessibilityHidden(true)
                     Text("Thinking")
                         .font(.subheadline)
@@ -225,17 +234,19 @@ struct SystemBlockRow: View {
 
 struct ToolCallRow: View {
     let call: DisplayToolCall
+    let isAwaited: Bool
     @State private var expanded: Bool
 
-    init(call: DisplayToolCall, initiallyExpanded: Bool = false) {
+    init(call: DisplayToolCall, isAwaited: Bool, initiallyExpanded: Bool = false) {
         self.call = call
+        self.isAwaited = isAwaited
         self._expanded = State(initialValue: initiallyExpanded)
     }
 
-    private var stateText: String {
-        if call.isRunning { return "Running" }
-        if call.isError { return "Failed" }
-        return ""
+    private var outcome: ToolOutcome {
+        ToolOutcome(
+            tool: call.name, isRunning: call.isRunning, isAwaited: isAwaited,
+            isError: call.isError, result: call.resultText)
     }
 
     var body: some View {
@@ -248,8 +259,16 @@ struct ToolCallRow: View {
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    stateIcon
-                    Text(call.name.isEmpty ? "tool" : call.name)
+                    let kind = ToolKind(tool: call.name)
+                    let outcome = outcome
+                    Image(systemName: kind.symbol)
+                        .font(.caption)
+                        .foregroundStyle(kind.tint)
+                        .frame(width: 18)
+                        .accessibilityHidden(true)
+                    OutcomeIcon(outcome: outcome)
+                        .frame(width: 14)
+                    Text(ToolKind.title(call.name))
                         .font(.system(.caption, design: .monospaced))
                         .fontWeight(.semibold)
                     let summary = TranscriptFormat.toolSummary(call.inputJSON)
@@ -261,6 +280,13 @@ struct ToolCallRow: View {
                             .truncationMode(.tail)
                     }
                     Spacer(minLength: 4)
+                    if case .commandFailed(let how) = outcome {
+                        Text(how)
+                            .font(.caption2)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.orange)
+                            .accessibilityHidden(true)
+                    }
                     if let duration = call.duration {
                         Text(TranscriptFormat.durationText(duration))
                             .font(.caption2)
@@ -271,7 +297,7 @@ struct ToolCallRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityValue(stateText)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded {
                 details
                     .padding(.bottom, 8)
@@ -285,20 +311,6 @@ struct ToolCallRow: View {
     }
 
     @ViewBuilder
-    private var stateIcon: some View {
-        if call.isRunning {
-            ProgressView()
-                .controlSize(.mini)
-                .accessibilityLabel("Running")
-        } else if call.isError {
-            Image(systemName: "xmark.circle.fill")
-                .font(.caption)
-                .foregroundStyle(.red)
-                .accessibilityLabel("Failed")
-        }
-    }
-
-    @ViewBuilder
     private var details: some View {
         if !call.inputJSON.isEmpty {
             ToolDetailBox(
@@ -306,9 +318,41 @@ struct ToolCallRow: View {
                 text: TranscriptFormat.prettyJSON(call.inputJSON),
                 maxHeight: 200)
         }
-        if !call.resultText.isEmpty {
-            ToolDetailBox(title: "Result", text: call.resultText, maxHeight: 400)
+        if let result = call.resultText, !result.isEmpty {
+            ToolDetailBox(title: "Result", text: result, maxHeight: 400)
         }
+    }
+}
+
+/// Red is for a call that did not go through; a command that ran and failed is orange.
+private struct OutcomeIcon: View {
+    let outcome: ToolOutcome
+
+    var body: some View {
+        switch outcome {
+        case .running:
+            ProgressView()
+                .controlSize(.mini)
+                .accessibilityLabel("Running")
+        case .succeeded:
+            icon("checkmark.circle.fill", .green, "Done")
+        case .commandFailed(let how):
+            icon("exclamationmark.triangle.fill", .orange, "Command failed, \(how)")
+        case .background:
+            icon("clock.fill", .secondary, "Still running in the background")
+        case .callFailed:
+            icon("xmark.circle.fill", .red, "The call failed")
+        case .unfinished:
+            icon("minus.circle", .secondary, "No result")
+        }
+    }
+
+    private func icon(_ name: String, _ tint: Color, _ label: String) -> some View {
+        Image(systemName: name)
+            .font(.caption)
+            .foregroundStyle(tint)
+            .accessibilityLabel(label)
+            .help(label)
     }
 }
 
@@ -346,7 +390,7 @@ private struct ToolDetailBox: View {
                 resultText: String(
                     repeating: "2026-12-25T12:00:00Z served ListChildren for child_01\n", count: 80),
                 resultImages: [], isRunning: false, isError: false, duration: .milliseconds(340)),
-            initiallyExpanded: true
+            isAwaited: false, initiallyExpanded: true
         )
         .padding()
         .frame(maxWidth: 520, alignment: .leading)

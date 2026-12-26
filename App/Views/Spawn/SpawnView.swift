@@ -7,6 +7,7 @@ struct SpawnView: View {
     private let onSpawned: (String) -> Void
     private let onCancel: () -> Void
     @State private var pendingDismiss: PendingDismiss?
+    @State private var isPickingModel = false
 
     private enum PendingDismiss: Equatable {
         case cancel
@@ -32,8 +33,19 @@ struct SpawnView: View {
                     formContent
                 }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { statusLine }
+            .formStyle(.grouped)
+            #if os(macOS)
+                .safeAreaInset(edge: .bottom, spacing: 0) { statusLine }
+            #else
+                .safeAreaInset(edge: .top, spacing: 0) { statusLine }
+            #endif
+            .sheet(isPresented: $isPickingModel) {
+                ModelPickerView(form: form) { isPickingModel = false }
+            }
             .navigationTitle("New agent")
+            #if os(iOS)
+                .navigationBarTitleDisplayMode(.inline)
+            #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel") { requestCancel() }
@@ -62,6 +74,9 @@ struct SpawnView: View {
                 if let finished { onSpawned(finished) }
             }
         }
+        #if os(macOS)
+            .frame(minWidth: 540, idealWidth: 580, minHeight: 560, idealHeight: 680)
+        #endif
         .interactiveDismissDisabled(form.blocksDismissal)
         .alert(
             SpawnDiscardText.title,
@@ -85,7 +100,7 @@ struct SpawnView: View {
         }
     }
 
-    /// Above the fields, because the keyboard covers the end of the form.
+    /// Above the fields on iOS, where the keyboard covers the end of the form.
     @ViewBuilder private var statusLine: some View {
         if form.spawned == nil, let text = form.error ?? form.problem {
             Text(text)
@@ -124,8 +139,46 @@ struct SpawnView: View {
         }
     }
 
-    private var formContent: some View {
+    @ViewBuilder private var formContent: some View {
         Group {
+            Section {
+                HStack {
+                    TextField("Working directory", text: $form.cwd, prompt: Text("/path/on/the/executor"))
+                        .labelsHidden()
+                        .autocorrectionDisabled()
+                        #if os(iOS)
+                            .textInputAutocapitalization(.never)
+                        #endif
+                    if !form.directorySuggestions.isEmpty {
+                        Menu {
+                            ForEach(form.directorySuggestions, id: \.self) { directory in
+                                Button(directory) { form.cwd = directory }
+                            }
+                        } label: {
+                            Image(systemName: "folder")
+                        }
+                        .fixedSize()
+                        .accessibilityLabel("Suggested directories")
+                    }
+                }
+            } header: {
+                Text("Working directory")
+            } footer: {
+                FormFooter("A path on the executor, not on this device.")
+            }
+
+            Section {
+                TextField(
+                    "Prompt", text: $form.prompt, prompt: Text("What should it do?"), axis: .vertical
+                )
+                .labelsHidden()
+                .lineLimit(4...10)
+            } header: {
+                Text("Prompt")
+            } footer: {
+                FormFooter("Sent once the agent is created. Optional.")
+            }
+
             Section("Agent") {
                 Picker("Preset", selection: presetBinding) {
                     Text("None").tag("")
@@ -138,74 +191,42 @@ struct SpawnView: View {
                         Text("fundi").tag("fundi")
                         Text("claude").tag("claude")
                     }
+                    .pickerStyle(.segmented)
                 } else {
                     LabeledContent("Kind", value: form.effectiveKind)
                 }
-                TextField("Name", text: $form.name)
-                Picker("Model", selection: $form.model) {
-                    Text("Default").tag("")
-                    ForEach(form.models, id: \.id) { row in
-                        Text(row.name.isEmpty ? row.id : row.name).tag(row.id)
-                    }
-                    if !form.model.isEmpty,
-                        !form.models.contains(where: { $0.id == form.model })
-                    {
-                        Text(form.model).tag(form.model)
-                    }
-                }
-                LabeledContent("Executor") {
-                    Menu {
-                        Button("Automatic") { form.executorID = nil }
-                        ForEach(form.executors, id: \.id) { row in
-                            Button(SpawnForm.executorTitle(row)) {
-                                form.executorID = row.id
-                            }
-                            .disabled(!row.eligible)
+                Button {
+                    isPickingModel = true
+                } label: {
+                    LabeledContent("Model") {
+                        HStack(spacing: 6) {
+                            Text(form.modelTitle)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Image(systemName: "chevron.up.chevron.down")
+                                .imageScale(.small)
                         }
-                    } label: {
-                        Text(selectedExecutorTitle)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Model, \(form.modelTitle)")
+                Picker("Executor", selection: $form.executorID) {
+                    Text("Automatic").tag(String?.none)
+                    ForEach(form.executors, id: \.id) { row in
+                        Text(SpawnForm.executorTitle(row))
+                            .tag(String?.some(row.id))
+                            .selectionDisabled(!row.eligible)
                     }
                 }
             }
 
             Section {
-                HStack {
-                    TextField("Working directory on the executor", text: $form.cwd)
-                    if !form.directorySuggestions.isEmpty {
-                        Menu {
-                            ForEach(form.directorySuggestions, id: \.self) { directory in
-                                Button(directory) { form.cwd = directory }
-                            }
-                        } label: {
-                            Image(systemName: "folder")
-                        }
-                        .accessibilityLabel("Suggested directories")
-                    }
-                }
-            } header: {
-                Text("Working directory")
-            } footer: {
-                Text("A path on the executor, not on this device. It must start with /.")
-            }
-
-            Section {
-                TextField("Max cost", text: $form.budget)
+                FormTextField("Name", text: $form.name, prompt: "Optional")
+                FormTextField("Budget in USD", text: $form.budget, prompt: "No limit")
                     #if os(iOS)
                         .keyboardType(.decimalPad)
                     #endif
-            } header: {
-                Text("Budget")
-            } footer: {
-                Text("Leave it empty for no limit. 0 is refused. Parsed in your locale's format.")
-            }
-
-            Section {
-                TextField("Prompt", text: $form.prompt, axis: .vertical)
-                    .lineLimit(3...8)
-            } header: {
-                Text("Prompt")
-            } footer: {
-                Text("Sent as a prompt after the agent is created.")
             }
 
             if let loadError = form.loadError {
@@ -268,11 +289,5 @@ struct SpawnView: View {
             get: { form.preset ?? "" },
             set: { form.preset = $0.isEmpty ? nil : $0 }
         )
-    }
-
-    private var selectedExecutorTitle: String {
-        guard let id = form.executorID else { return "Automatic" }
-        guard let row = form.executors.first(where: { $0.id == id }) else { return id }
-        return SpawnForm.executorTitle(row)
     }
 }

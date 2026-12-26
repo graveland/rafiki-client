@@ -311,11 +311,8 @@ private func liveServer() async throws -> StubServer {
         #expect(second.scope == .targetAndDescendants)
     }
 
-    @Test func renameAndResumeSendTheirFields() async throws {
+    @Test func resumeSendsTheAgent() async throws {
         let server = try await StubServer { request in
-            if isMethod(request, "rename") {
-                return try StubServer.Answer.unary(Rafiki_V1_RenameResponse())
-            }
             if isMethod(request, "resume") {
                 return try StubServer.Answer.unary(Rafiki_V1_ResumeResponse())
             }
@@ -325,51 +322,10 @@ private func liveServer() async throws -> StubServer {
         let store = AgentStore(client: client, held: listing([summary("c1")]))
         let actions = AgentActions(client: client, agents: store)
 
-        try await actions.rename("c1", to: "Fresh name")
         try await actions.resume("c1")
-        #expect(methods(server, from: 0) == ["rename", "resume"])
-        let rename = try server.requests[0].message(Rafiki_V1_RenameRequest.self)
-        #expect(rename.childID == "c1")
-        #expect(rename.name == "Fresh name")
-        let resume = try server.requests[1].message(Rafiki_V1_ResumeRequest.self)
+        #expect(methods(server, from: 0) == ["resume"])
+        let resume = try server.requests[0].message(Rafiki_V1_ResumeRequest.self)
         #expect(resume.childID == "c1")
-    }
-
-    @Test func aRefusedRenameStillRefreshes() async throws {
-        let server = try await StubServer { request in
-            if isMethod(request, "listchildren") {
-                return try StubServer.Answer.unary(listing([summary("c1")]))
-            }
-            if isMethod(request, "streamevents") {
-                return try StubServer.Answer.stream([Rafiki_V1_Event](), .silent)
-            }
-            if isMethod(request, "rename") {
-                return try StubServer.Answer.error(
-                    409, code: "failed_precondition", reason: "name_taken")
-            }
-            return try StubServer.Answer.error(404, code: "not_found")
-        }
-        let client = try RafikiClient(baseURL: server.url, token: "t")
-        let store = AgentStore(client: client)
-        store.start()
-        #expect(await waitUntil { store.state == .live })
-        #expect(
-            await waitUntil {
-                server.requests.contains { isMethod($0, "streamevents") }
-            })
-        let actions = AgentActions(client: client, agents: store)
-        let before = server.requests.count
-
-        var thrown: Error?
-        do {
-            try await actions.rename("c1", to: "Taken")
-        } catch {
-            thrown = error
-        }
-        #expect((thrown as? RafikiError)?.reason == "name_taken")
-        #expect(await waitUntil { listRequests(server) >= 2 })
-        #expect(methods(server, from: before) == ["rename", "listchildren"])
-        store.stop()
     }
 
     @Test func aRefusedResumeStillRefreshes() async throws {

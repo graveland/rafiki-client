@@ -10,15 +10,15 @@ struct AgentListView: View {
             if let session = model.session {
                 let serverID = session.server.id
                 let expanded = model.expandedAgents(for: serverID)
-                let rows = session.agents.tree.rows(expanded: expanded)
-                if rows.isEmpty {
+                let (pinned, rest) = model.agentRows(session)
+                if pinned.isEmpty, rest.isEmpty {
                     ContentUnavailableView {
                         Label("No agents", systemImage: "person.3")
                     } description: {
                         Text("Agents appear here as the server reports them.")
                     }
                 } else {
-                    list(rows, serverID: serverID, expanded: expanded)
+                    list(pinned, rest, serverID: serverID, expanded: expanded)
                         .listStyle(.plain)
                 }
             } else {
@@ -60,12 +60,53 @@ struct AgentListView: View {
         }
     }
 
-    private func row(_ row: AgentRow, serverID: UUID, expanded: Set<String>) -> some View {
+    /// The pinned agents, which a drag puts in order, and the others below them.
+    @ViewBuilder private func rows(
+        _ pinned: [AgentRow], _ rest: [AgentRow], serverID: UUID, expanded: Set<String>
+    ) -> some View {
+        if !pinned.isEmpty {
+            let order = pinned.filter { $0.depth == 0 }.map(\.id)
+            Section("Pinned") {
+                ForEach(pinned) { item in
+                    row(
+                        item, serverID: serverID, expanded: expanded,
+                        shortcut: order.firstIndex(of: item.id).map { $0 + 1 }
+                    )
+                    .tag(item.id)
+                    .moveDisabled(item.depth > 0)
+                }
+                .onMove { source, destination in
+                    guard let from = source.first else { return }
+                    model.pins.move(row: from, to: destination, rows: pinned, server: serverID)
+                }
+            }
+        }
+        if !rest.isEmpty {
+            if pinned.isEmpty {
+                others(rest, serverID: serverID, expanded: expanded)
+            } else {
+                Section("Others") { others(rest, serverID: serverID, expanded: expanded) }
+            }
+        }
+    }
+
+    private func others(
+        _ rows: [AgentRow], serverID: UUID, expanded: Set<String>
+    ) -> some View {
+        ForEach(rows) { item in
+            row(item, serverID: serverID, expanded: expanded, shortcut: nil).tag(item.id)
+        }
+    }
+
+    private func row(
+        _ row: AgentRow, serverID: UUID, expanded: Set<String>, shortcut: Int?
+    ) -> some View {
         AgentRowView(
             model: model,
             row: row,
             isSelected: model.selectedAgentID == row.id,
             isExpanded: expanded.contains(row.id),
+            shortcut: shortcut.flatMap { $0 <= PinnedAgents.shortcutCount ? $0 : nil },
             onSelect: { model.selectAgent(row.id) },
             onToggle: {
                 model.setExpanded(!expanded.contains(row.id), serverID: serverID, agentID: row.id)
@@ -76,8 +117,11 @@ struct AgentListView: View {
 
     #if os(macOS)
         /// A selectable list, for the arrow keys.
-        private func list(_ rows: [AgentRow], serverID: UUID, expanded: Set<String>) -> some View {
-            List(
+        private func list(
+            _ pinned: [AgentRow], _ rest: [AgentRow], serverID: UUID, expanded: Set<String>
+        ) -> some View {
+            let rows = pinned + rest
+            return List(
                 selection: Binding(
                     get: { model.selectedAgentID },
                     set: { id in
@@ -85,9 +129,7 @@ struct AgentListView: View {
                     }
                 )
             ) {
-                ForEach(rows) { item in
-                    row(item, serverID: serverID, expanded: expanded).tag(item.id)
-                }
+                self.rows(pinned, rest, serverID: serverID, expanded: expanded)
             }
             .onKeyPress(.rightArrow) {
                 guard let item = rows.first(where: { $0.id == model.selectedAgentID }),
@@ -110,11 +152,11 @@ struct AgentListView: View {
             }
         }
     #else
-        private func list(_ rows: [AgentRow], serverID: UUID, expanded: Set<String>) -> some View {
+        private func list(
+            _ pinned: [AgentRow], _ rest: [AgentRow], serverID: UUID, expanded: Set<String>
+        ) -> some View {
             List {
-                ForEach(rows) { item in
-                    row(item, serverID: serverID, expanded: expanded)
-                }
+                rows(pinned, rest, serverID: serverID, expanded: expanded)
             }
         }
     #endif

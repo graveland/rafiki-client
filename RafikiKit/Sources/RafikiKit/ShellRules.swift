@@ -207,6 +207,7 @@ public enum AgentRowText {
             return "Working"
         case .waiting:
             if agent.needsOperator { return "Waiting on you" }
+            if RateLimitPause.resumeAt(for: agent) != nil { return "Rate limited" }
             return agent.waitingOn.isEmpty ? "Waiting" : "Waiting on \(agent.waitingOn)"
         case .failed:
             return "Failed"
@@ -218,9 +219,12 @@ public enum AgentRowText {
     }
 
     /// What the agent waits on while waiting, else its one-line message.
-    public static func detail(for agent: Agent) -> String {
+    public static func detail(for agent: Agent, now: Date = .now) -> String {
         if agent.display == .waiting {
             if agent.needsOperator { return "Waiting on you" }
+            if let resumeAt = RateLimitPause.resumeAt(for: agent) {
+                return RateLimitPause.summary(resumeAt: resumeAt, now: now)
+            }
             if !agent.waitingOn.isEmpty { return "Waiting on \(agent.waitingOn)" }
         }
         return agent.message

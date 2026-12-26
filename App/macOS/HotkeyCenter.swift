@@ -4,21 +4,46 @@
     import Observation
     import os
 
-    /// The global shortcut for the quick prompt.
+    /// The global shortcuts.
     ///
-    /// One Carbon hotkey, so the system grants it with no accessibility permission.
-    /// The combination lives in UserDefaults. Recording takes the next modified key
-    /// press and Escape cancels it. A combination the system refuses stays stored
-    /// and reports a readable reason while it is inactive.
+    /// They are Carbon hotkeys, so the system grants them with no accessibility permission.
+    /// The combinations live in UserDefaults. Recording takes the next modified key press and
+    /// Escape cancels it. A combination the system refuses stays stored and reports a readable
+    /// reason while it is inactive.
     @MainActor @Observable
     final class HotkeyCenter {
         static let shared = HotkeyCenter()
 
         nonisolated private static let log = Logger(
             subsystem: "dev.graveland.rafiki", category: "hotkey")
-        private static let defaultsKey = "quickPromptHotkey"
         nonisolated private static let signature: OSType = 0x5241_4B49
-        nonisolated private static let hotkeyID: UInt32 = 1
+
+        /// What a shortcut does. The raw value is the Carbon hotkey id.
+        enum Action: UInt32, CaseIterable, Sendable {
+            case quickPrompt = 1
+            case toggleApp = 2
+
+            fileprivate var defaultsKey: String {
+                switch self {
+                case .quickPrompt: "quickPromptHotkey"
+                case .toggleApp: "toggleAppHotkey"
+                }
+            }
+
+            /// The shortcut a fresh install starts on.
+            fileprivate var initialCombo: Combo {
+                switch self {
+                case .quickPrompt:
+                    Combo(
+                        keyCode: UInt16(kVK_Space),
+                        modifiers: NSEvent.ModifierFlags([.control, .option]).rawValue)
+                case .toggleApp:
+                    Combo(
+                        keyCode: UInt16(kVK_ANSI_R),
+                        modifiers: NSEvent.ModifierFlags([.command, .shift]).rawValue)
+                }
+            }
+        }
 
         struct Combo: Codable, Equatable, Sendable {
             var keyCode: UInt16
@@ -90,37 +115,21 @@
             }
         }
 
-        /// Control-Option-Space, the shortcut a fresh install starts on.
-        static let defaultQuickPrompt = Combo(
-            keyCode: UInt16(kVK_Space),
-            modifiers: NSEvent.ModifierFlags([.control, .option]).rawValue)
+        /// The shortcut of each action. A cleared one is absent.
+        private(set) var combos: [Action: Combo] = [:]
 
-        /// The quick prompt shortcut, or nil when cleared. Setting persists it and
-        /// registers it with the system.
-        var quickPrompt: Combo? {
-            didSet {
-                guard quickPrompt != oldValue else { return }
-                persist()
-                register()
-            }
-        }
+        /// The action whose next modified key press becomes its shortcut.
+        private(set) var recording: Action?
 
-        /// Whether the next modified key press becomes the shortcut.
-        private(set) var isRecording = false
+        /// Why the system refused a shortcut, for each one it refused.
+        private(set) var registrationErrors: [Action: String] = [:]
 
-        /// Why the system refused the current combination, or nil when it is
-        /// registered or cleared.
-        private(set) var registrationError: String?
-
-        /// Whether the current combination holds a live registration.
-        var isRegistered: Bool { hotKeyRef != nil }
-
-        /// Runs on the main thread when the shortcut is pressed.
-        @ObservationIgnored var onQuickPrompt: (() -> Void)?
+        /// Runs on the main thread when a shortcut is pressed.
+        @ObservationIgnored var onPress: ((Action) -> Void)?
 
         @ObservationIgnored private let userDefaults: UserDefaults
         @ObservationIgnored private var eventHandler: EventHandlerRef?
-        @ObservationIgnored private var hotKeyRef: EventHotKeyRef?
+        @ObservationIgnored private var hotKeyRefs: [Action: EventHotKeyRef] = [:]
         @ObservationIgnored private var recordingMonitor: Any?
 
         private struct Stored: Codable {
@@ -132,28 +141,32 @@
 
         init(userDefaults: UserDefaults = .standard) {
             self.userDefaults = userDefaults
-            if let data = userDefaults.data(forKey: Self.defaultsKey),
-                let stored = try? JSONDecoder().decode(Stored.self, from: data)
-            {
-                self.quickPrompt = stored.combo
-            } else {
-                self.quickPrompt = Self.defaultQuickPrompt
+            for action in Action.allCases {
+                if let data = userDefaults.data(forKey: action.defaultsKey),
+                    let stored = try? JSONDecoder().decode(Stored.self, from: data)
+                {
+                    combos[action] = stored.combo
+                } else {
+                    combos[action] = action.initialCombo
+                }
             }
-            register()
+            registerAll()
         }
 
         isolated deinit {
             if let monitor = recordingMonitor { NSEvent.removeMonitor(monitor) }
-            if let ref = hotKeyRef { UnregisterEventHotKey(ref) }
+            for ref in hotKeyRefs.values { UnregisterEventHotKey(ref) }
             if let handler = eventHandler { RemoveEventHandler(handler) }
         }
 
         // MARK: - Recording
 
-        /// Takes the next modified key press as the shortcut. Escape cancels.
-        func startRecording() {
-            guard !isRecording else { return }
-            isRecording = true
+        /// Takes the next modified key press as the action's shortcut. Escape cancels. No
+        /// shortcut works meanwhile, so a combination in use can be pressed too.
+        func startRecording(_ action: Action) {
+            cancelRecording()
+            recording = action
+            Action.allCases.forEach(unregister)
             recordingMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
                 [weak self] event in
                 let keyCode = event.keyCode
@@ -168,23 +181,34 @@
         }
 
         func cancelRecording() {
-            isRecording = false
+            guard recording != nil else { return }
+            endRecording()
+            registerAll()
+        }
+
+        private func endRecording() {
+            recording = nil
             if let monitor = recordingMonitor {
                 NSEvent.removeMonitor(monitor)
                 recordingMonitor = nil
             }
         }
 
-        /// Removes the shortcut and unregisters it, so the prompt no longer opens
-        /// from the keyboard until a new combination is recorded.
-        func clear() {
-            cancelRecording()
-            quickPrompt = nil
+        /// Removes the action's shortcut until a new one is recorded.
+        func clear(_ action: Action) {
+            endRecording()
+            set(nil, for: action)
+        }
+
+        private func set(_ combo: Combo?, for action: Action) {
+            combos[action] = combo
+            persist(action)
+            registerAll()
         }
 
         /// Takes one recorded key press. Returns false to pass the event on.
         private func handleRecordingKey(keyCode: UInt16, modifiers: UInt) -> Bool {
-            guard isRecording else { return false }
+            guard let action = recording else { return false }
             if keyCode == UInt16(kVK_Escape) {
                 cancelRecording()
                 return true
@@ -192,60 +216,58 @@
             let flags = NSEvent.ModifierFlags(rawValue: modifiers)
             guard !flags.intersection([.control, .option, .command]).isEmpty else { return false }
             let combo = Combo(keyCode: keyCode, modifiers: modifiers)
-            cancelRecording()
-            quickPrompt = combo
+            endRecording()
+            set(combo, for: action)
             return true
         }
 
         // MARK: - Registration
 
-        private func persist() {
+        private func persist(_ action: Action) {
             do {
-                let data = try JSONEncoder().encode(Stored(combo: quickPrompt))
-                userDefaults.set(data, forKey: Self.defaultsKey)
+                let data = try JSONEncoder().encode(Stored(combo: combos[action]))
+                userDefaults.set(data, forKey: action.defaultsKey)
             } catch {
-                Self.log.error("could not encode the quick prompt shortcut")
+                Self.log.error("could not encode a shortcut")
             }
         }
 
-        private func register() {
-            unregister()
-            guard let combo = quickPrompt else {
-                registrationError = nil
-                return
-            }
+        private func registerAll() {
+            Action.allCases.forEach(unregister)
+            Action.allCases.forEach(register)
+        }
+
+        private func register(_ action: Action) {
+            registrationErrors[action] = nil
+            guard let combo = combos[action] else { return }
             guard installEventHandler() else {
-                registrationError = Self.eventHandlerUnavailableMessage
+                registrationErrors[action] = Self.eventHandlerUnavailableMessage
                 return
             }
             var ref: EventHotKeyRef?
             let status = RegisterEventHotKey(
                 UInt32(combo.keyCode),
                 Self.carbonModifiers(from: combo.modifierFlags),
-                EventHotKeyID(signature: Self.signature, id: Self.hotkeyID),
+                EventHotKeyID(signature: Self.signature, id: action.rawValue),
                 GetApplicationEventTarget(),
                 0,
                 &ref)
             if status == noErr, let ref {
-                hotKeyRef = ref
-                registrationError = nil
-                Self.log.info(
-                    "registered the quick prompt shortcut \(combo.displayString, privacy: .public)")
+                hotKeyRefs[action] = ref
+                Self.log.info("registered the shortcut \(combo.displayString, privacy: .public)")
             } else {
-                hotKeyRef = nil
                 let message = Self.registrationErrorMessage(status: status, combo: combo)
-                registrationError = message
+                registrationErrors[action] = message
                 Self.log.error("RegisterEventHotKey failed: \(message, privacy: .public)")
             }
         }
 
-        private func unregister() {
-            guard let ref = hotKeyRef else { return }
+        private func unregister(_ action: Action) {
+            guard let ref = hotKeyRefs.removeValue(forKey: action) else { return }
             let status = UnregisterEventHotKey(ref)
             if status != noErr {
                 Self.log.error("UnregisterEventHotKey failed: OSStatus \(status, privacy: .public)")
             }
-            hotKeyRef = nil
         }
 
         private func installEventHandler() -> Bool {
@@ -307,17 +329,15 @@
                     "GetEventParameter failed in hotkey callback: OSStatus \(status, privacy: .public)")
                 return status
             }
-            guard hotKeyID.signature == HotkeyCenter.signature, hotKeyID.id == HotkeyCenter.hotkeyID else {
+            guard hotKeyID.signature == HotkeyCenter.signature,
+                let action = Action(rawValue: hotKeyID.id)
+            else {
                 return OSStatus(eventNotHandledErr)
             }
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { center.fire() }
+                MainActor.assumeIsolated { center.onPress?(action) }
             }
             return noErr
-        }
-
-        fileprivate func fire() {
-            onQuickPrompt?()
         }
     }
 #endif

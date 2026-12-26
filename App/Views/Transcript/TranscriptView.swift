@@ -13,22 +13,26 @@ struct TranscriptView: View {
     let isOnline: Bool
     let isExited: Bool
     let isWorking: Bool
+    let isCompacting: Bool
     let isReadOnly: Bool
     let failure: String?
+    let resumesAt: Date?
     let onResume: () -> Void
 
     init(
         session: TranscriptSession, composer: Composer, isOnline: Bool,
-        isExited: Bool, isWorking: Bool, isReadOnly: Bool, failure: String?,
-        onResume: @escaping () -> Void
+        isExited: Bool, isWorking: Bool, isCompacting: Bool, isReadOnly: Bool, failure: String?,
+        resumesAt: Date?, onResume: @escaping () -> Void
     ) {
         self.session = session
         self.composer = composer
         self.isOnline = isOnline
         self.isExited = isExited
         self.isWorking = isWorking
+        self.isCompacting = isCompacting
         self.isReadOnly = isReadOnly
         self.failure = failure
+        self.resumesAt = resumesAt
         self.onResume = onResume
     }
 
@@ -46,8 +50,10 @@ struct TranscriptView: View {
             isOnline: isOnline,
             isExited: isExited,
             isWorking: isWorking,
+            isCompacting: isCompacting,
             isReadOnly: isReadOnly,
             failure: failure,
+            resumesAt: resumesAt,
             onResume: onResume)
     }
 }
@@ -63,8 +69,10 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     let isOnline: Bool
     let isExited: Bool
     let isWorking: Bool
+    let isCompacting: Bool
     let isReadOnly: Bool
     let failure: String?
+    let resumesAt: Date?
     let onResume: () -> Void
 
     @State private var following = true
@@ -87,6 +95,15 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
         blocks.map {
             OpenThinking.Row(id: $0.id, isAssistant: $0.kind == .assistant, isPartial: $0.isPartial)
         }
+    }
+
+    private var lastAssistant: Block? { blocks.last { $0.kind == .assistant } }
+
+    private var activity: String {
+        let streamed = blocks.last.flatMap { $0.isPartial ? $0 : nil }
+        return TranscriptFormat.activity(
+            isCompacting: isCompacting, openTools: lastAssistant?.openTools ?? [],
+            text: streamed?.text ?? "", thinking: streamed?.thinking ?? "")
     }
 
     private var ids: [String] { blocks.map(\.id) }
@@ -127,6 +144,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                         ForEach(blocks[window.start(in: ids)...]) { block in
                             TranscriptBlockRow(
                                 block: block, childID: childID,
+                                isAwaited: isWorking && block.id == lastAssistant?.id,
                                 thinking: thinkingMemory,
                                 revealThinking: {
                                     following = false
@@ -195,6 +213,8 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                     }
                 }
             }
+            if isWorking, isOnline { ActivityLine(text: activity) }
+            if let resumesAt { RateLimitBanner(resumeAt: resumesAt) }
             if let failure {
                 Text(failure)
                     .font(.footnote)
@@ -335,8 +355,8 @@ private func previewComposer() -> Composer {
                 injectedKind: nil, isPartial: true),
         ],
         phase: .live, hasOlder: false, isLoadingOlder: false, loadOlder: {},
-        composer: previewComposer(), isOnline: true, isExited: false, isWorking: true,
-        isReadOnly: false, failure: nil, onResume: {})
+        composer: previewComposer(), isOnline: true, isExited: false, isWorking: true, isCompacting: false,
+        isReadOnly: false, failure: nil, resumesAt: nil, onResume: {})
 }
 
 #Preview("Transcript: failure") {
@@ -350,6 +370,6 @@ private func previewComposer() -> Composer {
         ],
         phase: .failed(RafikiError(.unauthenticated, message: "Your sign-in has expired. Sign in again.")),
         hasOlder: false, isLoadingOlder: false, loadOlder: {},
-        composer: previewComposer(), isOnline: false, isExited: false, isWorking: false,
-        isReadOnly: false, failure: nil, onResume: {})
+        composer: previewComposer(), isOnline: false, isExited: false, isWorking: false, isCompacting: false,
+        isReadOnly: false, failure: nil, resumesAt: nil, onResume: {})
 }

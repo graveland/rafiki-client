@@ -173,23 +173,33 @@ public struct AgentTree: Sendable {
 
     /// Depth first. Only an expanded agent's children are included; nil expands every agent.
     public func rows(expanded: Set<String>?) -> [AgentRow] {
-        let (roots, children) = tree()
-        var rows: [AgentRow] = []
+        rows(expanded: expanded, pinned: []).rest
+    }
+
+    /// The same rows with the pinned agents taken out, each with what is below it. They come in
+    /// the given order and an id the tree does not hold is left out.
+    public func rows(
+        expanded: Set<String>?, pinned: [String]
+    ) -> (pinned: [AgentRow], rest: [AgentRow]) {
+        let pins = Set(pinned)
+        let (roots, allChildren) = tree()
+        let children = allChildren.mapValues { $0.filter { !pins.contains($0) } }
         var visited: Set<String> = []
-        func walk(_ id: String, _ depth: Int) {
+        func walk(_ id: String, _ depth: Int, into rows: inout [AgentRow]) {
             guard !visited.contains(id), let entry = entries[id] else { return }
             visited.insert(id)
             let childCount = children[id]?.count ?? 0
             rows.append(AgentRow(agent: entry.agent, depth: depth, childCount: childCount))
             guard expanded?.contains(id) ?? true else { return }
             for child in children[id] ?? [] {
-                walk(child, depth + 1)
+                walk(child, depth + 1, into: &rows)
             }
         }
-        for root in roots {
-            walk(root, 0)
-        }
-        return rows
+        var top: [AgentRow] = []
+        for id in pinned { walk(id, 0, into: &top) }
+        var rest: [AgentRow] = []
+        for root in roots { walk(root, 0, into: &rest) }
+        return (top, rest)
     }
 
     /// The agents above `id`, nearest first. They must be expanded for it to have a row.

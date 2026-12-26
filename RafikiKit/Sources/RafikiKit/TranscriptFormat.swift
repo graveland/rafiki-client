@@ -4,7 +4,7 @@ import RafikiSDK
 /// The formatting and visibility rules the transcript rows share.
 public enum TranscriptFormat {
     private static let summaryKeys = [
-        "command", "file_path", "path", "pattern", "query", "url", "description",
+        "command", "pattern", "query", "file_path", "path", "url", "description",
     ]
 
     /// The first string value among the summary keys, on one line, or empty.
@@ -99,6 +99,20 @@ public enum TranscriptFormat {
     ) -> Bool {
         guard !isReadOnly else { return false }
         return isWorking || lastBlockIsPartial || anyToolRunning
+    }
+
+    /// What a working agent does right now, in a few words. `openTools` are the tools of its last
+    /// message that have no result; `text` and `thinking` are of the message being streamed.
+    public static func activity(
+        isCompacting: Bool, openTools: [String], text: String, thinking: String
+    ) -> String {
+        if isCompacting { return "Compacting the conversation" }
+        if let tool = openTools.first {
+            return openTools.count == 1
+                ? "Running \(ToolKind.title(tool))" : "Running \(openTools.count) tools"
+        }
+        if !text.isEmpty { return "Writing" }
+        return thinking.isEmpty ? "Working" : "Thinking"
     }
 
     /// The markdown cache key for a block. The child is part of it because

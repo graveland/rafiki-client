@@ -37,6 +37,7 @@
         @ObservationIgnored private weak var mainWindow: NSWindow?
         @ObservationIgnored private var windowOpener: (@MainActor () -> Void)?
         @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+        @ObservationIgnored private var activation: Task<Void, Never>?
 
         init(defaults: UserDefaults) {
             self.defaults = defaults
@@ -58,7 +59,12 @@
         /// Points the shared hotkey and notification callbacks at the app.
         func connect(_ owner: AppModel) {
             self.owner = owner
-            hotkeyCenter.onQuickPrompt = { [weak self] in self?.showQuickPrompt() }
+            hotkeyCenter.onPress = { [weak self] action in
+                switch action {
+                case .quickPrompt: self?.toggleQuickPrompt()
+                case .toggleApp: self?.toggleApp()
+                }
+            }
             notifier.onScreenQuestion = { [weak self] in self?.onScreenQuestionID }
             notifier.onOpen = { [weak self] id in self?.openNotification(id) }
             questionPopupPanel.onClose = { [weak self] in
@@ -106,6 +112,40 @@
             } else if window.isVisible {
                 window.makeKeyAndOrderFront(nil)
             }
+        }
+
+        /// Brings the main window forward with the keyboard in the current agent's message
+        /// box. When the window already has the keyboard, hides Rafiki instead, which gives the
+        /// keyboard back to the app before it.
+        func toggleApp() {
+            activation?.cancel()
+            if mainWindowHasKeyboard {
+                NSApp.hide(nil)
+                return
+            }
+            NSApp.unhide(nil)
+            revealMainWindow()
+            owner?.focusMessageBox()
+            // The system can refuse an app that asks for itself. Opening its bundle is not refused.
+            activation = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, !NSApp.isActive else { return }
+                let configuration = NSWorkspace.OpenConfiguration()
+                configuration.activates = true
+                _ = try? await NSWorkspace.shared.openApplication(
+                    at: Bundle.main.bundleURL, configuration: configuration)
+            }
+        }
+
+        /// Whether the key window is the main one or a sheet on it.
+        private var mainWindowHasKeyboard: Bool {
+            guard NSApp.isActive, let mainWindow, mainWindow.isVisible else { return false }
+            var window = NSApp.keyWindow
+            while let current = window {
+                if current === mainWindow { return true }
+                window = current.sheetParent
+            }
+            return false
         }
 
         // MARK: - Session
@@ -269,6 +309,15 @@
                 quickPrompt.dropUnavailableTarget(in: session.agents.tree)
             }
             quickPromptPanel.show(QuickPromptView(model: owner), makeKey: true)
+        }
+
+        /// Typed text stays for the next time the panel opens.
+        func toggleQuickPrompt() {
+            if quickPromptPanel.isVisible {
+                hideQuickPrompt()
+            } else {
+                showQuickPrompt()
+            }
         }
 
         func hideQuickPrompt() {

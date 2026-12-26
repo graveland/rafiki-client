@@ -138,4 +138,19 @@ import Testing
         #expect(throttle.wait(from: start + .milliseconds(250)) == .milliseconds(50))
         #expect(throttle.wait(from: start + .milliseconds(300)) == nil)
     }
+
+    @Test func theActivityNamesWhatRuns() {
+        func activity(
+            compacting: Bool = false, _ tools: [String] = [], text: String = "", thinking: String = ""
+        ) -> String {
+            TranscriptFormat.activity(
+                isCompacting: compacting, openTools: tools, text: text, thinking: thinking)
+        }
+        #expect(activity() == "Working")
+        #expect(activity(thinking: "hm") == "Thinking")
+        #expect(activity(text: "a", thinking: "hm") == "Writing")
+        #expect(activity(["mcp__rafiki__Bash"], text: "a") == "Running Bash")
+        #expect(activity(["Read", "Grep"]) == "Running 2 tools")
+        #expect(activity(compacting: true, ["Read"]) == "Compacting the conversation")
+    }
 }

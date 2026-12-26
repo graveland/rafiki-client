@@ -21,8 +21,10 @@ struct TranscriptHostView: View {
                     isOnline: session.isOnline,
                     isExited: agent.map { AgentRowText.isExited($0) } ?? false,
                     isWorking: agent.map { AgentRowText.isWorking($0) } ?? false,
+                    isCompacting: agent?.status == "compacting",
                     isReadOnly: agent?.isNative ?? false,
                     failure: agent.flatMap { AgentRowText.failure(for: $0) },
+                    resumesAt: agent.flatMap { RateLimitPause.resumeAt(for: $0) },
                     onResume: {
                         if let agent {
                             Task { await model.resume(agent) }
@@ -69,6 +71,9 @@ struct TranscriptHostView: View {
     }
 
     #if os(macOS)
+        /// An empty item would still draw a divider.
+        private var hasUsage: Bool { !model.usage.windows(now: .now).isEmpty }
+
         /// The window's title belongs to the agent list, so the conversation names itself.
         @ToolbarContentBuilder private var titleItem: some ToolbarContent {
             let title = Text(agentTitle)
@@ -79,8 +84,10 @@ struct TranscriptHostView: View {
                 ToolbarItem(placement: .primaryAction) { title }
                     .sharedBackgroundVisibility(.hidden)
                 ToolbarSpacer(.flexible, placement: .primaryAction)
+                if hasUsage { ToolbarItem(placement: .primaryAction) { UsageView(model: model) } }
             } else {
                 ToolbarItem(placement: .primaryAction) { title }
+                if hasUsage { ToolbarItem(placement: .primaryAction) { UsageView(model: model) } }
             }
         }
     #endif

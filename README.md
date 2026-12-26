@@ -85,6 +85,8 @@ does not come back signed in, paste a token from `rafiki token mint` instead.
 
 | Keys | Action |
 |---|---|
+| Shift-Command-R | From any app: show Rafiki on the current agent, or hide it. Settings changes it |
+| Control-Option-Space | From any app: open or close the quick prompt. Settings changes it |
 | Command-N | New agent |
 | Command-J | Next question |
 | Command-L | Write a message |
@@ -95,7 +97,9 @@ does not come back signed in, paste a token from `rafiki token mint` instead.
 | Option-Command-Right, Option-Command-Left | Expand or collapse every agent |
 | Option-Command-1, Option-Command-2 | The server's agents or questions |
 | Control-1 to Control-9 | Switch server |
-| Shift-Command-R | Rename the agent |
+| Command-1 to Command-9 | Open that pinned agent, ready to type |
+| Shift-Command-P | Pin or unpin the agent |
+| Command-E | Edit the agent |
 | Shift-Command-Period | Stop the agent |
 | Shift-Command-Delete | Close the agent |
 | Command-V in the message box | Attach the image on the clipboard |
@@ -138,8 +142,24 @@ is an action and what should happen.
 - Spawn an agent with a preset: the preset sets the kind, the agent is created, the form
   shows any daemon warnings, the prompt is sent as a PROMPT, and the new agent is
   selected.
-- Rename, stop and close an agent that has subagents: Stop agent and Close ask first,
+- Edit an agent: the dialog opens on its current name, budget and settings, Save sends only
+  what changed, and a refused value keeps the dialog open with the rest still typed.
+- Pin three agents, one with subagents: they move to the top, a drag puts them in order, the
+  order survives a restart, and Command-1 to Command-3 open them with the cursor in the
+  message box.
+- Watch an agent work: its row and the line above the message box move, the line names what
+  runs, a command that exits non-zero is orange with its code, and a call that did not go
+  through is red.
+- Click the Claude usage gauges: the popover says when each limit resets.
+- Pick a model in the new agent form: search by part of a name, change a filter, and pick
+  with the arrow keys and Return on the Mac.
+- Stop an agent with a rate limit: its row and its transcript say when the daemon resumes it.
+- Stop and close an agent that has subagents: Stop agent and Close ask first,
   name the agent and offer "and its N subagents"; Close stops a live agent before closing.
 - On the Mac check the menu bar count shows the number of questions awaiting an answer and
-  hides at zero, the Quick prompt hotkey opens its panel and sends, the question popup
-  appears without taking keyboard focus, and a new question arrives as a notification.
+  hides at zero, the Quick prompt shortcut opens its panel, sends, and closes the panel
+  on a second press, the question popup appears without taking keyboard focus, and a new
+  question arrives as a notification.
+- Press Command-Shift-R in another app: Rafiki comes forward with the cursor in the message
+  box, also from hidden, minimized and closed. A second press hides it and the other app has
+  the keyboard again. The quick prompt still opens while Rafiki is hidden.

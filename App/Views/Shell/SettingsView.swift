@@ -2,8 +2,7 @@
     import RafikiKit
     import SwiftUI
 
-    /// The settings window: the quick prompt shortcut and the two question
-    /// alerts.
+    /// The settings window: the global shortcuts and the two question alerts.
     struct SettingsView: View {
         @Bindable var model: AppModel
 
@@ -11,33 +10,18 @@
             @Bindable var alerts = model.alerts
             let hotkey = model.hotkeyCenter
             Form {
-                Section("Quick prompt") {
-                    LabeledContent("Shortcut") {
-                        Text(hotkey.quickPrompt?.displayString ?? "None")
-                            .monospaced()
-                    }
-                    HStack(spacing: 12) {
-                        if hotkey.isRecording {
-                            Text("Press a key combination. Escape cancels.")
-                                .foregroundStyle(.secondary)
-                            Button("Cancel") {
-                                hotkey.cancelRecording()
-                            }
-                        } else {
-                            Button("Record") {
-                                hotkey.startRecording()
-                            }
-                            Button("Clear") {
-                                hotkey.clear()
-                            }
-                            .disabled(hotkey.quickPrompt == nil)
-                        }
-                    }
-                    if let error = hotkey.registrationError {
-                        Text(error)
-                            .font(.footnote)
-                            .foregroundStyle(.red)
-                    }
+                Section {
+                    ShortcutRow(
+                        hotkey: hotkey, action: .toggleApp, title: "Show or hide Rafiki",
+                        detail: "Opens on the current agent, ready to type.")
+                    ShortcutRow(
+                        hotkey: hotkey, action: .quickPrompt, title: "Quick prompt",
+                        detail: "A small panel that sends one message to an agent.")
+                } header: {
+                    Text("Shortcuts")
+                } footer: {
+                    Text("They work from any app. Press one again to hide what it opened.")
+                        .foregroundStyle(.secondary)
                 }
                 Section("Questions") {
                     Toggle("Notifications", isOn: $alerts.notifications)
@@ -45,9 +29,41 @@
                 }
             }
             .formStyle(.grouped)
-            .frame(width: 460, height: 320)
+            .frame(width: 480, height: 380)
             .background(WindowCloseReader { hotkey.cancelRecording() })
             .onDisappear { hotkey.cancelRecording() }
+        }
+    }
+
+    private struct ShortcutRow: View {
+        let hotkey: HotkeyCenter
+        let action: HotkeyCenter.Action
+        let title: String
+        let detail: String
+
+        var body: some View {
+            LabeledContent {
+                HStack(spacing: 8) {
+                    if hotkey.recording == action {
+                        Text("Press keys").foregroundStyle(.secondary)
+                        Button("Cancel") { hotkey.cancelRecording() }
+                    } else {
+                        Text(hotkey.combos[action]?.displayString ?? "None").monospaced()
+                        Button("Record") { hotkey.startRecording(action) }
+                            .accessibilityLabel("Record \(title)")
+                        Button("Clear") { hotkey.clear(action) }
+                            .disabled(hotkey.combos[action] == nil)
+                            .accessibilityLabel("Clear \(title)")
+                    }
+                }
+            } label: {
+                Text(title)
+                if let error = hotkey.registrationErrors[action] {
+                    Text(error).foregroundStyle(.red)
+                } else {
+                    Text(detail)
+                }
+            }
         }
     }
 #endif

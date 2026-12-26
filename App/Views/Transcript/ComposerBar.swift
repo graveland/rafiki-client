@@ -39,7 +39,9 @@ struct ComposerBar: View {
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                     .disabled(!isOnline)
                     .focused($isFocused)
-                    .onChange(of: composer.focusRequests) { _, _ in isFocused = true }
+                    .onChange(of: composer.focusRequests, initial: true) { _, _ in
+                        if composer.takeFocusRequest() { isFocused = true }
+                    }
                     .accessibilityLabel("Message")
                     .onKeyPress(.return, phases: .down) { press in
                         handleReturn(press)

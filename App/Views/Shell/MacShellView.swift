@@ -51,6 +51,7 @@
                     model.sidebar = .agents(id)
                 }
             }
+            .modifier(UsageFollower(model: model))
             .sheet(isPresented: $model.showsAbout) {
                 AboutView()
             }
@@ -119,6 +120,13 @@
             }
         }
 
+        private var showsTranscript: Bool {
+            guard let serverID = model.servers.activeID, let agentID = model.selectedAgentID,
+                model.composer(for: agentID) != nil
+            else { return false }
+            return selectedServerID == nil || selectedServerID == serverID
+        }
+
         @ViewBuilder private var detailColumn: some View {
             VStack(spacing: 0) {
                 SessionProblemBanner(model: model)
@@ -128,6 +136,12 @@
             }
             .overlay {
                 SessionGateOverlay(model: model)
+            }
+            .toolbar {
+                // An open transcript draws it itself, after its title.
+                if !showsTranscript, !model.usage.windows(now: .now).isEmpty {
+                    ToolbarItem(placement: .primaryAction) { UsageView(model: model) }
+                }
             }
         }
 

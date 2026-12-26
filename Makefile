@@ -1,8 +1,27 @@
+-include .env
+
 PROJECT := Rafiki.xcodeproj
 XCODEBUILD := xcodebuild -quiet -project $(PROJECT) -scheme Rafiki -derivedDataPath build/xcode CODE_SIGNING_ALLOWED=NO
-SWIFT_FILES := App RafikiKit/Sources RafikiKit/Tests RafikiKit/Package.swift
+SWIFT_FILES := App scripts/icon.swift RafikiKit/Sources RafikiKit/Tests RafikiKit/Package.swift
 
-.PHONY: check lint test-kit build-macos build-ios
+# Passed on the command line, not written to the project, so a deploy leaves the tree clean and
+# About shows a commit without "-dirty". App Store Connect may raise it to the next free number.
+BUILD ?= $(shell date +%Y%m%d%H%M)
+ARCHIVE := xcodebuild -quiet -project $(PROJECT) -scheme Rafiki -derivedDataPath build/release \
+	CURRENT_PROJECT_VERSION=$(BUILD)
+EXPORT := xcodebuild -exportArchive -archivePath build/Rafiki.xcarchive -allowProvisioningUpdates
+INSTALL_PATH := /Applications/Rafiki.app
+# The device for `make sideload`. The first available one when empty.
+DEVICE ?=
+
+# The App Store Connect API key, from .env (see README.md).
+ifneq ($(ASC_KEY_ID),)
+ASC_AUTH := -authenticationKeyPath $(ASC_KEY_PATH) -authenticationKeyID $(ASC_KEY_ID) \
+	-authenticationKeyIssuerID $(ASC_ISSUER_ID)
+endif
+
+.PHONY: check lint test-kit build-macos build-ios icon archive archive-macos upload deploy \
+	deploy-ios deploy-macos sideload sideload-fast install-device clean
 check: lint test-kit build-macos build-ios ## Everything that must pass before a merge.
 
 lint:
@@ -16,3 +35,45 @@ build-macos:
 
 build-ios:
 	$(XCODEBUILD) -destination 'generic/platform=iOS' build
+
+icon: ## Redraw the app icon.
+	swift scripts/icon.swift App/Assets.xcassets/AppIcon.appiconset
+
+archive:
+	$(ARCHIVE) -destination 'generic/platform=iOS' -archivePath build/Rafiki.xcarchive archive
+
+archive-macos:
+	$(ARCHIVE) -destination 'generic/platform=macOS' -archivePath build/Rafiki-macOS.xcarchive archive
+
+upload: archive ## Build for the phone and upload to TestFlight.
+	$(EXPORT) -exportOptionsPlist ExportOptions.plist -exportPath build/export $(ASC_AUTH)
+
+deploy: deploy-macos deploy-ios
+
+deploy-ios: upload
+	@echo "Uploaded. TestFlight shows the build once Apple has processed it."
+
+deploy-macos: archive-macos ## Install in /Applications on this Mac and open it.
+	@APP=build/Rafiki-macOS.xcarchive/Products/Applications/Rafiki.app; \
+	[ -d "$$APP" ] || { echo "$$APP is not in the archive"; exit 1; }; \
+	pkill -f '^$(INSTALL_PATH)/' || true; \
+	sleep 1; \
+	rm -rf "$(INSTALL_PATH)" && cp -R "$$APP" "$(INSTALL_PATH)" && open "$(INSTALL_PATH)"
+
+sideload: archive ## Install a release build on a connected phone, without TestFlight.
+	$(MAKE) sideload-fast
+
+sideload-fast: ## The same with the last archive, for a retry.
+	$(EXPORT) -exportOptionsPlist ExportOptions-dev.plist -exportPath build/dev $(ASC_AUTH)
+	$(MAKE) install-device
+
+install-device:
+	@ID="$(DEVICE)"; \
+	[ -n "$$ID" ] || ID=$$(xcrun devicectl list devices 2>/dev/null | grep -vi unavailable \
+		| grep -oE '[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}' | head -1); \
+	[ -n "$$ID" ] || { echo "No device. Connect and unlock it, or pass DEVICE=<id>."; exit 1; }; \
+	rm -rf build/dev/extracted && unzip -oq build/dev/Rafiki.ipa -d build/dev/extracted && \
+	xcrun devicectl device install app --device "$$ID" build/dev/extracted/Payload/Rafiki.app
+
+clean:
+	rm -rf build/xcode build/release build/export build/dev build/*.xcarchive

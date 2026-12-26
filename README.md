@@ -35,9 +35,35 @@ and spawn new agents.
 | `make test-kit` | `swift test --package-path RafikiKit` |
 | `make build-macos` | `xcodebuild` for a generic macOS destination, unsigned |
 | `make build-ios` | `xcodebuild` for a generic iOS destination, unsigned |
+| `make deploy-ios` | Release build for the phone, uploaded to TestFlight |
+| `make deploy-macos` | Release build installed in `/Applications` on this Mac and opened |
+| `make deploy` | Both |
+| `make sideload` | Release build on a connected phone, without TestFlight |
+| `make icon` | Redraws the app icon from `scripts/icon.swift` |
 
 `xcodebuild` prints CoreSimulator and IDERunDestination noise and a MarkdownUI
 isolated-conformance warning; judge a build by its exit code.
+
+## TestFlight
+
+Uploads sign in with an App Store Connect API key, named in a `.env` file that git ignores:
+
+```
+ASC_KEY_PATH=<path to AuthKey_....p8>
+ASC_KEY_ID=<key id>
+ASC_ISSUER_ID=<issuer id>
+```
+
+The first upload is made by hand, because the command line can create neither the app record nor
+the App Store profile:
+
+1. In Xcode, Settings, Accounts, add the Apple account.
+2. `make archive`, then `open build/Rafiki.xcarchive`.
+3. In the Organizer: Distribute App, App Store Connect, Upload, with automatic signing.
+4. In App Store Connect, add yourself to an internal TestFlight group.
+
+After that `make deploy-ios` is enough. The build number is the time of the build. App Store
+Connect raises it when that number is taken, and lists a build only once it is processed.
 
 ## Running the app
 

@@ -149,6 +149,6 @@ var bubbleBackground: Color {
     #if os(iOS)
         Color(.secondarySystemBackground)
     #else
-        Color.white.opacity(0.08)
+        Color.primary.opacity(0.08)
     #endif
 }

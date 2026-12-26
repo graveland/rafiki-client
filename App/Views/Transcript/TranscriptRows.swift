@@ -61,16 +61,22 @@ struct AssistantBlockRow: View {
             if !block.thinking.isEmpty {
                 ThinkingDisclosure(text: block.thinking)
             }
-            if !block.text.isEmpty {
-                if block.isPartial {
-                    ChatStreamingMarkdown(key: markdownKey, source: block.text)
-                } else {
-                    ChatMarkdownText(key: markdownKey, source: block.text)
+            if !block.text.isEmpty || !block.images.isEmpty {
+                ChatBubbleChrome(side: .leading, background: bubbleBackground) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ContentImages(images: block.images)
+                        if !block.text.isEmpty {
+                            if block.isPartial {
+                                ChatStreamingMarkdown(key: markdownKey, source: block.text)
+                            } else {
+                                ChatMarkdownText(key: markdownKey, source: block.text)
+                            }
+                        }
+                    }
                 }
             }
-            ContentImages(images: block.images)
             if !block.toolCalls.isEmpty {
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 4) {
                     ForEach(block.toolCalls) { call in
                         ToolCallRow(call: call)
                     }
@@ -99,6 +105,8 @@ struct ThinkingDisclosure: View {
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
         }
+        .padding(.vertical, 4)
+        .transcriptCard()
     }
 }
 
@@ -131,17 +139,19 @@ struct SystemBlockRow: View {
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
                 }
+                .padding(.vertical, 7)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             if expanded, !block.text.isEmpty {
                 ChatMarkdownText(key: markdownKey, source: block.text)
-                    .padding(.top, 2)
+                    .padding(.bottom, 8)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, 24)
+        .transcriptCard()
+        .padding(.horizontal)
     }
 }
 
@@ -196,8 +206,10 @@ struct ToolCallRow: View {
             .accessibilityValue(stateText)
             if expanded {
                 details
+                    .padding(.bottom, 8)
             }
         }
+        .transcriptCard()
     }
 
     @ViewBuilder

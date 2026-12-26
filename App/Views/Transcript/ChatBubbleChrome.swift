@@ -69,3 +69,12 @@ extension View {
         }
     }
 }
+
+extension View {
+    /// The fill behind tool calls, events and thinking: tighter than a message bubble, and the
+    /// full width, so the messages stand out.
+    func transcriptCard() -> some View {
+        padding(.horizontal, 10)
+            .background(Color.secondary.opacity(0.16), in: RoundedRectangle(cornerRadius: 10))
+    }
+}

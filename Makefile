@@ -6,7 +6,7 @@ SWIFT_FILES := App scripts/icon.swift RafikiKit/Sources RafikiKit/Tests RafikiKi
 
 # Passed on the command line, not written to the project, so a deploy leaves the tree clean and
 # About shows a commit without "-dirty". App Store Connect may raise it to the next free number.
-BUILD ?= $(shell date +%Y%m%d%H%M)
+BUILD := $(or $(BUILD),$(shell date +%Y%m%d%H%M))
 ARCHIVE := xcodebuild -quiet -project $(PROJECT) -scheme Rafiki -derivedDataPath build/release \
 	CURRENT_PROJECT_VERSION=$(BUILD)
 EXPORT := xcodebuild -exportArchive -archivePath build/Rafiki.xcarchive -allowProvisioningUpdates

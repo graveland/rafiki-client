@@ -32,6 +32,9 @@ public final class Composer {
 
     public let childID: String
     public var text: String
+    public private(set) var attachments: [ImageAttachment] = []
+    /// Images being read. Nothing is sent meanwhile, or it would go without them.
+    private var preparing = 0
     public private(set) var isSending: Bool
     public private(set) var isStopping: Bool
     public private(set) var error: String?
@@ -55,26 +58,60 @@ public final class Composer {
         focusRequests += 1
     }
 
-    /// Text is not blank and nothing is being sent.
+    private var hasText: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
+    public var isPreparing: Bool { preparing > 0 }
+
+    /// There is text or an image, and nothing is being read or sent.
     public var canSend: Bool {
-        !isSending && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        !isSending && !isPreparing && (hasText || !attachments.isEmpty)
+    }
+
+    /// Adds images to the draft, in order. One that cannot be read is left out and reported.
+    public func attach(_ originals: [Data]) async {
+        guard !originals.isEmpty else {
+            error = "There is no image to attach."
+            return
+        }
+        preparing += 1
+        defer { preparing -= 1 }
+        error = nil
+        let read = await Task.detached(priority: .userInitiated) {
+            originals.compactMap(ImageAttachment.init(original:))
+        }.value
+        attachments += read
+        if read.count < originals.count {
+            error =
+                originals.count == 1
+                ? "That image could not be read." : "Some images could not be read."
+        }
+    }
+
+    public func removeAttachment(_ id: ImageAttachment.ID) {
+        attachments.removeAll { $0.id == id }
     }
 
     public func submit(_ action: Action) async {
         guard canSend else { return }
         let sent = text
+        let images = attachments
         let mode: Rafiki_V1_SendMode =
             action == .queue || SlashCommand.isCommand(sent) ? .prompt : .steer
         isSending = true
         error = nil
         defer { isSending = false }
         do {
-            try await ComposerCalls.send(client: client, childID: childID, mode: mode, text: sent)
+            try await ComposerCalls.send(
+                client: client, childID: childID, mode: mode, text: hasText ? sent : "",
+                images: images)
         } catch {
             self.error = Self.sendFailureMessage(error)
             return
         }
         sentCount += 1
+        attachments.removeAll { attachment in images.contains { $0.id == attachment.id } }
         if text == sent {
             text = ""
         } else if text.hasPrefix(sent) {
@@ -133,17 +170,27 @@ public final class Composer {
 /// not isolated to it.
 private enum ComposerCalls {
     static func send(
-        client: RafikiClient, childID: String, mode: Rafiki_V1_SendMode, text: String
+        client: RafikiClient, childID: String, mode: Rafiki_V1_SendMode, text: String,
+        images: [ImageAttachment]
     ) async throws {
         _ = try await client.call { control in
             await control.send(
                 request: .with { request in
                     request.childID = childID
                     request.mode = mode
-                    var block = Rafiki_V1_ContentBlock()
-                    block.index = 0
-                    block.text = Rafiki_V1_TextBlock.with { $0.text = text }
-                    request.blocks = [block]
+                    var blocks = images.map { image in
+                        Rafiki_V1_ContentBlock.with { block in
+                            block.image = .with {
+                                $0.mediaType = image.mediaType
+                                $0.data = image.data
+                            }
+                        }
+                    }
+                    if !text.isEmpty {
+                        blocks.append(.with { $0.text = .with { $0.text = text } })
+                    }
+                    for index in blocks.indices { blocks[index].index = Int32(index) }
+                    request.blocks = blocks
                 })
         }
     }

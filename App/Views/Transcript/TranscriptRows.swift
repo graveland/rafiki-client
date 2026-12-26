@@ -276,6 +276,10 @@ struct ToolCallRow: View {
                 details
                     .padding(.bottom, 8)
             }
+            if !call.resultImages.isEmpty {
+                ContentImages(images: call.resultImages)
+                    .padding(.bottom, 8)
+            }
         }
         .transcriptCard()
     }
@@ -304,9 +308,6 @@ struct ToolCallRow: View {
         }
         if !call.resultText.isEmpty {
             ToolDetailBox(title: "Result", text: call.resultText, maxHeight: 400)
-        }
-        if !call.resultImages.isEmpty {
-            ContentImages(images: call.resultImages)
         }
     }
 }

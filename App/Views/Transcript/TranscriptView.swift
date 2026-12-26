@@ -189,6 +189,12 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                 }
             }
         }
+        .onDrop(of: [.image], isTargeted: nil) { providers in
+            guard isOnline, !isReadOnly, !isExited else { return false }
+            let loads = ImageSources.load(providers)
+            Task { await composer.attach(ImageSources.data(of: loads)) }
+            return true
+        }
     }
 
     @ViewBuilder

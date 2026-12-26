@@ -1,3 +1,4 @@
+import PhotosUI
 import RafikiKit
 import RafikiSDK
 import SwiftUI
@@ -8,6 +9,9 @@ struct ComposerBar: View {
     let isOnline: Bool
     let showsStop: Bool
     @FocusState private var isFocused: Bool
+    @State private var isPickingPhotos = false
+    @State private var isPickingFiles = false
+    @State private var photos: [PhotosPickerItem] = []
 
     var body: some View {
         @Bindable var bindable = composer
@@ -18,7 +22,11 @@ struct ComposerBar: View {
                     .foregroundStyle(.red)
                     .textSelection(.enabled)
             }
+            if !composer.attachments.isEmpty || composer.isPreparing {
+                attachmentStrip
+            }
             HStack(alignment: .bottom, spacing: 8) {
+                attachMenu
                 TextField("Message", text: $bindable.text, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.body)
@@ -72,6 +80,69 @@ struct ComposerBar: View {
         }
         .padding(.horizontal)
         .padding(.vertical, 8)
+        .photosPicker(isPresented: $isPickingPhotos, selection: $photos, matching: .images)
+        .onChange(of: photos) { _, picked in
+            guard !picked.isEmpty else { return }
+            photos = []
+            Task { await composer.attach(ImageSources.data(of: picked)) }
+        }
+        .fileImporter(
+            isPresented: $isPickingFiles, allowedContentTypes: [.image],
+            allowsMultipleSelection: true
+        ) { result in
+            guard case .success(let urls) = result else { return }
+            Task { await composer.attach(ImageSources.data(of: urls)) }
+        }
+        #if os(macOS)
+            .onWindowKeyDown { event in
+                guard isFocused, isOnline,
+                    event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+                    event.charactersIgnoringModifiers == "v"
+                else { return false }
+                let images = ImageSources.clipboard()
+                guard !images.isEmpty else { return false }
+                Task { await composer.attach(images) }
+                return true
+            }
+        #endif
+    }
+
+    private var attachMenu: some View {
+        Menu {
+            Button("Photo Library", systemImage: "photo.on.rectangle") { isPickingPhotos = true }
+            Button("Choose File", systemImage: "folder") { isPickingFiles = true }
+            Button("Paste Image", systemImage: "doc.on.clipboard") {
+                let images = ImageSources.clipboard()
+                Task { await composer.attach(images) }
+            }
+        } label: {
+            Image(systemName: "plus.circle")
+                .font(.title2)
+                .frame(minWidth: 36, minHeight: 38)
+                .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .accessibilityLabel("Attach image")
+        .disabled(!isOnline)
+    }
+
+    private var attachmentStrip: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(composer.attachments) { attachment in
+                    AttachmentThumbnail(data: attachment.data) {
+                        composer.removeAttachment(attachment.id)
+                    }
+                }
+                if composer.isPreparing {
+                    ProgressView()
+                        .controlSize(.small)
+                        .frame(width: 64, height: 64)
+                }
+            }
+        }
     }
 
     private func send(_ action: Composer.Action) {

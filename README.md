@@ -98,6 +98,8 @@ does not come back signed in, paste a token from `rafiki token mint` instead.
 | Shift-Command-R | Rename the agent |
 | Shift-Command-Period | Stop the agent |
 | Shift-Command-Delete | Close the agent |
+| Command-V in the message box | Attach the image on the clipboard |
+| Shift-Return in the message box | Start a new line |
 | Escape | Close the question or form |
 | Command-1 to Command-9 | In a question: answer with that option |
 | Command-0 | In a question: answer in your own words, or go to that field when it is empty |

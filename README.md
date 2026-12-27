@@ -23,7 +23,11 @@ you let it. It has no analytics, and tokens are kept in the Keychain.
 
 ## Install
 
-There is no download yet; build it with Xcode:
+**Mac:** download `Rafiki-<version>.zip` from the
+[latest release](https://github.com/graveland/rafiki-client/releases/latest), unzip it and move Rafiki
+to Applications. It is signed and notarized, and offers new versions by itself.
+
+**iPhone and iPad**, or your own build: use Xcode.
 
 ```
 git clone https://github.com/graveland/rafiki-client.git

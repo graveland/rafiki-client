@@ -15,27 +15,21 @@ import SwiftUI
 
     var body: some Scene {
         #if os(macOS)
-            let count = model.openQuestionCount
             let servers = Array(model.servers.servers.prefix(9))
             Window("Rafiki", id: "main") {
                 RootView(model: model)
             }
             .defaultSize(width: 1120, height: 720)
+            // With a menu bar item always there, SwiftUI may start the app without a window.
+            .defaultLaunchBehavior(.presented)
             .commands {
                 RafikiCommands(model: model, updater: updater, servers: servers)
             }
 
-            MenuBarExtra(
-                isInserted: Binding(
-                    get: { count > 0 },
-                    set: { _ in }
-                )
-            ) {
+            MenuBarExtra {
                 MenuBarMenu(model: model)
             } label: {
-                Label("\(count)", image: .menuBarIcon)
-                    .labelStyle(.titleAndIcon)
-                    .accessibilityLabel(Text("\(count) awaiting an answer"))
+                MenuBarLabel(model: model)
             }
             .menuBarExtraStyle(.menu)
 

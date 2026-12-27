@@ -4,6 +4,29 @@
     import RafikiSDK
     import SwiftUI
 
+    /// The menu bar item: the rafiki tree, with the number of questions awaiting an answer.
+    struct MenuBarLabel: View {
+        let model: AppModel
+        @Environment(\.openWindow) private var openWindow
+
+        var body: some View {
+            let count = model.openQuestionCount
+            Group {
+                if count > 0 {
+                    Label("\(count)", image: .menuBarIcon)
+                        .labelStyle(.titleAndIcon)
+                        .accessibilityLabel(Text("Rafiki, \(count) awaiting an answer"))
+                } else {
+                    Image(.menuBarIcon).accessibilityLabel("Rafiki")
+                }
+            }
+            // The main window installs this too, but only once it has been open.
+            .onAppear {
+                model.installWindowOpener { openWindow(id: "main") }
+            }
+        }
+    }
+
     /// The menu bar item's menu: the oldest questions awaiting an answer, the
     /// quick prompt and the window commands.
     struct MenuBarMenu: View {

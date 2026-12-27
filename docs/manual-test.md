@@ -66,9 +66,11 @@ is an action and what should happen.
 - Stop an agent with a rate limit: its row and its transcript say when the daemon resumes it.
 - Stop and close an agent that has subagents: Stop agent and Close ask first,
   name the agent and offer "and its N subagents"; Close stops a live agent before closing.
-- On the Mac check the menu bar count shows the number of questions awaiting an answer and
-  hides at zero, the Quick prompt shortcut opens its panel, sends, and closes the panel
-  on a second press, the question popup appears without taking keyboard focus, and a new
+- On the Mac check that the app starts with its main window open, that a click on the Dock icon
+  reopens it after it was closed, and that it is open again after quitting with it closed.
+- On the Mac check that the menu bar tree is always there and shows the number of questions
+  awaiting an answer, but no number at zero, the Quick prompt shortcut opens its panel, sends,
+  and closes the panel on a second press, the question popup appears without taking keyboard focus, and a new
   question arrives as a notification.
 - Press Command-Shift-R in another app: Rafiki comes forward with the cursor in the message
   box, also from hidden, minimized and closed. A second press hides it and the other app has

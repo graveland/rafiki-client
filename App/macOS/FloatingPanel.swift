@@ -10,6 +10,7 @@
     /// every show, with fresh content. `makeKey` decides whether it takes the
     /// keyboard: the quick prompt passes true so typing lands in it, the question
     /// popup passes false so the keyboard stays where the operator is typing.
+    /// `isInWindowCycle` lets the keyboard reach it with the shortcut for the next window.
     @MainActor
     final class FloatingPanel: NSObject, NSWindowDelegate {
         /// The panel window, or nil before the first show.
@@ -28,17 +29,20 @@
         private let frameAutosaveName: String
         private let defaultContentSize: NSSize
         private let minContentSize: NSSize?
+        private let isInWindowCycle: Bool
 
         init(
             title: String,
             frameAutosaveName: String,
             defaultContentSize: NSSize,
-            minContentSize: NSSize? = nil
+            minContentSize: NSSize? = nil,
+            isInWindowCycle: Bool = false
         ) {
             self.title = title
             self.frameAutosaveName = frameAutosaveName
             self.defaultContentSize = defaultContentSize
             self.minContentSize = minContentSize
+            self.isInWindowCycle = isInWindowCycle
             super.init()
         }
 
@@ -64,6 +68,8 @@
             panel.isFloatingPanel = true
             panel.level = .floating
             panel.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
+            // AppKit leaves a floating panel out of "Move focus to next window".
+            panel.collectionBehavior.insert(isInWindowCycle ? .participatesInCycle : .ignoresCycle)
             panel.hidesOnDeactivate = false
             // A question or the quick prompt must still open while the app is hidden.
             panel.canHide = false

@@ -48,7 +48,8 @@
                 title: "Question",
                 frameAutosaveName: "rafiki.questionWindow",
                 defaultContentSize: NSSize(width: 1100, height: 750),
-                minContentSize: NSSize(width: 860, height: 400))
+                minContentSize: NSSize(width: 860, height: 400),
+                isInWindowCycle: true)
             self.quickPromptPanel = FloatingPanel(
                 title: "Quick prompt",
                 frameAutosaveName: "rafiki.quickPrompt",

@@ -227,6 +227,9 @@ import Testing
         }
         #expect(text("job") == "Waiting for a background job")
         #expect(text("schedule") == "Waiting for a scheduled wakeup")
+        let two = AgentRowText.waiting(
+            for: agent(display: .waiting, waitingOn: "job"), busy: [], jobs: 2)
+        #expect(two == "Waiting for 2 background jobs")
         #expect(text("question") == "Waiting for your answer")
         #expect(text("operator")?.hasPrefix("Over budget.") == true)
         #expect(text("events") == "Waiting for queued events")

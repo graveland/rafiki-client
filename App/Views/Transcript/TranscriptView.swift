@@ -17,13 +17,13 @@ struct TranscriptView: View {
     let isReadOnly: Bool
     let failure: String?
     let resumesAt: Date?
-    let waiting: String?
+    let waiting: Waiting?
     let onResume: () -> Void
 
     init(
         session: TranscriptSession, composer: Composer, isOnline: Bool,
         isExited: Bool, isWorking: Bool, isCompacting: Bool, isReadOnly: Bool, failure: String?,
-        resumesAt: Date?, waiting: String?, onResume: @escaping () -> Void
+        resumesAt: Date?, waiting: Waiting?, onResume: @escaping () -> Void
     ) {
         self.session = session
         self.composer = composer
@@ -76,7 +76,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     let isReadOnly: Bool
     let failure: String?
     let resumesAt: Date?
-    let waiting: String?
+    let waiting: Waiting?
     let onResume: () -> Void
 
     @State private var following = true
@@ -85,6 +85,8 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     @State private var hasNewMessages = false
     @State private var topVisible = false
     @State private var olderError: String?
+    /// The row to show next, from a link to it.
+    @State private var jumpTo: String?
     @State private var thinkingMemory = ThinkingMemory()
 
     private var showsStop: Bool {
@@ -198,6 +200,17 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                         hasNewMessages = true
                     }
                 }
+                .onChange(of: jumpTo) { _, id in
+                    guard let id else { return }
+                    jumpTo = nil
+                    guard window.reveal(id, in: ids) else { return }
+                    following = false
+                    Task { @MainActor in
+                        // The row has a place only once it is laid out.
+                        await Task.yield()
+                        proxy.scrollTo(id, anchor: .top)
+                    }
+                }
                 .onChange(of: topVisible) { _, visible in
                     if visible {
                         loadOlderPage(using: proxy)
@@ -218,7 +231,11 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                 }
             }
             if isWorking, isOnline { ActivityLine(text: activity) }
-            if let waiting, isOnline { ActivityLine(text: waiting, isWaiting: true) }
+            if let waiting, isOnline {
+                WaitingLine(waiting: waiting) { callID in
+                    jumpTo = blocks.first { $0.toolCallIDs.contains(callID) }?.id
+                }
+            }
             if let resumesAt { RateLimitBanner(resumeAt: resumesAt) }
             if let failure {
                 Text(failure)

@@ -20,7 +20,7 @@ public enum ToolKind: String, CaseIterable, Sendable {
     }
 
     public init(tool: String) {
-        let name = Self.split(tool).name.lowercased()
+        let name = Self.bareName(tool)
         if let exact = Self.exact[name] {
             self = exact
         } else if let prefix = Self.prefixes.first(where: { name.hasPrefix($0.0) }) {
@@ -55,6 +55,11 @@ public enum ToolKind: String, CaseIterable, Sendable {
         guard !name.isEmpty else { return "tool" }
         guard let server, server != "rafiki" else { return name }
         return "\(server) \(name)"
+    }
+
+    /// The tool's own name in lower case, without the server that an MCP tool names.
+    static func bareName(_ tool: String) -> String {
+        split(tool).name.lowercased()
     }
 
     private static func split(_ tool: String) -> (server: String?, name: String) {

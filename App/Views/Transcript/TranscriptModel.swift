@@ -10,6 +10,7 @@ protocol TranscriptRowContent: Identifiable, Equatable where ID == String {
     var hasRunningTool: Bool { get }
     /// The names of the tools with no result.
     var openTools: [String] { get }
+    var toolCallIDs: [String] { get }
     var thinking: String { get }
     var changeKey: String { get }
     var kind: TranscriptBlock.Kind { get }
@@ -46,6 +47,7 @@ extension DisplayBlock: TranscriptRowContent {
     var display: DisplayBlock { self }
     var hasImages: Bool { !images.isEmpty }
     var hasRunningTool: Bool { toolCalls.contains(where: \.isRunning) }
+    var toolCallIDs: [String] { toolCalls.map(\.id) }
     var openTools: [String] { toolCalls.filter { $0.resultText == nil }.map(\.name) }
     var changeKey: String {
         TranscriptFormat.bottomChangeKey(
@@ -57,6 +59,7 @@ extension TranscriptBlock: TranscriptRowContent {
     var display: DisplayBlock { DisplayBlock(self) }
     var hasImages: Bool { TranscriptFormat.hasImages(content) }
     var hasRunningTool: Bool { toolCalls.contains(where: \.isRunning) }
+    var toolCallIDs: [String] { toolCalls.map(\.id) }
     var openTools: [String] { toolCalls.filter { $0.result == nil }.map(\.name) }
     var changeKey: String {
         TranscriptFormat.bottomChangeKey(

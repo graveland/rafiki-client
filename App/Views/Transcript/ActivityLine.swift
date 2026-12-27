@@ -12,6 +12,8 @@ struct WorkingSymbol: View {
 struct ActivityLine: View {
     let text: String
     var isWaiting = false
+    /// Whether a click on the line shows more.
+    var opens = false
 
     var body: some View {
         HStack(spacing: 6) {
@@ -21,6 +23,12 @@ struct ActivityLine: View {
                 WorkingSymbol().foregroundStyle(.green)
             }
             Text(text).foregroundStyle(.secondary)
+            if opens {
+                Image(systemName: "chevron.right")
+                    .imageScale(.small)
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
         }
         .font(.footnote)
         .lineLimit(1)

@@ -232,13 +232,14 @@ public enum AgentRowText {
 
     /// What a waiting agent waits for, in a sentence for the line above the message box. Nil when
     /// it does not wait, and for a rate limit, which has a line of its own. `busy` are the agents
-    /// below it that still have work.
-    public static func waiting(for agent: Agent, busy: [Agent]) -> String? {
+    /// below it that still have work, and `jobs` is how many jobs its transcript shows.
+    public static func waiting(for agent: Agent, busy: [Agent], jobs: Int = 0) -> String? {
         guard agent.display == .waiting, RateLimitPause.resumeAt(for: agent) == nil else { return nil }
         switch agent.waitingOn {
         case "question": return "Waiting for your answer"
         case "operator": return "Over budget. Raise the budget in Edit to continue."
-        case "job": return "Waiting for a background job"
+        case "job":
+            return jobs > 1 ? "Waiting for \(jobs) background jobs" : "Waiting for a background job"
         case "schedule": return "Waiting for a scheduled wakeup"
         case "events": return "Waiting for queued events"
         case "children":

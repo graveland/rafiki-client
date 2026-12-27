@@ -152,6 +152,9 @@ is an action and what should happen.
 - Watch an agent work: its row and the line above the message box move, the line names what
   runs, a command that exits non-zero is orange with its code, and a call that did not go
   through is red.
+- Click the line of a waiting agent: it lists the jobs with their command, machine and time,
+  the wakeups or the busy subagents, and "Show in transcript" goes to the call that started
+  one. An open question or a reached budget opens its own dialog.
 - Click the Claude usage gauges: the popover says when each limit resets.
 - Change the model in Edit: a Claude agent restarts on another `claude-` model and stays the
   same agent; any other change puts a new agent in its place, with its name, pin, subagents

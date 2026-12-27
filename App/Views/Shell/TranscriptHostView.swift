@@ -25,12 +25,7 @@ struct TranscriptHostView: View {
                     isReadOnly: agent?.isNative ?? false,
                     failure: agent.flatMap { AgentRowText.failure(for: $0) },
                     resumesAt: agent.flatMap { RateLimitPause.resumeAt(for: $0) },
-                    waiting: agent.flatMap { agent in
-                        AgentRowText.waiting(
-                            for: agent,
-                            busy: session.agents.tree.descendants(of: childID)
-                                .filter { $0.display != .idle && $0.display != .exited })
-                    },
+                    waiting: agent.flatMap { waiting(for: $0, in: session, transcript: transcript) },
                     onResume: {
                         if let agent {
                             Task { await model.resume(agent) }
@@ -113,6 +108,31 @@ struct TranscriptHostView: View {
             } else {
                 ToolbarItem(placement: .primaryAction) { badge }
             }
+        }
+    }
+
+    private func waiting(
+        for agent: Agent, in session: ServerSession, transcript: TranscriptSession
+    ) -> Waiting? {
+        guard agent.display == .waiting else { return nil }
+        var work: [PendingWork] = []
+        var busy: [Agent] = []
+        var open: (() -> Void)?
+        switch agent.waitingOn {
+        case "job": work = PendingWork.jobs(in: transcript.transcript.held, now: .now)
+        case "schedule": work = PendingWork.schedules(in: transcript.transcript.held, now: .now)
+        case "children":
+            busy = session.agents.tree.descendants(of: childID)
+                .filter { $0.display != .idle && $0.display != .exited }
+        case "question":
+            if let question = awaiting.first {
+                open = { model.showQuestion(question.id, asker: childID) }
+            }
+        case "operator": open = { model.requestEdit(agent) }
+        default: break
+        }
+        return AgentRowText.waiting(for: agent, busy: busy, jobs: work.count).map {
+            Waiting(text: $0, work: work, agents: busy, open: open, openAgent: model.selectAgent)
         }
     }
 

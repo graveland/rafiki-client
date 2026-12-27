@@ -28,6 +28,13 @@ public struct TranscriptWindow: Equatable, Sendable {
         }
     }
 
+    /// Lays out rows from `id` on, for a jump to it. False when the transcript does not hold it.
+    public mutating func reveal(_ id: String, in ids: [String]) -> Bool {
+        guard let index = ids.firstIndex(of: id) else { return false }
+        if index < start(in: ids) { firstID = ids[max(0, index - 5)] }
+        return true
+    }
+
     /// Adds a page above. False when every row is laid out already.
     public mutating func showOlder(_ ids: [String]) -> Bool {
         let start = start(in: ids)

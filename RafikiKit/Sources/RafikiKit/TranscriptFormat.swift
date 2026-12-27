@@ -102,14 +102,16 @@ public enum TranscriptFormat {
     }
 
     /// What a working agent does right now, in a few words. `openTools` are the tools of its last
-    /// message that have no result; `text` and `thinking` are of the message being streamed.
+    /// message that have not ended, and `queued` of them wait for their turn; `text` and `thinking`
+    /// are of the message being streamed.
     public static func activity(
-        isCompacting: Bool, openTools: [String], text: String, thinking: String
+        isCompacting: Bool, openTools: [String], queued: Int = 0, text: String, thinking: String
     ) -> String {
         if isCompacting { return "Compacting the conversation" }
         if let tool = openTools.first {
-            return openTools.count == 1
-                ? "Running \(ToolKind.title(tool))" : "Running \(openTools.count) tools"
+            let running = openTools.count - queued
+            let text = running > 1 ? "Running \(running) tools" : "Running \(ToolKind.title(tool))"
+            return queued > 0 ? "\(text), \(queued) queued" : text
         }
         if !text.isEmpty { return "Writing" }
         return thinking.isEmpty ? "Working" : "Thinking"

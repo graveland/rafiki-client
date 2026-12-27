@@ -109,6 +109,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
         let streamed = blocks.last.flatMap { $0.isPartial ? $0 : nil }
         return TranscriptFormat.activity(
             isCompacting: isCompacting, openTools: lastAssistant?.openTools ?? [],
+            queued: lastAssistant?.queuedTools ?? 0,
             text: streamed?.text ?? "", thinking: streamed?.thinking ?? "")
     }
 

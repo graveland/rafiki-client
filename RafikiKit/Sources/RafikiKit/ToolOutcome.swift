@@ -7,6 +7,8 @@ import Foundation
 /// ends with its exit status, so for the tools that run commands the text is read too.
 public enum ToolOutcome: Equatable, Sendable {
     case running
+    /// It runs after the calls before it.
+    case queued
     case succeeded
     /// The command ran and failed. The label says how, such as "exit 1".
     case commandFailed(String)
@@ -18,12 +20,17 @@ public enum ToolOutcome: Equatable, Sendable {
     case unfinished
 
     /// `result` is nil while there is none. `isAwaited` says that the agent still works on the
-    /// message that made the call: not every kind of agent reports the start of a call, so one
-    /// without a result is running then.
-    public init(tool: String, isRunning: Bool, isAwaited: Bool, isError: Bool, result: String?) {
-        let result = result ?? (isError ? "" : nil)
+    /// message that made the call: its start is not known when the transcript was opened later, so
+    /// one without a result is running then. `hasEnded` tells of a call that ended before its
+    /// result came, which is known to have failed or not, and nothing more.
+    public init(
+        tool: String, isRunning: Bool, isQueued: Bool, hasEnded: Bool, isAwaited: Bool,
+        isError: Bool, result: String?
+    ) {
+        let result = result ?? (isError || hasEnded ? "" : nil)
         guard let result, !isRunning else {
-            self = isRunning || isAwaited ? .running : .unfinished
+            let isOpen = isRunning || isAwaited
+            self = isOpen ? (isQueued ? .queued : .running) : .unfinished
             return
         }
         if ToolKind(tool: tool) == .shell, let read = Self.command(result, isError: isError) {

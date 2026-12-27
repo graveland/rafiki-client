@@ -245,8 +245,9 @@ struct ToolCallRow: View {
 
     private var outcome: ToolOutcome {
         ToolOutcome(
-            tool: call.name, isRunning: call.isRunning, isAwaited: isAwaited,
-            isError: call.isError, result: call.resultText)
+            tool: call.name, isRunning: call.isRunning, isQueued: call.isQueued,
+            hasEnded: call.hasEnded, isAwaited: isAwaited, isError: call.isError,
+            result: call.resultText)
     }
 
     var body: some View {
@@ -334,6 +335,8 @@ private struct OutcomeIcon: View {
             ProgressView()
                 .controlSize(.mini)
                 .accessibilityLabel("Running")
+        case .queued:
+            icon("ellipsis.circle", .secondary, "Queued: it runs after the calls before it")
         case .succeeded:
             icon("checkmark.circle.fill", .green, "Done")
         case .commandFailed(let how):

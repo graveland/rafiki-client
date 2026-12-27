@@ -152,5 +152,9 @@ import Testing
         #expect(activity(["mcp__rafiki__Bash"], text: "a") == "Running Bash")
         #expect(activity(["Read", "Grep"]) == "Running 2 tools")
         #expect(activity(compacting: true, ["Read"]) == "Compacting the conversation")
+        let batch = TranscriptFormat.activity(
+            isCompacting: false, openTools: ["mcp__rafiki__Bash", "mcp__rafiki__Read"], queued: 1,
+            text: "", thinking: "")
+        #expect(batch == "Running Bash, 1 queued")
     }
 }

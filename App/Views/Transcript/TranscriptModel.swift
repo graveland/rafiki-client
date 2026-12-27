@@ -8,8 +8,10 @@ protocol TranscriptRowContent: Identifiable, Equatable where ID == String {
     var display: DisplayBlock { get }
     var isPartial: Bool { get }
     var hasRunningTool: Bool { get }
-    /// The names of the tools with no result.
+    /// The names of the tools that have not ended.
     var openTools: [String] { get }
+    /// How many of them wait for their turn.
+    var queuedTools: Int { get }
     var toolCallIDs: [String] { get }
     var thinking: String { get }
     var changeKey: String { get }
@@ -40,7 +42,12 @@ struct DisplayToolCall: Identifiable, Equatable {
     let resultImages: [Data]
     let isRunning: Bool
     let isError: Bool
+    var isQueued = false
+    /// Whether it ended, which can be before its result comes.
+    var hasEnded = false
     let duration: Duration?
+
+    var isOpen: Bool { resultText == nil && !hasEnded }
 }
 
 extension DisplayBlock: TranscriptRowContent {
@@ -48,7 +55,8 @@ extension DisplayBlock: TranscriptRowContent {
     var hasImages: Bool { !images.isEmpty }
     var hasRunningTool: Bool { toolCalls.contains(where: \.isRunning) }
     var toolCallIDs: [String] { toolCalls.map(\.id) }
-    var openTools: [String] { toolCalls.filter { $0.resultText == nil }.map(\.name) }
+    var openTools: [String] { toolCalls.filter(\.isOpen).map(\.name) }
+    var queuedTools: Int { toolCalls.count(where: \.isQueued) }
     var changeKey: String {
         TranscriptFormat.bottomChangeKey(
             blockID: id, text: text, thinking: thinking, toolCallCount: toolCalls.count)
@@ -60,7 +68,10 @@ extension TranscriptBlock: TranscriptRowContent {
     var hasImages: Bool { TranscriptFormat.hasImages(content) }
     var hasRunningTool: Bool { toolCalls.contains(where: \.isRunning) }
     var toolCallIDs: [String] { toolCalls.map(\.id) }
-    var openTools: [String] { toolCalls.filter { $0.result == nil }.map(\.name) }
+    var openTools: [String] {
+        toolCalls.filter { $0.result == nil && $0.endedAt == nil }.map(\.name)
+    }
+    var queuedTools: Int { ToolProgress.of(toolCalls).count(where: \.isQueued) }
     var changeKey: String {
         TranscriptFormat.bottomChangeKey(
             blockID: id, text: text, thinking: thinking, toolCallCount: toolCalls.count)
@@ -75,14 +86,16 @@ extension DisplayBlock {
             text: block.text,
             thinking: block.thinking,
             images: TranscriptFormat.imageData(block.content),
-            toolCalls: block.toolCalls.map(DisplayToolCall.init),
+            toolCalls: zip(block.toolCalls, ToolProgress.of(block.toolCalls)).map {
+                DisplayToolCall($0, progress: $1)
+            },
             injectedKind: block.injectedKind,
             isPartial: block.isPartial)
     }
 }
 
 extension DisplayToolCall {
-    init(_ call: ToolCall) {
+    init(_ call: ToolCall, progress: ToolProgress) {
         let content = call.result?.content ?? []
         self.init(
             id: call.id,
@@ -92,6 +105,8 @@ extension DisplayToolCall {
             resultImages: TranscriptFormat.imageData(content),
             isRunning: call.isRunning,
             isError: call.isError,
-            duration: call.duration)
+            isQueued: progress.isQueued,
+            hasEnded: call.endedAt != nil,
+            duration: progress.duration)
     }
 }

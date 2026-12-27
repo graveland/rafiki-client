@@ -6,7 +6,9 @@ import Testing
     private func outcome(
         _ result: String, tool: String = "mcp__rafiki__Bash", isError: Bool = false
     ) -> ToolOutcome {
-        ToolOutcome(tool: tool, isRunning: false, isAwaited: false, isError: isError, result: result)
+        ToolOutcome(
+            tool: tool, isRunning: false, isQueued: false, hasEnded: false, isAwaited: false,
+            isError: isError, result: result)
     }
 
     @Test func aCommandThatFailedIsNotAFailedCall() {
@@ -31,14 +33,21 @@ import Testing
     }
 
     @Test func aCallWithoutAResultRunsOnlyWhileItIsAwaited() {
-        func open(running: Bool, awaited: Bool, error: Bool = false) -> ToolOutcome {
+        func open(
+            running: Bool = false, queued: Bool = false, ended: Bool = false, awaited: Bool = false,
+            error: Bool = false
+        ) -> ToolOutcome {
             ToolOutcome(
-                tool: "bash", isRunning: running, isAwaited: awaited, isError: error, result: nil)
+                tool: "bash", isRunning: running, isQueued: queued, hasEnded: ended,
+                isAwaited: awaited, isError: error, result: nil)
         }
-        #expect(open(running: true, awaited: false) == .running)
-        #expect(open(running: false, awaited: true) == .running)
-        #expect(open(running: false, awaited: false) == .unfinished)
-        #expect(open(running: false, awaited: true, error: true) == .callFailed)
+        #expect(open(running: true) == .running)
+        #expect(open(awaited: true) == .running)
+        #expect(open() == .unfinished)
+        #expect(open(queued: true) == .unfinished)
+        #expect(open(running: true, queued: true, awaited: true) == .queued)
+        #expect(open(ended: true, awaited: true) == .succeeded)
+        #expect(open(ended: true, awaited: true, error: true) == .callFailed)
     }
 
     @Test func jobOutputCarriesTheJobsCode() {

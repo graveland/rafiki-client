@@ -17,12 +17,13 @@ struct TranscriptView: View {
     let isReadOnly: Bool
     let failure: String?
     let resumesAt: Date?
+    let waiting: String?
     let onResume: () -> Void
 
     init(
         session: TranscriptSession, composer: Composer, isOnline: Bool,
         isExited: Bool, isWorking: Bool, isCompacting: Bool, isReadOnly: Bool, failure: String?,
-        resumesAt: Date?, onResume: @escaping () -> Void
+        resumesAt: Date?, waiting: String?, onResume: @escaping () -> Void
     ) {
         self.session = session
         self.composer = composer
@@ -33,6 +34,7 @@ struct TranscriptView: View {
         self.isReadOnly = isReadOnly
         self.failure = failure
         self.resumesAt = resumesAt
+        self.waiting = waiting
         self.onResume = onResume
     }
 
@@ -54,6 +56,7 @@ struct TranscriptView: View {
             isReadOnly: isReadOnly,
             failure: failure,
             resumesAt: resumesAt,
+            waiting: waiting,
             onResume: onResume)
     }
 }
@@ -73,6 +76,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     let isReadOnly: Bool
     let failure: String?
     let resumesAt: Date?
+    let waiting: String?
     let onResume: () -> Void
 
     @State private var following = true
@@ -214,6 +218,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                 }
             }
             if isWorking, isOnline { ActivityLine(text: activity) }
+            if let waiting, isOnline { ActivityLine(text: waiting, isWaiting: true) }
             if let resumesAt { RateLimitBanner(resumeAt: resumesAt) }
             if let failure {
                 Text(failure)
@@ -356,7 +361,7 @@ private func previewComposer() -> Composer {
         ],
         phase: .live, hasOlder: false, isLoadingOlder: false, loadOlder: {},
         composer: previewComposer(), isOnline: true, isExited: false, isWorking: true, isCompacting: false,
-        isReadOnly: false, failure: nil, resumesAt: nil, onResume: {})
+        isReadOnly: false, failure: nil, resumesAt: nil, waiting: nil, onResume: {})
 }
 
 #Preview("Transcript: failure") {
@@ -371,5 +376,5 @@ private func previewComposer() -> Composer {
         phase: .failed(RafikiError(.unauthenticated, message: "Your sign-in has expired. Sign in again.")),
         hasOlder: false, isLoadingOlder: false, loadOlder: {},
         composer: previewComposer(), isOnline: false, isExited: false, isWorking: false, isCompacting: false,
-        isReadOnly: false, failure: nil, resumesAt: nil, onResume: {})
+        isReadOnly: false, failure: nil, resumesAt: nil, waiting: nil, onResume: {})
 }

@@ -219,4 +219,24 @@ import Testing
             ServerBrowserSignIn.clearsToken(
                 previous: origin, next: nil, token: "t", browserToken: "t"))
     }
+
+    @Test func aWaitingAgentSaysWhatFor() {
+        func text(_ on: String, busy: [Agent] = [], message: String = "") -> String? {
+            AgentRowText.waiting(
+                for: agent(display: .waiting, waitingOn: on, message: message), busy: busy)
+        }
+        #expect(text("job") == "Waiting for a background job")
+        #expect(text("schedule") == "Waiting for a scheduled wakeup")
+        #expect(text("question") == "Waiting for your answer")
+        #expect(text("operator")?.hasPrefix("Over budget.") == true)
+        #expect(text("events") == "Waiting for queued events")
+        #expect(text("children") == "Waiting for a subagent")
+        #expect(text("children", busy: [agent(title: "links")]) == "Waiting for links")
+        #expect(text("children", busy: [agent(), agent()]) == "Waiting for 2 subagents")
+        #expect(text("tide") == "Waiting for tide")
+        let limited = "rate limited (HTTP 429); auto-resume at 2026-12-26T20:20:00Z"
+        #expect(text("schedule", message: limited) == nil)
+        #expect(AgentRowText.waiting(for: agent(display: .working), busy: []) == nil)
+        #expect(AgentRowText.waiting(for: agent(), busy: []) == nil)
+    }
 }

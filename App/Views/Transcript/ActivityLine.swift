@@ -8,13 +8,18 @@ struct WorkingSymbol: View {
     }
 }
 
-/// Says above the message box what the agent does right now.
+/// Says above the message box what the agent does or waits for right now.
 struct ActivityLine: View {
     let text: String
+    var isWaiting = false
 
     var body: some View {
         HStack(spacing: 6) {
-            WorkingSymbol().foregroundStyle(.green)
+            if isWaiting {
+                Image(systemName: "hourglass").foregroundStyle(.orange)
+            } else {
+                WorkingSymbol().foregroundStyle(.green)
+            }
             Text(text).foregroundStyle(.secondary)
         }
         .font(.footnote)

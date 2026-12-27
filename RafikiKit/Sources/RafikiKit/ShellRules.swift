@@ -230,6 +230,28 @@ public enum AgentRowText {
         return agent.message
     }
 
+    /// What a waiting agent waits for, in a sentence for the line above the message box. Nil when
+    /// it does not wait, and for a rate limit, which has a line of its own. `busy` are the agents
+    /// below it that still have work.
+    public static func waiting(for agent: Agent, busy: [Agent]) -> String? {
+        guard agent.display == .waiting, RateLimitPause.resumeAt(for: agent) == nil else { return nil }
+        switch agent.waitingOn {
+        case "question": return "Waiting for your answer"
+        case "operator": return "Over budget. Raise the budget in Edit to continue."
+        case "job": return "Waiting for a background job"
+        case "schedule": return "Waiting for a scheduled wakeup"
+        case "events": return "Waiting for queued events"
+        case "children":
+            switch busy.count {
+            case 0: return "Waiting for a subagent"
+            case 1: return "Waiting for \(busy[0].title)"
+            default: return "Waiting for \(busy.count) subagents"
+            }
+        case "": return "Waiting"
+        default: return "Waiting for \(agent.waitingOn)"
+        }
+    }
+
     /// Why the agent failed, or nil when it has not.
     public static func failure(for agent: Agent) -> String? {
         guard agent.display == .failed else { return nil }

@@ -25,6 +25,12 @@ struct TranscriptHostView: View {
                     isReadOnly: agent?.isNative ?? false,
                     failure: agent.flatMap { AgentRowText.failure(for: $0) },
                     resumesAt: agent.flatMap { RateLimitPause.resumeAt(for: $0) },
+                    waiting: agent.flatMap { agent in
+                        AgentRowText.waiting(
+                            for: agent,
+                            busy: session.agents.tree.descendants(of: childID)
+                                .filter { $0.display != .idle && $0.display != .exited })
+                    },
                     onResume: {
                         if let agent {
                             Task { await model.resume(agent) }

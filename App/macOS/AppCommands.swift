@@ -56,6 +56,9 @@
                 Button("Presets") {
                     openLibrary(.presets)
                 }
+                Button("Secrets") {
+                    openLibrary(.secrets)
+                }
                 Divider()
                 Button("Expand all agents") { model.setAllExpanded(true) }
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .option])

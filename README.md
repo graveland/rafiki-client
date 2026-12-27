@@ -13,6 +13,7 @@ own machines. The app is a window onto your rafiki server: it does nothing witho
 - Search every conversation the server keeps, also those of closed agents.
 - Approve or reject the changes agents propose to your standing instructions, and on the Mac and iPad
   browse, edit and restore all memories.
+- Set up the secrets agents may use, on the Mac. Values are never shown again.
 - Use several servers side by side.
 
 The app talks only to the servers you add; the Mac app also asks GitHub for new versions of itself, if

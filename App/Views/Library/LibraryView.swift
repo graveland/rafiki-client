@@ -4,7 +4,7 @@
 
     /// A part of the library window.
     enum LibrarySection: String, CaseIterable, Identifiable {
-        case search, memory, approvals, presets
+        case search, memory, approvals, presets, secrets
 
         var id: Self { self }
 
@@ -14,6 +14,7 @@
             case .memory: "Memory"
             case .approvals: "Memory approvals"
             case .presets: "Presets"
+            case .secrets: "Secrets"
             }
         }
 
@@ -23,6 +24,7 @@
             case .memory: "brain"
             case .approvals: "checkmark.seal"
             case .presets: "square.stack.3d.up"
+            case .secrets: "key"
             }
         }
     }
@@ -59,6 +61,8 @@
                                 model: model, review: session.memory, onOpenAgent: openAgent)
                         case .presets:
                             PresetsView(model: model)
+                        case .secrets:
+                            SecretsView(client: session.client)
                         }
                     }
                     .id(session.server.id)

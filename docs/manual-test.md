@@ -91,6 +91,9 @@ is an action and what should happen.
   another one and back: the text is still there and an orange dot marks the row until it is saved.
   Change the same memory with `rafiki memory put` before saving: the save is refused and the text
   stays. Make, rename, delete and restore a memory, and search for a word in one.
+- Secrets, in the View menu on the Mac: make one with two fields, one of them not hidden, and type the
+  values. The list says when a field has no value. Edit it: the values are not shown, an empty field
+  keeps the stored one. A value under 8 bytes cannot be saved while it is hidden.
 - With two servers, open an agent on each and press Control-1 and Control-2: each shows the agent
   that was open there last. When that agent is closed, the first pinned one opens, or else the
   first of the list.

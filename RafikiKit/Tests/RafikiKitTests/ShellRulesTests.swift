@@ -18,14 +18,17 @@ import Testing
 
     @Test func theEpochMismatchNamesTheOlderSide() {
         #expect(
-            EpochMismatchText.summary(app: 8, daemon: 12)
-                == "This app is older than the server. Update the app.")
+            EpochMismatchText.summary(app: 8, daemon: 12, version: "0.9.20")
+                == "This app is older than the server. Update the app, which is built for rafiki 0.9.20."
+        )
         #expect(
-            EpochMismatchText.summary(app: 8, daemon: 7)
-                == "The server is older than this app. Update rafiki on the server.")
+            EpochMismatchText.summary(app: 8, daemon: 7, version: "0.9.20")
+                == "The server is older than this app. Update rafiki on the server to 0.9.20."
+        )
         #expect(
-            EpochMismatchText.summary(app: 8, daemon: nil)
-                == "The server is older than this app. Update rafiki on the server.")
+            EpochMismatchText.summary(app: 8, daemon: nil, version: "0.9.20")
+                == "The server is older than this app. Update rafiki on the server to 0.9.20."
+        )
         #expect(EpochMismatchText.appLine(8) == "App epoch 8")
         #expect(EpochMismatchText.serverLine(7) == "Server epoch 7")
         #expect(EpochMismatchText.serverLine(nil) == "Server epoch: none")

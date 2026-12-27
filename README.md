@@ -11,20 +11,38 @@ and spawn new agents.
   view: server profiles and the Keychain, the cache, the agent tree, the question fold,
   the session object, the composer, the spawn form and the macOS parts. Tests live in
   `RafikiKit/Tests/RafikiKitTests`.
-- `scripts/stamp.sh` writes the app commit and the rafiki commit into the built Info.plist;
-  About shows them with the protocol epoch.
+- `scripts/stamp.sh` writes the version, the app commit and the rafiki commit into the built
+  Info.plist; About shows them with the protocol epoch.
 
 ## Requirements
 
 - Xcode with the macOS 15 and iOS 18 SDKs and Swift 6.
-- A `rafiki` checkout beside this repository, at `../rafiki`. `RafikiKit/Package.swift`
-  names `../rafiki/sdk/swift` as a path dependency.
-- The checkout must be on protocol epoch 8 (`RafikiProtocol.epoch` in
-  `sdk/swift/Sources/RafikiSDK/RafikiProtocol.swift`). The app and the daemon refuse each
-  other on any other epoch and the app shows both numbers. The build uses whatever commit
-  `../rafiki` has checked out; a dirty `sdk/swift` is marked `-dirty` in About.
-- In a worktree of this repository, `.worktrees/rafiki` links to the `rafiki` checkout so
-  the same relative path resolves. Keep that link.
+- Nothing else: SwiftPM fetches rafiki's Swift SDK from GitHub, at the release named in
+  `RafikiKit/Package.swift`.
+
+## Versions
+
+The app has the version of the rafiki release that its SDK comes from: app 0.9.20 is built and
+tested against `rafikid` v0.9.20. The app's own releases for one rafiki version are numbered:
+`make tag` tags the commit `v0.9.20-1`, then `v0.9.20-2`, and About shows that name. Apple allows
+no suffix, so the last part is the build number and TestFlight shows 0.9.20 (2). The app also works with any other `rafikid` of the same protocol epoch
+(`RafikiProtocol.epoch`). On another epoch the two refuse each other, and the app says which
+side is older and which release it was built for.
+
+To move to a new rafiki release, change the version in `RafikiKit/Package.swift`, then run
+`swift package --package-path RafikiKit resolve` and
+`xcodebuild -project Rafiki.xcodeproj -scheme Rafiki -resolvePackageDependencies`, and commit
+both `Package.resolved` files.
+
+To work on the SDK, name a rafiki checkout:
+
+```
+export RAFIKI_SDK_PATH=~/home/rafiki
+make check
+```
+
+About then shows the commit of that checkout, marked `-dirty` when it has changes. Such a build
+changes the `Package.resolved` files; do not commit that.
 
 ## Make targets
 
@@ -38,6 +56,7 @@ and spawn new agents.
 | `make deploy-ios` | Release build for the phone, uploaded to TestFlight |
 | `make deploy-macos` | Release build installed in `/Applications` on this Mac, then started or restarted |
 | `make deploy` | Both |
+| `make tag` | Tags the commit as the next release for the pinned rafiki version |
 | `make sideload` | Release build on a connected phone, without TestFlight |
 | `make icon` | Redraws the app icon from `scripts/icon.swift` |
 
@@ -62,8 +81,8 @@ the App Store profile:
 3. In the Organizer: Distribute App, App Store Connect, Upload, with automatic signing.
 4. In App Store Connect, add yourself to an internal TestFlight group.
 
-After that `make deploy-ios` is enough. The build number is the time of the build. App Store
-Connect raises it when that number is taken, and lists a build only once it is processed.
+After that `make tag` and `make deploy-ios` are enough. App Store Connect raises the build number
+when it is taken, and lists a build only once it is processed.
 
 ## Running the app
 

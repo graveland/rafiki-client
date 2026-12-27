@@ -5,8 +5,9 @@ XCODEBUILD := xcodebuild -quiet -project $(PROJECT) -scheme Rafiki -derivedDataP
 SWIFT_FILES := App scripts/icon.swift RafikiKit/Sources RafikiKit/Tests RafikiKit/Package.swift
 
 # Passed on the command line, not written to the project, so a deploy leaves the tree clean and
-# About shows a commit without "-dirty". App Store Connect may raise it to the next free number.
-BUILD := $(or $(BUILD),$(shell date +%Y%m%d%H%M))
+# About shows a commit without "-dirty". It is the last part of the commit's release tag, so
+# v0.9.20-2 is build 2 of 0.9.20, and 0 for a commit without one, which is not uploaded.
+BUILD := $(or $(BUILD),$(shell git describe --tags --exact-match --match 'v*-*' 2>/dev/null | sed 's/.*-//'),0)
 ARCHIVE := xcodebuild -quiet -project $(PROJECT) -scheme Rafiki -derivedDataPath build/release \
 	CURRENT_PROJECT_VERSION=$(BUILD)
 EXPORT := xcodebuild -exportArchive -archivePath build/Rafiki.xcarchive -allowProvisioningUpdates
@@ -20,8 +21,8 @@ ASC_AUTH := -authenticationKeyPath $(ASC_KEY_PATH) -authenticationKeyID $(ASC_KE
 	-authenticationKeyIssuerID $(ASC_ISSUER_ID)
 endif
 
-.PHONY: check lint test-kit build-macos build-ios icon archive archive-macos upload deploy \
-	deploy-ios deploy-macos sideload sideload-fast install-device clean
+.PHONY: check released lint test-kit build-macos build-ios icon archive archive-macos upload deploy \
+	deploy-ios deploy-macos sideload sideload-fast install-device tag clean
 check: lint test-kit build-macos build-ios ## Everything that must pass before a merge.
 
 lint:
@@ -45,10 +46,16 @@ archive:
 archive-macos:
 	$(ARCHIVE) -destination 'generic/platform=macOS' -archivePath build/Rafiki-macOS.xcarchive archive
 
-upload: archive ## Build for the phone and upload to TestFlight.
+released:
+	@[ "$(BUILD)" != 0 ] || { echo "This commit has no release tag. Run make tag."; exit 1; }
+
+upload: released archive ## Build for the phone and upload to TestFlight.
 	$(EXPORT) -exportOptionsPlist ExportOptions.plist -exportPath build/export $(ASC_AUTH)
 
 deploy: deploy-macos deploy-ios
+
+tag: ## Tag this commit as the next release for the pinned rafiki version, unless it has one.
+	@scripts/tag.sh
 
 deploy-ios: upload
 	@echo "Uploaded. TestFlight shows the build once Apple has processed it."

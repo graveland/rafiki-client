@@ -10,7 +10,8 @@ struct AboutView: View {
         NavigationStack {
             Form {
                 Section("Rafiki") {
-                    LabeledContent("App version", value: stamp.version)
+                    LabeledContent("App version", value: stamp.release)
+                    LabeledContent("Built for rafiki", value: stamp.version)
                     LabeledContent("App build", value: stamp.build)
                     LabeledContent("App commit", value: stamp.appCommit)
                     LabeledContent("Rafiki commit", value: stamp.rafikiCommit)

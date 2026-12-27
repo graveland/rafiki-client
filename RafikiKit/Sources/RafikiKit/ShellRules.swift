@@ -10,14 +10,17 @@ extension ServerProfile {
 }
 
 /// The wording of the epoch mismatch screen and the add-server check: both
-/// epochs and which side is older. A missing daemon epoch means an older
+/// epochs, which side is older and the rafiki release that fits this app. A missing daemon epoch means an older
 /// daemon.
 public enum EpochMismatchText {
-    public static func summary(app: Int, daemon: Int?) -> String {
+    public static func summary(
+        app: Int, daemon: Int?,
+        version: String = BuildStamp(info: Bundle.main.infoDictionary ?? [:]).version
+    ) -> String {
         if let daemon, daemon > app {
-            return "This app is older than the server. Update the app."
+            return "This app is older than the server. Update the app, which is built for rafiki \(version)."
         }
-        return "The server is older than this app. Update rafiki on the server."
+        return "The server is older than this app. Update rafiki on the server to \(version)."
     }
 
     public static func appLine(_ app: Int) -> String {

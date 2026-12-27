@@ -42,10 +42,10 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 
 | Question | Rule |
 |---|---|
-| SDK location | `../rafiki/sdk/swift`, a path dependency named in `RafikiKit/Package.swift`. |
-| `../rafiki` must exist | Checked out beside this repository at protocol epoch `RafikiProtocol.epoch` (currently 8). The daemon and app refuse each other on a mismatch and show both epochs. |
-| Worktrees | `.worktrees/rafiki` links to the rafiki checkout so the relative path resolves from a worktree. Never remove it, and never clean `.worktrees` wholesale. |
-| Build number | `BUILD` in the Makefile, passed to `xcodebuild`. Never write it into the project: a dirty tree marks the commit in About. |
+| SDK location | The rafiki release named in `RafikiKit/Package.swift`, fetched from GitHub. `RAFIKI_SDK_PATH` builds against a checkout instead; never commit the `Package.resolved` files such a build changes. |
+| App version | The rafiki release of the SDK, written by `scripts/stamp.sh`. `MARKETING_VERSION` in the project is never what a build shows. A new release changes `RafikiKit/Package.swift` and both `Package.resolved` files (README, "Versions"). |
+| Epoch | The daemon and the app refuse each other on a different `RafikiProtocol.epoch` and the app shows both. |
+| Build number | `BUILD` in the Makefile, the last part of the release tag that `make tag` gives the commit, passed to `xcodebuild`. Never write it into the project: a dirty tree marks the commit in About. |
 | Info.plist keys | `INFOPLIST_KEY_*` settings in the project win over `Info.plist`. Set a key in both the Debug and the Release configuration. |
 | Editing the SDK | `../rafiki` and `../sentinel-app` are read only for this repository's tasks. A needed SDK change is a blocked result for the operator, not an edit. |
 | Generated code | The app has no `.proto` files and no generated code. The SDK's generated messages and stubs are committed in rafiki and never hand-edited. |

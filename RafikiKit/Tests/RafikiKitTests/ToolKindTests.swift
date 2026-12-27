@@ -12,7 +12,7 @@ import Testing
         #expect(ToolKind(tool: "Task") == .agent)
         #expect(ToolKind(tool: "agent_spawn") == .agent)
         #expect(ToolKind(tool: "question_create") == .question)
-        #expect(ToolKind(tool: "mcp__sentinel__weather") == .other)
+        #expect(ToolKind(tool: "mcp__home__weather") == .other)
         #expect(ToolKind(tool: "") == .other)
     }
 

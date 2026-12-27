@@ -79,7 +79,7 @@ private func makeStub(
             recorder.completes.withLock { $0.append(parsed) }
             var answer = Rafiki_V1_CompleteLoginResponse()
             answer.token = "secret-token"
-            answer.username = "brent"
+            answer.username = "sam"
             if expires {
                 var stamp = Google_Protobuf_Timestamp()
                 stamp.seconds = 1_800_000_000
@@ -223,7 +223,7 @@ private func lanIPv4() -> String? {
             return true
         }
         #expect(result.token == "secret-token")
-        #expect(result.username == "brent")
+        #expect(result.username == "sam")
         #expect(result.expiresAt == Date(timeIntervalSince1970: 1_800_000_000))
         let completed = stub.completed
         #expect(completed.count == 1)

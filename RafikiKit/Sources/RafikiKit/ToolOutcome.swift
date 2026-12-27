@@ -73,7 +73,7 @@ public enum ToolOutcome: Equatable, Sendable {
         return String(end ?? trimmed[...]).trimmingCharacters(in: .whitespaces)
     }
 
-    /// An agent with several executors gets each result behind the executor's name: `[greyshift] `.
+    /// An agent with several executors gets each result behind the executor's name: `[studio] `.
     private static func withoutExecutor(_ line: String) -> String {
         guard line.hasPrefix("["), let end = line.range(of: "] "),
             !line[..<end.lowerBound].contains(" ")

@@ -12,9 +12,9 @@ import Testing
     }
 
     @Test func aCommandThatFailedIsNotAFailedCall() {
-        #expect(outcome("[greyshift] out\n\nexit status 1\n") == .commandFailed("exit 1"))
-        #expect(outcome("[greyshift] \nexit status 128\n") == .commandFailed("exit 128"))
-        #expect(outcome("[greyshift] exit status 2") == .commandFailed("exit 2"))
+        #expect(outcome("[studio] out\n\nexit status 1\n") == .commandFailed("exit 1"))
+        #expect(outcome("[studio] \nexit status 128\n") == .commandFailed("exit 128"))
+        #expect(outcome("[studio] exit status 2") == .commandFailed("exit 2"))
         #expect(outcome("signal: killed\n") == .commandFailed("killed"))
         #expect(
             outcome("x\n[bash: command timed out after 2m0s and was killed]\n")
@@ -26,10 +26,10 @@ import Testing
 
     @Test func aCommandThatWorkedOrStillRuns() {
         #expect(outcome("") == .succeeded)
-        #expect(outcome("[greyshift] done\n") == .succeeded)
+        #expect(outcome("[studio] done\n") == .succeeded)
         #expect(outcome("exit status 1\nthen it went on") == .succeeded)
         #expect(
-            outcome("[greyshift] [still running after 50s; moved to the background as job a]") == .background)
+            outcome("[studio] [still running after 50s; moved to the background as job a]") == .background)
     }
 
     @Test func aCallWithoutAResultRunsOnlyWhileItIsAwaited() {

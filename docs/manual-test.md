@@ -83,6 +83,10 @@ is an action and what should happen.
   finds a passage in the middle of a long conversation, marks the words, and opens at the message
   that has them; older messages load at the top, and "Show the rest of the conversation" at the
   bottom. "Open agent" shows the agent, and on the phone Back returns to the results.
+- Fork from a conversation in the search, one of a closed agent and one of a running one: "Fork" in the
+  header (the menu on the phone) continues after the last finished turn, and the branch button below an
+  answer continues after that answer. The form names the conversation, and the new agent opens with the
+  history up to there. A side conversation of an agent has neither button.
 - Let an agent change a memory below `user.auto-load`: "Memory approvals", in the View menu on the Mac
   and in the menu on the phone, lists it. The proposal shows the removed and added lines, spells out
   characters that cannot be seen, and leaves the list once it is approved or rejected. When the agent
@@ -94,8 +98,8 @@ is an action and what should happen.
 - Secrets, in the View menu on the Mac: make one with two fields, one of them not hidden, and type the
   values. The list says when a field has no value. Edit it: the values are not shown, an empty field
   keeps the stored one. A value under 8 bytes cannot be saved while it is hidden.
-- With two servers, open an agent on each and press Control-1 and Control-2: each shows the agent
-  that was open there last. When that agent is closed, the first pinned one opens, or else the
-  first of the list.
+- On the Mac an agent is always open while there is one. Start the app, press Control-1 and Control-2,
+  and click the servers in the sidebar: each time the agent that was last open on that server shows.
+  Close the open agent: the first pinned one opens, or else the first of the list.
 - With the question window open, Command-` (or your own shortcut for "Move focus to next window")
   goes between it and the main window.

@@ -51,12 +51,12 @@ struct SpawnView: View {
             .onAppear { nameFocused = true }
             .background {
                 // Return belongs to the prompt while it has the keyboard.
-                Button("Create agent") { Task { await form.submit() } }
+                Button(form.fork == nil ? "Create agent" : "Fork") { Task { await form.submit() } }
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(form.problem != nil)
                     .hidden()
             }
-            .navigationTitle("New agent")
+            .navigationTitle(form.fork == nil ? "New agent" : "Fork")
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
             #endif
@@ -76,7 +76,7 @@ struct SpawnView: View {
                             if form.isSpawning {
                                 ProgressView()
                             } else {
-                                Text("Spawn")
+                                Text(form.fork == nil ? "Spawn" : "Fork")
                             }
                         }
                         .disabled(form.problem != nil || form.isSpawning)
@@ -155,6 +155,16 @@ struct SpawnView: View {
 
     @ViewBuilder private var formContent: some View {
         Group {
+            if let fork = form.fork {
+                Section {
+                    Text(
+                        fork.cursor.isEmpty
+                            ? "A new agent continues “\(fork.title)” after its last finished turn."
+                            : "A new agent continues “\(fork.title)” after the message you chose.")
+                } footer: {
+                    FormFooter("It runs as fundi, and the old conversation stays as it is.")
+                }
+            }
             Section {
                 TextField("Name", text: $form.name, prompt: Text("Name"))
                     .labelsHidden()
@@ -169,7 +179,7 @@ struct SpawnView: View {
                     presetMenu { ChoiceLabel(title: "Preset", value: form.preset ?? "None") }
                         .buttonStyle(.plain)
                 #endif
-                if form.preset == nil {
+                if form.preset == nil, form.fork == nil {
                     Picker("Kind", selection: $form.kind) {
                         Text("fundi").tag("fundi")
                         Text("claude").tag("claude")
@@ -217,7 +227,9 @@ struct SpawnView: View {
 
             Section {
                 TextField(
-                    "Prompt", text: $form.prompt, prompt: Text("What should it do?"), axis: .vertical
+                    "Prompt", text: $form.prompt,
+                    prompt: Text(form.fork == nil ? "What should it do?" : "What should it do next?"),
+                    axis: .vertical
                 )
                 .labelsHidden()
                 .lineLimit(4...10)

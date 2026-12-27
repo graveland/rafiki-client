@@ -6,6 +6,22 @@ private struct SpawnListError: Error {
     let message: String
 }
 
+/// The conversation that a new agent continues, and where in it.
+public struct ForkSource: Hashable, Sendable {
+    public let childID: String
+    public let title: String
+    /// The model that conversation ran on, as the server recorded it.
+    public let model: String
+    /// The message to start after, or empty for the last finished turn.
+    public var cursor = ""
+
+    public init(childID: String, title: String, model: String) {
+        self.childID = childID
+        self.title = title
+        self.model = model
+    }
+}
+
 /// The new-agent form's state and rules. The view only binds to it: what the
 /// form sends, when it refuses, and what the lists mean live here.
 @MainActor @Observable
@@ -78,26 +94,45 @@ public final class SpawnForm: ModelChoosing {
         var places: [String: Place]
     }
 
+    /// The conversation the agent continues, or nil for one that starts empty.
+    public let fork: ForkSource?
+    /// The model to choose once the list of models is there.
+    private var wantedModel: String?
+
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let server: UUID
     @ObservationIgnored private var listGeneration = 0
     @ObservationIgnored private var listTask: Task<Void, Never>?
 
-    public init(client: RafikiClient, defaults: UserDefaults, server: UUID) {
+    /// `source` is the agent to fork when the server still has it, which tells where it worked.
+    public init(
+        client: RafikiClient, defaults: UserDefaults, server: UUID, fork: ForkSource? = nil,
+        source: Agent? = nil
+    ) {
         self.client = client
+        self.fork = fork
+        self.wantedModel = fork?.model
         self.defaults = defaults
         self.server = server
         let last = defaults.data(forKey: Self.lastUsedKey(server))
             .flatMap { try? JSONDecoder().decode(LastUsed.self, from: $0) }
-        self.preset = last?.preset
-        self.kind = last?.kind ?? "fundi"
+        // The old conversation decides what a fork is, not the last new agent.
+        self.preset = fork == nil ? last?.preset : nil
+        self.kind = fork == nil ? last?.kind ?? "fundi" : "fundi"
         self.places = last?.places ?? [:]
         self.executorID = nil
         self.recentDirectories = Self.loadRecentDirectories(defaults: defaults, server: server)
         self.modelQuery = .saved(in: defaults)
         self.recentModelIDs =
             defaults.dictionary(forKey: Self.recentModelsKey(server)) as? [String: [String]] ?? [:]
+        if let fork, fork.title != ConversationRow.unnamed {
+            name = source == nil ? fork.title : "\(fork.title)-copy"
+        }
         fillPlace()
+        if let source, !source.cwd.isEmpty {
+            cwd = source.cwd
+            executorID = nil
+        }
     }
 
     isolated deinit {
@@ -107,7 +142,8 @@ public final class SpawnForm: ModelChoosing {
     /// The kind the spawn will use: the preset's kind when it has one, else
     /// `fundi`; the direct kind when there is no preset.
     public var effectiveKind: String {
-        Self.resolvedKind(preset: preset, kind: kind, presets: presets)
+        // Only fundi can continue a conversation of another agent.
+        fork != nil ? "fundi" : Self.resolvedKind(preset: preset, kind: kind, presets: presets)
     }
 
     /// The prompt holds text that has not been sent to the daemon: the form
@@ -343,7 +379,7 @@ public final class SpawnForm: ModelChoosing {
         }
         rememberDirectory(cwd)
         rememberModel(request.model, kind: effectiveKind)
-        rememberUse(request)
+        if fork == nil { rememberUse(request) }
         spawned = (response.childID, response.warnings, nil)
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -398,10 +434,22 @@ public final class SpawnForm: ModelChoosing {
 
     private func applyModels(_ rows: [Rafiki_V1_ModelRow]) {
         models = rows
+        if let wanted = wantedModel, model.isEmpty {
+            model = Self.listed(wanted, in: rows.map(\.id)) ?? ""
+            wantedModel = nil
+        }
         let chosen = model.trimmingCharacters(in: .whitespacesAndNewlines)
         if !chosen.isEmpty, !rows.contains(where: { $0.id == chosen }) {
             model = ""
         }
+    }
+
+    /// The listed model for a recorded one, which can lack its provider.
+    static func listed(_ model: String, in ids: [String]) -> String? {
+        if model.isEmpty { return nil }
+        if ids.contains(model) { return model }
+        let same = ids.filter { $0.hasSuffix("/\(model)") }
+        return same.first { $0 == "anthropic/\(model)" } ?? (same.count == 1 ? same[0] : nil)
     }
 
     private func applyExecutors(_ rows: [Rafiki_V1_ExecutorRow]) {
@@ -417,6 +465,13 @@ public final class SpawnForm: ModelChoosing {
             request.preset = chosenPreset
         } else {
             request.kind = effectiveKind
+        }
+        if let fork {
+            request.forkFrom.childID = fork.childID
+            request.forkFrom.cursor = fork.cursor
+            request.kind = "fundi"
+            // A preset for Claude Code still gives what fundi has too.
+            if !request.preset.isEmpty { request.presetKindOverride = true }
         }
         if Self.clean(name) != nil { request.name = name }
         if Self.clean(model) != nil { request.model = model }

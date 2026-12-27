@@ -47,10 +47,8 @@
                     }
                 }
             }
-            .onChange(
-                of: "\(model.session?.server.id.uuidString ?? "") \(model.session?.agents.state == .live)"
-            ) {
-                model.openLastAgent()
+            .onChange(of: model.agentToOpen, initial: true) { _, agent in
+                if let agent { model.selectAgent(agent) }
             }
             .onChange(of: model.openSpawn != nil) { _, hasSpawn in
                 if hasSpawn, let id = model.servers.activeID {

@@ -238,6 +238,57 @@ private func lists(
         #expect(form.model == "")
     }
 
+    @Test func aForkIsFundiWithTheOldModelAndLeavesTheLastUseAlone() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let captured = Mutex<[Rafiki_V1_SpawnRequest]>([])
+        let answer = lists(
+            presets: [preset("review", kind: "claude")],
+            models: [model("anthropic/opus"), model("openrouter/anthropic/opus"), model("x/other")])
+        let server = try await StubServer { request in
+            guard request.method == "Spawn" else { return try answer(request) }
+            let body = try request.message(Rafiki_V1_SpawnRequest.self)
+            captured.withLock { $0.append(body) }
+            return try .unary(Rafiki_V1_SpawnResponse.with { $0.childID = "c1" })
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let id = UUID()
+        let last = SpawnForm(client: client, defaults: fixture.defaults, server: id)
+        last.kind = "claude"
+        last.cwd = "/last"
+        await last.submit()
+
+        var source = ForkSource(childID: "c_old", title: "old", model: "opus")
+        source.cursor = "m:7"
+        let form = SpawnForm(client: client, defaults: fixture.defaults, server: id, fork: source)
+        #expect(form.effectiveKind == "fundi" && form.name == "old" && form.preset == nil)
+        await form.load()
+        #expect(form.model == "anthropic/opus")
+        form.cwd = "/work"
+        await form.submit()
+        let request = try #require(captured.withLock { $0.last })
+        #expect(request.forkFrom.childID == "c_old" && request.forkFrom.cursor == "m:7")
+        #expect(request.kind == "fundi" && !request.presetKindOverride)
+
+        let seat = SpawnForm(client: client, defaults: fixture.defaults, server: id, fork: source)
+        await seat.load()
+        seat.preset = "review"
+        seat.cwd = "/work"
+        await seat.submit()
+        let second = try #require(captured.withLock { $0.last })
+        #expect(second.preset == "review" && second.kind == "fundi" && second.presetKindOverride)
+
+        let next = SpawnForm(client: client, defaults: fixture.defaults, server: id)
+        #expect(next.kind == "claude" && next.preset == nil && next.cwd == "/last")
+    }
+
+    @Test func theModelOfAForkIsFoundWithoutItsProvider() {
+        #expect(SpawnForm.listed("a/b", in: ["a/b", "x/a/b"]) == "a/b")
+        #expect(SpawnForm.listed("b", in: ["x/b"]) == "x/b")
+        #expect(SpawnForm.listed("b", in: ["x/b", "y/b"]) == nil)
+        #expect(SpawnForm.listed("", in: ["x/"]) == nil)
+    }
+
     @Test func aSlowOldListIsIgnored() async throws {
         let fixture = TestDefaults()
         defer { fixture.remove() }

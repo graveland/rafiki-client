@@ -64,6 +64,24 @@ struct TranscriptView: View {
     }
 }
 
+private struct ForkHereButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.triangle.branch")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .padding(8)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 8)
+        .help("Fork from here")
+        .accessibilityLabel("Fork from here")
+    }
+}
+
 struct TranscriptScreen<Block: TranscriptRowContent>: View {
     let childID: String
     let blocks: [Block]
@@ -86,6 +104,8 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     var opensAt: String?
     /// Reads what comes after the last row, when that is not the newest.
     var loadNewer: (() async -> Void)?
+    /// Starts a new agent that continues from a row. Rows that can offer it do when it is set.
+    var onFork: ((String) -> Void)?
 
     @State private var following = true
     @State private var window = TranscriptWindow()
@@ -168,6 +188,9 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                                 }
                             )
                             .equatable()
+                            .overlay(alignment: .bottomTrailing) {
+                                if let onFork, block.canFork { ForkHereButton { onFork(block.id) } }
+                            }
                             .id(block.id)
                         }
                         ForEach(composer.outgoing) { message in

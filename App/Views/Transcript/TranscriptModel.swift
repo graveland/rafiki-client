@@ -18,6 +18,8 @@ protocol TranscriptRowContent: Identifiable, Equatable where ID == String {
     var kind: TranscriptBlock.Kind { get }
     var text: String { get }
     var hasImages: Bool { get }
+    /// Whether a new agent can continue from after this row.
+    var canFork: Bool { get }
 }
 
 /// A transcript block flattened for drawing. It carries the strings and image
@@ -53,6 +55,7 @@ struct DisplayToolCall: Identifiable, Equatable {
 extension DisplayBlock: TranscriptRowContent {
     var display: DisplayBlock { self }
     var hasImages: Bool { !images.isEmpty }
+    var canFork: Bool { false }
     var hasRunningTool: Bool { toolCalls.contains(where: \.isRunning) }
     var toolCallIDs: [String] { toolCalls.map(\.id) }
     var openTools: [String] { toolCalls.filter(\.isOpen).map(\.name) }
@@ -66,6 +69,7 @@ extension DisplayBlock: TranscriptRowContent {
 extension TranscriptBlock: TranscriptRowContent {
     var display: DisplayBlock { DisplayBlock(self) }
     var hasImages: Bool { TranscriptFormat.hasImages(content) }
+    var canFork: Bool { ConversationReader.canFork(at: self) }
     var hasRunningTool: Bool { toolCalls.contains(where: \.isRunning) }
     var toolCallIDs: [String] { toolCalls.map(\.id) }
     var openTools: [String] {

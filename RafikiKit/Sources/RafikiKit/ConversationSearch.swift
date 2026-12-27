@@ -9,6 +9,8 @@ public struct ConversationTarget: Identifiable, Hashable, Sendable {
     public let title: String
     /// The agent that owns the conversation, when it is known.
     public var childID: String?
+    /// What a new agent can continue this conversation from, or nil when the daemon cannot fork it.
+    public var fork: ForkSource?
     /// The first message of the passage that matched, or nil to open at the end.
     public var ordinal: Int32?
     /// The last message of that passage, and what was searched for: a passage is many messages,
@@ -21,12 +23,14 @@ public struct ConversationTarget: Identifiable, Hashable, Sendable {
     public var id: String { "\(conversationID)/\(ordinal ?? -1)" }
 
     public init(
-        conversationID: String, title: String, childID: String? = nil, ordinal: Int32? = nil,
-        lastOrdinal: Int32? = nil, query: String = "", indexedAt: Date? = nil
+        conversationID: String, title: String, childID: String? = nil, fork: ForkSource? = nil,
+        ordinal: Int32? = nil, lastOrdinal: Int32? = nil, query: String = "",
+        indexedAt: Date? = nil
     ) {
         self.conversationID = conversationID
         self.title = title
         self.childID = childID
+        self.fork = fork
         self.ordinal = ordinal
         self.lastOrdinal = lastOrdinal
         self.query = query
@@ -46,15 +50,26 @@ public struct ConversationRow: Identifiable, Equatable, Sendable {
     public let costUSD: Double
     public let childCount: Int
     public let childID: String?
+    /// Whether this is a side conversation of its agent. The daemon forks an agent's main one.
+    public let isThread: Bool
     public var depth = 0
+    private let kind: String
 
-    public var target: ConversationTarget {
-        ConversationTarget(conversationID: id, title: title, childID: childID)
+    static let unnamed = "Unnamed conversation"
+
+    public var fork: ForkSource? {
+        guard let childID, !isThread, kind != "script" else { return nil }
+        return ForkSource(childID: childID, title: title, model: model)
     }
 
-    init(_ row: Rafiki_V1_ConversationListing) {
+    public var target: ConversationTarget {
+        ConversationTarget(conversationID: id, title: title, childID: childID, fork: fork)
+    }
+
+    /// `parent` is the agent of the conversation above this one.
+    init(_ row: Rafiki_V1_ConversationListing, parent: String?) {
         id = row.id
-        title = [row.childName, row.name].first { !$0.isEmpty } ?? "Unnamed conversation"
+        title = [row.childName, row.name].first { !$0.isEmpty } ?? Self.unnamed
         model = row.model
         switch row.state {
         case .open: state = .open
@@ -66,6 +81,14 @@ public struct ConversationRow: Identifiable, Equatable, Sendable {
         costUSD = row.costUsd
         childCount = Int(row.childCount)
         childID = row.childID.isEmpty ? nil : row.childID
+        isThread = childID != nil && childID == parent
+        kind = row.kind
+    }
+
+    /// The rows of a listing that holds the conversations above each row too.
+    static func rows(_ listed: [Rafiki_V1_ConversationListing]) -> [ConversationRow] {
+        let agents = Dictionary(listed.map { ($0.id, $0.childID) }) { first, _ in first }
+        return listed.map { ConversationRow($0, parent: agents[$0.parentConversationID]) }
     }
 }
 
@@ -101,7 +124,7 @@ public struct ConversationMatch: Identifiable, Equatable, Sendable {
             let row = rows[id]
             let subject = hits.lazy.map(\.title).first { !$0.isEmpty } ?? ""
             let name = hits.lazy.map(\.conversationName).first { !$0.isEmpty }
-            let title = row?.title ?? name ?? (subject.isEmpty ? "Unnamed conversation" : subject)
+            let title = row?.title ?? name ?? (subject.isEmpty ? ConversationRow.unnamed : subject)
             return ConversationMatch(
                 id: id, title: title, subject: subject == title ? "" : subject,
                 repo: hits.first?.repo ?? "",
@@ -113,6 +136,7 @@ public struct ConversationMatch: Identifiable, Equatable, Sendable {
                         id: hit.id, text: SearchText.readable(hit.snippet),
                         target: ConversationTarget(
                             conversationID: id, title: title, childID: row?.childID,
+                            fork: row?.fork,
                             ordinal: isPassage ? hit.ordinalFrom : nil,
                             lastOrdinal: isPassage ? hit.ordinalTo : nil, query: query,
                             indexedAt: isPassage && hit.hasWhen ? hit.when.date : nil))
@@ -201,7 +225,7 @@ public final class ConversationSearch {
             if query.isEmpty {
                 let page = try await browse()
                 guard mine == generation else { return }
-                rows = page.rows.map(ConversationRow.init)
+                rows = ConversationRow.rows(page.rows)
                 cursor = page.nextCursor
                 hasMore = !cursor.isEmpty
                 expanded = []
@@ -224,8 +248,8 @@ public final class ConversationSearch {
                         $0.sort = .relevance
                         $0.limit = 100
                     })
-                let names = try await byName.map(ConversationRow.init)
-                let details = await about?.map(ConversationRow.init) ?? []
+                let names = ConversationRow.rows(try await byName)
+                let details = ConversationRow.rows(await about ?? [])
                 let hits = try await recalled
                 guard mine == generation else { return }
                 // The parents of a match are among them.
@@ -251,7 +275,7 @@ public final class ConversationSearch {
             guard mine == generation else { return }
             // A conversation that was active meanwhile can move, but is not shown twice.
             let held = Set(rows.map(\.id))
-            rows += page.rows.map(ConversationRow.init).filter { !held.contains($0.id) }
+            rows += ConversationRow.rows(page.rows).filter { !held.contains($0.id) }
             cursor = page.nextCursor
             hasMore = !cursor.isEmpty
         } catch {
@@ -277,8 +301,9 @@ public final class ConversationSearch {
                 let index = rows.firstIndex(where: { $0.id == id })
             else { return }
             let held = Set(rows.map(\.id))
+            let agent = rows[index].childID
             let children = page.rows.map { child in
-                var row = ConversationRow(child)
+                var row = ConversationRow(child, parent: agent)
                 row.depth = depth + 1
                 return row
             }

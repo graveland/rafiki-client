@@ -110,6 +110,21 @@ import Testing
             })
     }
 
+    @Test func onlyAnAgentsMainConversationCanBeForked() {
+        var thread = Self.listing("t", "thread")
+        thread.parentConversationID = "a"
+        thread.childID = "c_a"
+        var child = Self.listing("b", "child")
+        child.parentConversationID = "a"
+        var script = Self.listing("s", "script")
+        script.kind = "script"
+        var none = Self.listing("n", "none")
+        none.childID = ""
+        let rows = ConversationRow.rows([Self.listing("a", "main"), thread, child, script, none])
+        #expect(rows.map { $0.fork?.childID } == ["c_a", nil, "c_b", nil, nil])
+        #expect(rows[0].fork?.title == "main" && rows[0].fork?.model == "m")
+    }
+
     @Test func aFailureKeepsWhatIsShown() async throws {
         let server = try await StubServer { request in
             request.method == "Recall"
@@ -210,6 +225,36 @@ import Testing
         #expect(opened("message 11") == "message 11")
         // Not one of these words is in the passage: it was found by its meaning.
         #expect(opened("18") == "message 5" && opened("nothing") == "message 5")
+    }
+
+    @Test func aForkStartsAfterTheChosenMessage() async throws {
+        let server = try await server(450)
+        let reader = try ConversationReader(
+            client: RafikiClient(baseURL: server.url, token: nil),
+            target: ConversationTarget(
+                conversationID: "x", title: "x", fork: ForkSource(childID: "c", title: "x", model: "")))
+        await reader.open()
+        let block = try #require(reader.blocks.first { $0.text == "message 440" })
+        let fork = try #require(try await reader.forkPoint(at: block.id))
+        #expect(fork.cursor == "m:440" && fork.childID == "c")
+        #expect(reader.blocks.count == 450 && !reader.hasOlder)
+        #expect(try await reader.forkPoint(at: "nothing") == nil)
+    }
+
+    @Test func aMessageWhoseOrdinalIsBorrowedCannotBeForkedAt() async throws {
+        let events = [0, 1, 0, 1, 2].enumerated().map { Self.message($0.offset, ordinal: $0.element) }
+        let server = try await StubServer { _ in
+            try .unary(Rafiki_V1_GetHistoryResponse.with { $0.events = events })
+        }
+        let reader = try ConversationReader(
+            client: RafikiClient(baseURL: server.url, token: nil),
+            target: ConversationTarget(
+                conversationID: "x", title: "x", fork: ForkSource(childID: "c", title: "x", model: "")))
+        await reader.open()
+        #expect(reader.blocks.count == 5)
+        var cursors: [String?] = []
+        for block in reader.blocks { cursors.append(try await reader.forkPoint(at: block.id)?.cursor) }
+        #expect(cursors == ["m:0", "m:1", nil, nil, "m:2"])
     }
 
     @Test func aBorrowedMessageWithAHigherOrdinalIsNotTheMatch() {

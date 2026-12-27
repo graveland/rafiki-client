@@ -73,6 +73,8 @@
                     })
             }
             .modifier(UsageFollower(model: model))
+            // Not on the list, which cannot show a sheet while something is pushed above it.
+            .modifier(SpawnSheet(model: model))
             .sheet(item: $shellSheet) { sheet in
                 shellSheetView(sheet)
             }
@@ -176,7 +178,7 @@
             if let session = model.session {
                 ConversationReaderView(
                     client: session.client, target: target, model: model,
-                    onOpenAgent: { model.selectAgent($0) })
+                    onOpenAgent: { model.selectAgent($0) }, onFork: { model.presentFork($0) })
             }
         }
 

@@ -17,7 +17,7 @@
 | Option-Command-Right, Option-Command-Left | Expand or collapse every agent |
 | Shift-Command-E | Hide or show exited agents. A pinned or open one, or one with a running subagent, stays |
 | Option-Command-1, Option-Command-2 | The server's agents or questions |
-| Control-1 to Control-9 | Switch to that server and the agent that was open there last, or the first of its list |
+| Control-1 to Control-9 | Switch to that server and the agent that was open there last, else its first pinned one, else the first of its list |
 | Command-1 to Command-9 | Open that pinned agent, ready to type |
 | Shift-Command-P | Pin or unpin the agent |
 | Command-E | Edit the agent |

@@ -23,3 +23,23 @@ struct SpawnSheetHost: View {
         }
     }
 }
+
+/// Shows the spawn form while one is open.
+struct SpawnSheet: ViewModifier {
+    let model: AppModel
+
+    func body(content: Content) -> some View {
+        content.sheet(
+            isPresented: Binding(
+                get: { model.openSpawn != nil },
+                set: { presented in
+                    if !presented { model.cancelSpawn() }
+                }
+            )
+        ) {
+            if let open = model.openSpawn {
+                SpawnSheetHost(model: model, form: open.form)
+            }
+        }
+    }
+}

@@ -72,7 +72,7 @@
                 Divider()
                 ForEach(Array(servers.enumerated()), id: \.element.id) {
                     index, server in
-                    Button(server.displayName) { model.openServer(server.id) }
+                    Button(server.displayName) { model.sidebar = .agents(server.id) }
                         .keyboardShortcut(
                             KeyEquivalent(Character("\(index + 1)")), modifiers: .control)
                 }

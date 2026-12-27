@@ -88,6 +88,45 @@ public final class ConversationReader {
         return best.id
     }
 
+    /// Whether a new agent can start after this row: an answer that waits for no tool.
+    public nonisolated static func canFork(at block: TranscriptBlock) -> Bool {
+        block.kind == .assistant && !block.isPartial && block.toolCalls.isEmpty
+    }
+
+    /// Where a fork after this row starts, or nil when the daemon would take another message for it.
+    ///
+    /// The daemon takes the first message with an ordinal, and a conversation that is a fork itself
+    /// borrows messages whose ordinals its own ones repeat. So this reads the conversation up to its
+    /// start first.
+    public func forkPoint(at blockID: String) async throws -> ForkSource? {
+        guard var fork = target.fork else { return nil }
+        while hasOlder {
+            let count = events.count
+            try await readOlder(before: oldest)
+            if events.count == count { break }
+        }
+        blocks = Transcript(held: events).blocks
+        guard let index = Self.event(of: blockID, in: events), events[index].hasOrdinal,
+            events.firstIndex(where: { $0.hasOrdinal && $0.ordinal == events[index].ordinal }) == index
+        else { return nil }
+        fork.cursor = "m:\(events[index].ordinal)"
+        return fork
+    }
+
+    /// The event that made a row: the last one of the shortest start that has the row.
+    static func event(of blockID: String, in events: [Rafiki_V1_Event]) -> Int? {
+        func has(_ count: Int) -> Bool {
+            Transcript(held: Array(events[..<count])).blocks.contains { $0.id == blockID }
+        }
+        guard has(events.count) else { return nil }
+        var (without, with) = (0, events.count)
+        while with - without > 1 {
+            let middle = (without + with) / 2
+            if has(middle) { with = middle } else { without = middle }
+        }
+        return with - 1
+    }
+
     /// The id of the row that shows the message with this ordinal, or the next one that has a row.
     ///
     /// A fork borrows older messages, whose ordinals can be higher than its own, so the search

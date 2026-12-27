@@ -176,8 +176,6 @@ final class AppModel {
     let usage = ClaudeUsage()
     let pins: PinnedAgents
     @ObservationIgnored private let lastAgents: LastAgents
-    /// The server to open an agent of, once its list is there.
-    @ObservationIgnored private var opensAgentOf: UUID?
 
     #if os(macOS)
         /// What the first column has selected.
@@ -442,28 +440,16 @@ final class AppModel {
     }
 
     #if os(macOS)
-        /// Shows a server with the agent that was open there last, or the first of its list.
-        func openServer(_ id: UUID) {
-            sidebar = .agents(id)
-            opensAgentOf = id
-            openLastAgent()
-        }
-
-        /// Does what `openServer` left to do. Called again whenever the list of agents changes.
-        func openLastAgent() {
-            guard let server = opensAgentOf, let session, session.server.id == server,
-                servers.activeID == server
-            else { return }
-            if selectedAgentID == nil {
-                let (pinned, rest) = agentRows(session)
-                guard
-                    let agent = lastAgents.choice(
-                        server: server, in: session.agents.tree,
-                        isCurrent: session.agents.state == .live, rows: pinned + rest)
-                else { return }
-                selectAgent(agent)
+        /// The agent to open while none is: the last one of this server, else the first pinned one,
+        /// else the first of the list.
+        var agentToOpen: String? {
+            guard selectedAgentID == nil, let session, session.server.id == servers.activeID else {
+                return nil
             }
-            opensAgentOf = nil
+            let (pinned, rest) = agentRows(session)
+            return lastAgents.choice(
+                server: session.server.id, in: session.agents.tree,
+                isCurrent: session.agents.state == .live, rows: pinned + rest)
         }
     #endif
 
@@ -643,6 +629,25 @@ final class AppModel {
             mac.revealMainWindow()
         #endif
         return accepted
+    }
+
+    /// Opens the spawn form for an agent that continues a conversation.
+    func presentFork(_ fork: ForkSource) {
+        guard let session, session.problem == nil else {
+            return showMessage(title: "Could not fork", message: "The server is not available.")
+        }
+        if let openSpawn, openSpawn.form.hasUnsentPrompt || openSpawn.form.isSpawning {
+            showMessage(
+                title: "Could not fork", message: "Finish or cancel the open form for a new agent first.")
+        } else {
+            openSpawn = OpenSpawn(
+                form: SpawnForm(
+                    client: session.client, defaults: defaults, server: session.server.id, fork: fork,
+                    source: session.agents.tree.agent(fork.childID)))
+        }
+        #if os(macOS)
+            mac.revealMainWindow()
+        #endif
     }
 
     func presetForm(

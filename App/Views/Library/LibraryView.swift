@@ -54,7 +54,8 @@
                         switch section {
                         case .search:
                             ConversationSearchView(
-                                model: model, client: session.client, onOpenAgent: openAgent)
+                                model: model, client: session.client, onOpenAgent: openAgent,
+                                onFork: { model.presentFork($0) })
                         case .memory: MemoryView(model: model, session: session)
                         case .approvals:
                             MemoryReviewView(

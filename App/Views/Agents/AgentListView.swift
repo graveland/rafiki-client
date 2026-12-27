@@ -56,18 +56,9 @@ struct AgentListView: View {
                 #endif
             }
         }
-        .sheet(
-            isPresented: Binding(
-                get: { model.openSpawn != nil },
-                set: { presented in
-                    if !presented { model.cancelSpawn() }
-                }
-            )
-        ) {
-            if let open = model.openSpawn {
-                SpawnSheetHost(model: model, form: open.form)
-            }
-        }
+        #if os(macOS)
+            .modifier(SpawnSheet(model: model))
+        #endif
     }
 
     /// The pinned agents, which a drag puts in order, and the others below them.

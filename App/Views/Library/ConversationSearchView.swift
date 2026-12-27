@@ -9,6 +9,7 @@ struct ConversationSearchView: View {
     let client: RafikiClient
     #if os(macOS)
         let onOpenAgent: (String) -> Void
+        let onFork: (ForkSource) -> Void
         @State private var selected: ConversationTarget?
         @FocusState private var isSearching: Bool
     #else
@@ -17,10 +18,14 @@ struct ConversationSearchView: View {
     @State private var search: ConversationSearch
 
     #if os(macOS)
-        init(model: AppModel, client: RafikiClient, onOpenAgent: @escaping (String) -> Void) {
+        init(
+            model: AppModel, client: RafikiClient, onOpenAgent: @escaping (String) -> Void,
+            onFork: @escaping (ForkSource) -> Void
+        ) {
             self.model = model
             self.client = client
             self.onOpenAgent = onOpenAgent
+            self.onFork = onFork
             _search = State(initialValue: ConversationSearch(client: client))
         }
     #else
@@ -65,7 +70,8 @@ struct ConversationSearchView: View {
                 Group {
                     if let selected {
                         ConversationReaderView(
-                            client: client, target: selected, model: model, onOpenAgent: onOpenAgent
+                            client: client, target: selected, model: model, onOpenAgent: onOpenAgent,
+                            onFork: onFork
                         )
                         .id(selected)
                     } else {

@@ -2,8 +2,22 @@
     import RafikiKit
     import SwiftUI
 
-    /// The settings window: the global shortcuts and the two question alerts.
     struct SettingsView: View {
+        let model: AppModel
+
+        var body: some View {
+            TabView {
+                GeneralSettingsView(model: model)
+                    .tabItem { Label("General", systemImage: "gearshape") }
+                PresetsView(model: model)
+                    .frame(width: 600, height: 560)
+                    .tabItem { Label("Presets", systemImage: "square.stack.3d.up") }
+            }
+        }
+    }
+
+    /// The global shortcuts and the two question alerts.
+    private struct GeneralSettingsView: View {
         @Bindable var model: AppModel
 
         var body: some View {

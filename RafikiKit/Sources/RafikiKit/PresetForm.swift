@@ -1,0 +1,486 @@
+import Foundation
+import Observation
+import RafikiSDK
+
+/// What the names of presets mean to the app.
+public enum PresetNames {
+    /// A `group:role` preset is a seat that agents dispatch workers to. The operator's own
+    /// presets have no colon.
+    public static func isSeat(_ name: String) -> Bool { name.contains(":") }
+
+    /// The operator's own presets, then the seats by group.
+    public static func split(
+        _ rows: [Rafiki_V1_PresetRow]
+    ) -> (own: [Rafiki_V1_PresetRow], groups: [(name: String, rows: [Rafiki_V1_PresetRow])]) {
+        let sorted = rows.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        let seats = Dictionary(grouping: sorted.filter { isSeat($0.name) }) { row in
+            String(row.name.prefix { $0 != ":" })
+        }
+        return (
+            sorted.filter { !isSeat($0.name) },
+            seats.keys.sorted().map { ($0, seats[$0] ?? []) }
+        )
+    }
+
+    /// Why the daemon would refuse the name, or nil.
+    public static func problem(_ name: String) -> String? {
+        if name.isEmpty { return "Enter a name for the preset." }
+        let parts = name.split(separator: ":", omittingEmptySubsequences: false)
+        let allowed = name.unicodeScalars.allSatisfy {
+            $0.isASCII && ($0.properties.isAlphabetic || $0.properties.numericType != nil)
+                || "._-:".unicodeScalars.contains($0)
+        }
+        if name.count > 64 || parts.count > 2 || parts.contains("") || !allowed {
+            return "A preset name has letters, digits, dots, dashes and underscores, at most 64."
+        }
+        return nil
+    }
+}
+
+/// A list a preset may leave open: not set, set to nothing, or set to these names.
+public struct PresetList: Equatable, Sendable {
+    public enum Mode: Hashable, Sendable, CaseIterable { case unset, none, only }
+
+    public var mode: Mode
+    /// Kept while another mode is chosen, so that switching back loses nothing.
+    public var names: [String]
+
+    init(_ list: Rafiki_V1_StringList?) {
+        names = list?.items ?? []
+        mode = list == nil ? .unset : names.isEmpty ? .none : .only
+    }
+
+    var list: Rafiki_V1_StringList? {
+        switch mode {
+        case .unset: nil
+        case .none: .init()
+        case .only: .with { $0.items = names }
+        }
+    }
+
+    public mutating func toggle(_ name: String) {
+        if let index = names.firstIndex(of: name) {
+            names.remove(at: index)
+        } else {
+            names.append(name)
+        }
+    }
+
+    /// Adds the names in text separated by commas or spaces.
+    public mutating func add(_ text: String) {
+        for name in text.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
+        where !names.contains(name) { names.append(name) }
+    }
+}
+
+/// The editor of one preset.
+///
+/// A save writes the whole preset, so the form edits the row it read: a field it does not know
+/// goes back as it came.
+@MainActor @Observable
+public final class PresetForm: Identifiable, ModelChoosing {
+    public struct Label: Identifiable, Equatable {
+        public let id = UUID()
+        public var key: String
+        public var value: String
+    }
+
+    public struct Pin: Identifiable, Equatable {
+        public let id = UUID()
+        public var isMemory: Bool
+        /// The text to pin, or the path of the memory.
+        public var content: String
+        public var why: String
+    }
+
+    public enum ContextFiles: Hashable, CaseIterable { case unset, on, off }
+
+    /// Replaced when a new session opens: the old client is shut down.
+    public var client: RafikiClient
+    /// The fields that a control binds to directly.
+    public var draft: Rafiki_V1_PresetRow
+    /// USD in the operator's number format. Empty is not set.
+    public var budget: String
+    public var maxChildren: String
+    public var maxDepth: String
+    public var tools: PresetList
+    public var skills: PresetList
+    public var mcpServers: PresetList
+    public var secrets: PresetList
+    public var labels: [Label]
+    public var pins: [Pin]
+    public var modelQuery: ModelQuery {
+        didSet { modelQuery.save(in: defaults) }
+    }
+
+    public private(set) var models: [Rafiki_V1_ModelRow] = []
+    public private(set) var loadError: String?
+    public private(set) var skillNames: [String] = []
+    public private(set) var serverNames: [String] = []
+    public private(set) var secretNames: [String] = []
+    /// The names of the operator's keys, for each provider with one.
+    public private(set) var keyNames: [String: [String]] = [:]
+    /// The tools that any preset names: the daemon has no list of tools to ask for.
+    public let toolNames: [String]
+    public private(set) var isSaving = false
+    /// The preset as the daemon stored it.
+    public private(set) var saved: Rafiki_V1_PresetRow?
+    public private(set) var error: String?
+
+    /// Nil for a preset that does not exist yet.
+    private let original: Rafiki_V1_PresetRow?
+    private let opened: Rafiki_V1_PresetRow
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var modelGeneration = 0
+
+    /// Edits `row`, or makes a new preset that starts as `row`.
+    public init(
+        _ row: Rafiki_V1_PresetRow, isNew: Bool, known: [Rafiki_V1_PresetRow], client: RafikiClient,
+        defaults: UserDefaults
+    ) {
+        var row = row
+        if row.kind.isEmpty { row.kind = "fundi" }
+        if isNew {
+            row.clearCreatedAt()
+            row.version = 0
+            row.writtenByChild = ""
+        }
+        self.client = client
+        self.defaults = defaults
+        self.original = isNew ? nil : row
+        self.modelQuery = .saved(in: defaults)
+        self.toolNames = Set((known + [row]).flatMap { $0.tools.items }).sorted()
+        draft = row
+        budget = row.hasMaxCost ? SpawnForm.number(row.maxCost) : ""
+        maxChildren = row.hasMaxChildren ? "\(row.maxChildren)" : ""
+        maxDepth = row.hasMaxDepth ? "\(row.maxDepth)" : ""
+        tools = PresetList(row.hasTools ? row.tools : nil)
+        skills = PresetList(row.hasSkills ? row.skills : nil)
+        mcpServers = PresetList(row.hasMcpServers ? row.mcpServers : nil)
+        secrets = PresetList(row.hasSecrets ? row.secrets : nil)
+        labels = row.labels.sorted { $0.key < $1.key }.map { Label(key: $0.key, value: $0.value) }
+        pins = row.pins.map {
+            Pin(
+                isMemory: !$0.memoryPath.isEmpty, content: $0.memoryPath.isEmpty ? $0.text : $0.memoryPath,
+                why: $0.why)
+        }
+        opened = row
+    }
+
+    public var isNew: Bool { original == nil }
+    public var isSeat: Bool { PresetNames.isSeat(draft.name) }
+    public var title: String { original?.name ?? "New preset" }
+
+    // MARK: - Lists
+
+    public func load() async {
+        let client = client
+        async let skills = PresetCalls.skills(client)
+        async let servers = PresetCalls.servers(client)
+        async let secrets = PresetCalls.secrets(client)
+        async let keys = PresetCalls.keys(client)
+        await loadModels()
+        skillNames = await skills
+        serverNames = await servers
+        secretNames = await secrets
+        keyNames = await keys
+    }
+
+    private func loadModels() async {
+        modelGeneration += 1
+        let generation = modelGeneration
+        guard hasModel else {
+            models = []
+            return
+        }
+        let listed = await AgentModels.list(client, kind: kind)
+        guard generation == modelGeneration else { return }
+        models = listed.rows
+        loadError = listed.error
+    }
+
+    // MARK: - Kind and model
+
+    public var kind: String { draft.kind }
+
+    /// Changes the kind. A model that the new kind cannot use goes with the old one.
+    public func setKind(_ kind: String) async {
+        guard kind != draft.kind else { return }
+        draft.kind = kind
+        await loadModels()
+        guard draft.kind == kind else { return }
+        if loadError == nil, !model.isEmpty, !models.contains(where: { $0.id == model }) { model = "" }
+    }
+
+    /// A script runs no model.
+    public var hasModel: Bool { kind != "script" }
+    /// Thinking, tools, skills, instruction files and a whole system prompt are fundi's alone.
+    public var isFundi: Bool { kind == "fundi" }
+
+    public var model: String {
+        get { draft.model }
+        set {
+            guard newValue != draft.model else { return }
+            draft.model = newValue
+            // The provider was chosen for the model it came with.
+            draft.provider = ""
+        }
+    }
+    public var recentModels: [Rafiki_V1_ModelRow] { [] }
+    public var emptyModelTitle: String? { "Default" }
+    public var modelTitle: String {
+        guard !model.isEmpty else { return "Default" }
+        return models.first { $0.id == model }.map(ModelFacts.title) ?? model
+    }
+
+    // MARK: - Fields with three states
+
+    public var contextFiles: ContextFiles {
+        get { draft.hasContextFiles ? (draft.contextFiles ? .on : .off) : .unset }
+        set {
+            switch newValue {
+            case .unset: draft.clearContextFiles()
+            case .on: draft.contextFiles = true
+            case .off: draft.contextFiles = false
+            }
+        }
+    }
+
+    /// The chosen key of each provider, empty where the preset does not choose.
+    public func key(for provider: String) -> String { draft.providerKeys.keys[provider] ?? "" }
+
+    public func setKey(_ name: String, for provider: String) {
+        if name.isEmpty {
+            draft.providerKeys.keys[provider] = nil
+            if draft.providerKeys.keys.isEmpty { draft.clearProviderKeys() }
+        } else {
+            draft.providerKeys.keys[provider] = name
+        }
+    }
+
+    /// Every provider with a key, or with one that this preset names.
+    public var keyProviders: [String] {
+        Set(keyNames.keys).union(draft.providerKeys.keys.keys).sorted()
+    }
+
+    public func addLabel() { labels.append(Label(key: "", value: "")) }
+    public func addPin() { pins.append(Pin(isMemory: false, content: "", why: "")) }
+    public func removeLabel(_ id: UUID) { labels.removeAll { $0.id == id } }
+    public func removePin(_ id: UUID) { pins.removeAll { $0.id == id } }
+
+    // MARK: - Saving
+
+    private static func clean(_ text: String) -> String {
+        text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Nil for text that is not a whole number from 0.
+    private static func count(_ text: String) -> Int32? {
+        Int32(clean(text)).flatMap { $0 >= 0 ? $0 : nil }
+    }
+
+    /// Why the preset cannot be saved, or nil when it can.
+    public var problem: String? {
+        if let problem = PresetNames.problem(Self.clean(draft.name)) { return problem }
+        if !Self.clean(budget).isEmpty, (SpawnForm.parsedBudget(budget) ?? -1) < 0 {
+            return "The budget is a number in USD. 0 is no limit."
+        }
+        for (text, title) in [(maxChildren, "subagent limit"), (maxDepth, "subagent depth")]
+        where !Self.clean(text).isEmpty && Self.count(text) == nil {
+            return "The \(title) is a whole number. 0 allows none."
+        }
+        for (list, title) in shownLists where list.mode == .only && list.names.isEmpty {
+            return "Choose some \(title), or choose None."
+        }
+        let keys = labels.map { Self.clean($0.key) }
+        if keys.contains("") { return "Every label needs a name." }
+        if Set(keys).count != keys.count { return "Two labels have the same name." }
+        if pins.contains(where: { Self.clean($0.content).isEmpty || Self.clean($0.why).isEmpty }) {
+            return "Every pin needs its text or memory path, and a reason."
+        }
+        return nil
+    }
+
+    private var shownLists: [(PresetList, String)] {
+        var lists = [(secrets, "secrets")]
+        if isFundi { lists += [(tools, "tools"), (skills, "skills")] }
+        if hasModel { lists.append((mcpServers, "MCP servers")) }
+        return lists
+    }
+
+    public var hasChanges: Bool { row != opened }
+
+    /// The preset to save, without what its kind does not take.
+    var row: Rafiki_V1_PresetRow {
+        var row = draft
+        row.name = Self.clean(draft.name)
+        row.description_p = Self.clean(draft.description_p)
+        row.executor = Self.clean(draft.executor)
+        row.provider = Self.clean(draft.provider)
+        if budget != (opened.hasMaxCost ? SpawnForm.number(opened.maxCost) : "") {
+            if let cost = SpawnForm.parsedBudget(budget) { row.maxCost = cost } else { row.clearMaxCost() }
+        }
+        if let count = Self.count(maxChildren) { row.maxChildren = count } else { row.clearMaxChildren() }
+        if let depth = Self.count(maxDepth) { row.maxDepth = depth } else { row.clearMaxDepth() }
+        if let list = tools.list { row.tools = list } else { row.clearTools() }
+        if let list = skills.list { row.skills = list } else { row.clearSkills() }
+        if let list = mcpServers.list { row.mcpServers = list } else { row.clearMcpServers() }
+        if let list = secrets.list { row.secrets = list } else { row.clearSecrets() }
+        row.labels = Dictionary(
+            labels.map { (Self.clean($0.key), $0.value) }, uniquingKeysWith: { _, last in last })
+        row.pins = pins.map { pin in
+            .with {
+                if pin.isMemory { $0.memoryPath = Self.clean(pin.content) } else { $0.text = pin.content }
+                $0.why = Self.clean(pin.why)
+            }
+        }
+        if !isFundi {
+            row.thinking = ""
+            row.systemPrompt = ""
+            row.clearTools()
+            row.clearSkills()
+            row.clearContextFiles()
+        }
+        if kind != "claude" { row.workspaceTools = "" }
+        if !hasModel {
+            row.model = ""
+            row.provider = ""
+            row.clearMcpServers()
+        }
+        return row
+    }
+
+    public func save() async {
+        guard !isSaving, saved == nil, problem == nil else { return }
+        isSaving = true
+        error = nil
+        defer { isSaving = false }
+        let row = row
+        let client = client
+        do {
+            let current = try await PresetCalls.current(client, name: row.name)
+            if isNew, current != nil {
+                error = "There is already a preset named \(row.name)."
+                return
+            }
+            if let original, current?.version != original.version {
+                error =
+                    current == nil
+                    ? "This preset was deleted. Copy it to keep your changes."
+                    : "This preset was changed somewhere else. Close it and open it again."
+                return
+            }
+            saved = try await PresetCalls.put(client, row)
+        } catch {
+            self.error = PresetCalls.text(error)
+        }
+    }
+}
+
+/// The presets of one server, for the list that manages them.
+@MainActor @Observable
+public final class PresetLibrary {
+    public private(set) var rows: [Rafiki_V1_PresetRow] = []
+    public private(set) var isLoaded = false
+    public private(set) var error: String?
+    public var client: RafikiClient {
+        didSet { if client !== oldValue { Task { await load() } } }
+    }
+
+    public init(client: RafikiClient) { self.client = client }
+
+    public func load() async {
+        do {
+            rows = try await PresetCalls.list(client)
+            error = nil
+        } catch is CancellationError {
+            return
+        } catch {
+            self.error = PresetCalls.text(error)
+        }
+        isLoaded = true
+    }
+
+    public func delete(_ name: String) async {
+        do {
+            try await PresetCalls.delete(client, name: name)
+            await load()
+        } catch {
+            self.error = PresetCalls.text(error)
+        }
+    }
+}
+
+/// The unary calls, kept out of the main actor so their request closures are not isolated to it.
+enum PresetCalls {
+    static func text(_ error: any Error) -> String {
+        if let rafiki = error as? RafikiError, !rafiki.message.isEmpty { return rafiki.message }
+        return error.localizedDescription
+    }
+
+    static func list(_ client: RafikiClient) async throws -> [Rafiki_V1_PresetRow] {
+        let response: Rafiki_V1_ListPresetsResponse = try await client.call { control in
+            await control.listPresets(request: .init())
+        }
+        return response.rows
+    }
+
+    /// The live preset with this name, or nil.
+    static func current(_ client: RafikiClient, name: String) async throws -> Rafiki_V1_PresetRow? {
+        do {
+            let response: Rafiki_V1_GetPresetResponse = try await client.call { control in
+                await control.getPreset(request: .with { $0.name = name })
+            }
+            return response.rows.first
+        } catch let error as RafikiError where error.kind == .other(.notFound) {
+            return nil
+        }
+    }
+
+    static func put(
+        _ client: RafikiClient, _ row: Rafiki_V1_PresetRow
+    ) async throws -> Rafiki_V1_PresetRow {
+        let response: Rafiki_V1_PutPresetResponse = try await client.call { control in
+            await control.putPreset(request: .with { $0.preset = row })
+        }
+        return response.preset
+    }
+
+    static func delete(_ client: RafikiClient, name: String) async throws {
+        let _: Rafiki_V1_DeletePresetResponse = try await client.call { control in
+            await control.deletePreset(request: .with { $0.name = name })
+        }
+    }
+
+    // The lists below only offer names to pick. Without one the operator types them.
+
+    static func skills(_ client: RafikiClient) async -> [String] {
+        let response: Rafiki_V1_ListSkillsResponse? = try? await client.call { control in
+            await control.listSkills(request: .init())
+        }
+        return (response?.rows ?? []).filter { !$0.shadowed }.map { "\($0.namespace):\($0.name)" }.sorted()
+    }
+
+    static func servers(_ client: RafikiClient) async -> [String] {
+        let response: Rafiki_V1_ListMcpDefinitionsResponse? = try? await client.call { control in
+            await control.listMcpDefinitions(request: .init())
+        }
+        let names = (response?.rows ?? []).map(\.definition.name) + (response?.central ?? []).map(\.name)
+        return Set(names).sorted()
+    }
+
+    static func secrets(_ client: RafikiClient) async -> [String] {
+        let response: Rafiki_V1_ListSecretDefinitionsResponse? = try? await client.call { control in
+            await control.listSecretDefinitions(request: .init())
+        }
+        return (response?.rows ?? []).map(\.name).sorted()
+    }
+
+    static func keys(_ client: RafikiClient) async -> [String: [String]] {
+        let response: Rafiki_V1_ListProviderKeysResponse? = try? await client.call { control in
+            await control.listProviderKeys(request: .init())
+        }
+        return Dictionary(grouping: response?.rows ?? [], by: \.provider)
+            .mapValues { $0.map(\.name).sorted() }
+    }
+}

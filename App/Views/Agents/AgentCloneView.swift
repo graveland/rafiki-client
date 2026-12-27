@@ -75,18 +75,28 @@ struct ModelRow: View {
 
     var body: some View {
         Button(action: onPick) {
-            LabeledContent("Model") {
-                HStack(spacing: 6) {
-                    Text(title)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .imageScale(.small)
-                }
-            }
-            .contentShape(Rectangle())
+            ChoiceLabel(title: "Model", value: title)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Model, \(title)")
+    }
+}
+
+/// A form row whose whole width opens a choice.
+struct ChoiceLabel: View {
+    let title: String
+    let value: String
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 6) {
+                Text(value)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                Image(systemName: "chevron.up.chevron.down")
+                    .imageScale(.small)
+            }
+        }
+        .contentShape(Rectangle())
     }
 }

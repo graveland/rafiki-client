@@ -227,7 +227,11 @@ private func lists(
                     && form.executors.map(\.id) == ["claude-exec"]
             })
         #expect(form.model == "shared")
-        #expect(form.executorID == nil)
+        #expect(form.executorID == "fundi-exec")
+        form.cwd = "/work"
+        #expect(form.problem != nil)
+        form.executorID = nil
+        #expect(form.problem == nil)
         form.model = "claude-only"
         form.kind = "fundi"
         #expect(await waitUntil { form.models.map(\.id) == ["shared", "fundi-only"] })
@@ -283,7 +287,8 @@ private func lists(
             case "ListModels":
                 return try .unary(Rafiki_V1_ListModelsResponse())
             case "ListExecutors":
-                return try .unary(Rafiki_V1_ListExecutorsResponse())
+                return try .unary(
+                    Rafiki_V1_ListExecutorsResponse.with { $0.rows = [executor("exec-1")] })
             case "Spawn":
                 let body = try request.message(Rafiki_V1_SpawnRequest.self)
                 captured.withLock { $0.append(body) }

@@ -2,8 +2,8 @@
     import RafikiKit
     import SwiftUI
 
-    /// The iOS shell: Agents and Questions tabs, with servers and About from
-    /// the toolbar menu.
+    /// The iOS shell: Agents and Questions tabs, with servers, presets and About
+    /// from the toolbar menu.
     struct IOSShellView: View {
         @Bindable var model: AppModel
         @State private var tab: Tab = .agents
@@ -16,11 +16,13 @@
 
         private enum ShellSheet: Identifiable {
             case servers
+            case presets
             case about
 
             var id: String {
                 switch self {
                 case .servers: return "servers"
+                case .presets: return "presets"
                 case .about: return "about"
                 }
             }
@@ -97,11 +99,13 @@
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
                             Button("Servers") { shellSheet = .servers }
+                            Button("Presets") { shellSheet = .presets }
+                                .disabled(model.session == nil)
                             Button("About") { shellSheet = .about }
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
-                        .accessibilityLabel("Servers and About")
+                        .accessibilityLabel("Servers, presets and About")
                     }
                 }
         }
@@ -146,6 +150,17 @@
             switch sheet {
             case .servers:
                 ServersSheetView(model: model)
+            case .presets:
+                NavigationStack {
+                    PresetsView(model: model)
+                        .navigationTitle("Presets")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) {
+                                Button("Done") { shellSheet = nil }
+                            }
+                        }
+                }
             case .about:
                 AboutView()
             }

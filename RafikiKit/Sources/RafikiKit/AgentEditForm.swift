@@ -142,7 +142,7 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
 
         name = values.name
         model = values.model
-        budget = values.maxCost.map(Self.number) ?? ""
+        budget = values.maxCost.map(SpawnForm.number) ?? ""
         maxChildren = values.maxChildren.map { String($0) } ?? ""
         allExecutors = values.allExecutors ?? false
         chosenExecutors = values.executors
@@ -249,7 +249,7 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     /// The daemon's 0 is "no limit".
     private var costChange: Double? {
         // Compared as text too: the field rounds what it shows.
-        guard budget != (stored.maxCost.map(Self.number) ?? "") else { return nil }
+        guard budget != (stored.maxCost.map(SpawnForm.number) ?? "") else { return nil }
         let typed = SpawnForm.parsedBudget(budget)
         return typed == stored.maxCost ? nil : typed ?? 0
     }
@@ -343,15 +343,6 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     private static func text(_ error: any Error) -> String {
         if let rafiki = error as? RafikiError, !rafiki.message.isEmpty { return rafiki.message }
         return error.localizedDescription
-    }
-
-    /// The number as `SpawnForm.parsedBudget` reads it back.
-    private static func number(_ value: Double) -> String {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .decimal
-        formatter.usesGroupingSeparator = false
-        formatter.maximumFractionDigits = 4
-        return formatter.string(from: value as NSNumber) ?? "\(value)"
     }
 }
 

@@ -10,10 +10,14 @@ private struct SpawnListError: Error {
 /// form sends, when it refuses, and what the lists mean live here.
 @MainActor @Observable
 public final class SpawnForm: ModelChoosing {
-    /// The chosen preset's name, or nil for a direct spawn.
+    /// The chosen preset's name, or nil for a direct spawn. A choice brings back where that
+    /// preset was last used, and drops the model and budget that replaced the last one's.
     public var preset: String? {
         didSet {
             guard preset != oldValue else { return }
+            model = ""
+            budget = ""
+            fillPlace()
             let before = Self.resolvedKind(preset: oldValue, kind: kind, presets: presets)
             let after = effectiveKind
             if after != before { reloadLists(for: after) }
@@ -43,7 +47,11 @@ public final class SpawnForm: ModelChoosing {
     public private(set) var isRetryingPrompt: Bool = false
     public private(set) var error: String?
     public private(set) var spawned: (childID: String, warnings: [String], promptError: String?)?
-    public var client: RafikiClient
+    public var client: RafikiClient {
+        didSet { newPreset?.client = client }
+    }
+    /// The editor of a preset that starts as this form's choices.
+    public var newPreset: PresetForm?
     /// The last directories used on this server, most recent first.
     public private(set) var recentDirectories: [String]
     /// What the model picker shows. Its filters and order are kept for the next form.
@@ -51,6 +59,24 @@ public final class SpawnForm: ModelChoosing {
         didSet { modelQuery.save(in: defaults) }
     }
     private var recentModelIDs: [String: [String]]
+    /// Where the last agent of each preset was put. The empty name is "no preset".
+    private var places: [String: Place]
+    /// The place the form filled in, which another preset's place may replace.
+    private var filled = Place()
+    private var executorsLoaded = false
+
+    /// A directory means something only on the machine that has it, so the two go together.
+    private struct Place: Codable, Equatable {
+        var cwd = ""
+        var executorID: String?
+    }
+
+    /// What the last agent on a server was made from.
+    private struct LastUsed: Codable {
+        var preset: String?
+        var kind: String
+        var places: [String: Place]
+    }
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let server: UUID
@@ -61,13 +87,17 @@ public final class SpawnForm: ModelChoosing {
         self.client = client
         self.defaults = defaults
         self.server = server
-        self.preset = nil
-        self.kind = "fundi"
+        let last = defaults.data(forKey: Self.lastUsedKey(server))
+            .flatMap { try? JSONDecoder().decode(LastUsed.self, from: $0) }
+        self.preset = last?.preset
+        self.kind = last?.kind ?? "fundi"
+        self.places = last?.places ?? [:]
         self.executorID = nil
         self.recentDirectories = Self.loadRecentDirectories(defaults: defaults, server: server)
         self.modelQuery = .saved(in: defaults)
         self.recentModelIDs =
             defaults.dictionary(forKey: Self.recentModelsKey(server)) as? [String: [String]] ?? [:]
+        fillPlace()
     }
 
     isolated deinit {
@@ -111,8 +141,78 @@ public final class SpawnForm: ModelChoosing {
         if !directory.hasPrefix("/") {
             return "The working directory must start with / and is a path on the executor."
         }
+        if let executorProblem { return executorProblem }
         if let budgetProblem = Self.budgetProblem(budget) { return budgetProblem }
         return nil
+    }
+
+    /// Why the chosen executor cannot take the agent. The choice stays, because the directory
+    /// belongs to that machine.
+    private var executorProblem: String? {
+        guard executorsLoaded, let executorID else { return nil }
+        guard let row = executors.first(where: { $0.id == executorID }) else {
+            return "The executor this was last used on is gone. Choose another."
+        }
+        return row.eligible
+            ? nil : "\(Self.executorTitle(row)) cannot take this agent. Choose another executor."
+    }
+
+    /// The chosen executor when the daemon does not list it.
+    public var missingExecutorID: String? {
+        executorID.flatMap { id in executors.contains { $0.id == id } ? nil : id }
+    }
+
+    // MARK: - Presets
+
+    private var presetRow: Rafiki_V1_PresetRow? {
+        preset.flatMap { name in presets.first { $0.name == name } }
+    }
+
+    /// What an empty budget means.
+    public var emptyBudgetTitle: String {
+        guard let row = presetRow, row.hasMaxCost, row.maxCost > 0 else { return "No limit" }
+        return "From preset: \(Self.number(row.maxCost))"
+    }
+
+    /// Whether the form has choices that the chosen preset does not.
+    public var canSavePreset: Bool {
+        (preset == nil || Self.clean(model) != nil || Self.clean(budget) != nil)
+            && Self.budgetProblem(budget) == nil
+    }
+
+    /// Opens the editor of a new preset with this form's choices.
+    public func startPreset() {
+        var row = presetRow ?? .with { $0.kind = kind }
+        row.name = ""
+        row.description_p = ""
+        if let model = Self.clean(model) {
+            row.model = model
+            row.provider = ""
+        }
+        if let cost = Self.parsedBudget(budget) { row.maxCost = cost }
+        newPreset = PresetForm(row, isNew: true, known: presets, client: client, defaults: defaults)
+    }
+
+    /// Chooses the preset that was just saved.
+    public func adoptPreset(_ row: Rafiki_V1_PresetRow) {
+        presets = presets.filter { $0.name != row.name } + [row]
+        preset = row.name
+        newPreset = nil
+    }
+
+    private func fillPlace() {
+        guard Place(cwd: cwd, executorID: executorID) == filled, let place = places[preset ?? ""] else {
+            return
+        }
+        cwd = place.cwd
+        executorID = place.executorID
+        filled = place
+    }
+
+    private func rememberUse(_ request: Rafiki_V1_SpawnRequest) {
+        places[preset ?? ""] = Place(cwd: request.cwd, executorID: request.executors.first)
+        let last = LastUsed(preset: preset, kind: kind, places: places)
+        defaults.set(try? JSONEncoder().encode(last), forKey: Self.lastUsedKey(server))
     }
 
     /// The models last spawned with this kind on this server that it still offers, newest first.
@@ -193,10 +293,19 @@ public final class SpawnForm: ModelChoosing {
         case .success(let rows):
             let before = effectiveKind
             presets = rows
+            if let preset, presetRow == nil {
+                self.preset = nil
+                failures.append("The preset \(preset) is gone.")
+            }
             let after = effectiveKind
             if after != before { reloadFor = after }
         case .failure(let failure):
             failures.append(failure.message)
+        }
+        // The lists that came are for another kind, and would drop choices that are good.
+        if let reloadFor, reloadFor != kindUsed {
+            reloadLists(for: reloadFor)
+            return
         }
         switch fetchedModels {
         case .success(let rows):
@@ -211,9 +320,6 @@ public final class SpawnForm: ModelChoosing {
             failures.append(failure.message)
         }
         loadError = Self.summary(failures)
-        if let reloadFor, reloadFor != kindUsed {
-            reloadLists(for: reloadFor)
-        }
     }
 
     public func submit() async {
@@ -237,6 +343,7 @@ public final class SpawnForm: ModelChoosing {
         }
         rememberDirectory(cwd)
         rememberModel(request.model, kind: effectiveKind)
+        rememberUse(request)
         spawned = (response.childID, response.warnings, nil)
         let text = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return }
@@ -299,11 +406,7 @@ public final class SpawnForm: ModelChoosing {
 
     private func applyExecutors(_ rows: [Rafiki_V1_ExecutorRow]) {
         executors = rows
-        if let chosen = executorID,
-            !rows.contains(where: { $0.id == chosen && $0.eligible })
-        {
-            executorID = nil
-        }
+        executorsLoaded = true
     }
 
     private func spawnRequest() -> Rafiki_V1_SpawnRequest? {
@@ -388,6 +491,15 @@ public final class SpawnForm: ModelChoosing {
         return value
     }
 
+    /// The number as `parsedBudget` reads it back.
+    static func number(_ value: Double) -> String {
+        let formatter = NumberFormatter()
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = false
+        formatter.maximumFractionDigits = 4
+        return formatter.string(from: value as NSNumber) ?? "\(value)"
+    }
+
     static func budgetProblem(_ text: String) -> String? {
         guard clean(text) != nil else { return nil }
         guard let value = parsedBudget(text) else {
@@ -414,6 +526,10 @@ public final class SpawnForm: ModelChoosing {
 
     private static func recentModelsKey(_ server: UUID) -> String {
         "recentModels.\(server.uuidString)"
+    }
+
+    private static func lastUsedKey(_ server: UUID) -> String {
+        "lastSpawn.\(server.uuidString)"
     }
 
     private static func recentKey(_ server: UUID) -> String {

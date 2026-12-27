@@ -87,7 +87,9 @@ does not come back signed in, paste a token from `rafiki token mint` instead.
 |---|---|
 | Shift-Command-R | From any app: show Rafiki on the current agent, or hide it. Settings changes it |
 | Control-Option-Space | From any app: open or close the quick prompt. Settings changes it |
-| Command-N | New agent |
+| Command-N | New agent, with the cursor in its name |
+| Command-Return in the new agent form | Create the agent |
+| Command-Comma | Settings: shortcuts, alerts and presets |
 | Command-J | Next question |
 | Command-L | Write a message |
 | Command-Period | Stop turn |
@@ -144,6 +146,14 @@ is an action and what should happen.
 - Spawn an agent with a preset: the preset sets the kind, the agent is created, the form
   shows any daemon warnings, the prompt is sent as a PROMPT, and the new agent is
   selected.
+- Open the new agent form again: the preset, directory and executor of the last agent are
+  filled in, and another preset brings back the directory and executor it was last used with.
+  An executor that is no longer connected has to be chosen again before the agent can be made.
+- Change the model or budget in the new agent form and choose "Save as preset": the editor
+  opens with those choices, and the saved preset becomes the form's preset.
+- Presets, in Settings on the Mac and in the menu on the phone: make, edit, duplicate and
+  delete one. Names with a colon are worker seats, listed only when asked for. A preset that
+  changed somewhere else since it was opened is not overwritten.
 - Edit an agent: the dialog opens on its current name, budget and settings, Save sends only
   what changed, and a refused value keeps the dialog open with the rest still typed.
 - Pin three agents, one with subagents: they move to the top, a drag puts them in order, the

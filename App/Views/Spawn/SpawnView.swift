@@ -8,6 +8,7 @@ struct SpawnView: View {
     private let onCancel: () -> Void
     @State private var pendingDismiss: PendingDismiss?
     @State private var isPickingModel = false
+    @FocusState private var nameFocused: Bool
 
     private enum PendingDismiss: Equatable {
         case cancel
@@ -41,6 +42,19 @@ struct SpawnView: View {
             #endif
             .sheet(isPresented: $isPickingModel) {
                 ModelPickerView(form: form) { isPickingModel = false }
+            }
+            .sheet(item: $form.newPreset) { preset in
+                PresetEditView(
+                    form: preset, onSaved: { form.adoptPreset($0) },
+                    onClose: { form.newPreset = nil })
+            }
+            .onAppear { nameFocused = true }
+            .background {
+                // Return belongs to the prompt while it has the keyboard.
+                Button("Create agent") { Task { await form.submit() } }
+                    .keyboardShortcut(.return, modifiers: .command)
+                    .disabled(form.problem != nil)
+                    .hidden()
             }
             .navigationTitle("New agent")
             #if os(iOS)
@@ -142,13 +156,38 @@ struct SpawnView: View {
     @ViewBuilder private var formContent: some View {
         Group {
             Section {
+                TextField("Name", text: $form.name, prompt: Text("Name"))
+                    .labelsHidden()
+                    .font(.title2.weight(.semibold))
+                    .textFieldStyle(.plain)
+                    .focused($nameFocused)
+                #if os(macOS)
+                    LabeledContent("Preset") {
+                        presetMenu { Text(form.preset ?? "None") }.fixedSize()
+                    }
+                #else
+                    presetMenu { ChoiceLabel(title: "Preset", value: form.preset ?? "None") }
+                        .buttonStyle(.plain)
+                #endif
+                if form.preset == nil {
+                    Picker("Kind", selection: $form.kind) {
+                        Text("fundi").tag("fundi")
+                        Text("claude").tag("claude")
+                    }
+                    .pickerStyle(.segmented)
+                }
+            }
+
+            Section {
                 HStack {
-                    TextField("Working directory", text: $form.cwd, prompt: Text("/path/on/the/executor"))
-                        .labelsHidden()
-                        .autocorrectionDisabled()
-                        #if os(iOS)
-                            .textInputAutocapitalization(.never)
-                        #endif
+                    TextField(
+                        "Working directory", text: $form.cwd, prompt: Text("Directory on the executor")
+                    )
+                    .labelsHidden()
+                    .autocorrectionDisabled()
+                    #if os(iOS)
+                        .textInputAutocapitalization(.never)
+                    #endif
                     if !form.directorySuggestions.isEmpty {
                         Menu {
                             ForEach(form.directorySuggestions, id: \.self) { directory in
@@ -161,10 +200,19 @@ struct SpawnView: View {
                         .accessibilityLabel("Suggested directories")
                     }
                 }
+                Picker("Executor", selection: $form.executorID) {
+                    Text("Automatic").tag(String?.none)
+                    if let missing = form.missingExecutorID {
+                        Text("\(missing) (not available)").tag(String?.some(missing))
+                    }
+                    ForEach(form.executors, id: \.id) { row in
+                        Text(SpawnForm.executorTitle(row))
+                            .tag(String?.some(row.id))
+                            .selectionDisabled(!row.eligible)
+                    }
+                }
             } header: {
-                Text("Working directory")
-            } footer: {
-                FormFooter("A path on the executor, not on this device.")
+                Text("Where it works")
             }
 
             Section {
@@ -179,39 +227,17 @@ struct SpawnView: View {
                 FormFooter("Sent once the agent is created. Optional.")
             }
 
-            Section("Agent") {
-                Picker("Preset", selection: presetBinding) {
-                    Text("None").tag("")
-                    ForEach(form.presets, id: \.name) { row in
-                        Text(row.name).tag(row.name)
-                    }
-                }
-                if form.preset == nil {
-                    Picker("Kind", selection: $form.kind) {
-                        Text("fundi").tag("fundi")
-                        Text("claude").tag("claude")
-                    }
-                    .pickerStyle(.segmented)
-                } else {
-                    LabeledContent("Kind", value: form.effectiveKind)
-                }
-                ModelRow(title: form.modelTitle) { isPickingModel = true }
-                Picker("Executor", selection: $form.executorID) {
-                    Text("Automatic").tag(String?.none)
-                    ForEach(form.executors, id: \.id) { row in
-                        Text(SpawnForm.executorTitle(row))
-                            .tag(String?.some(row.id))
-                            .selectionDisabled(!row.eligible)
-                    }
-                }
-            }
-
             Section {
-                FormTextField("Name", text: $form.name, prompt: "Optional")
-                FormTextField("Budget in USD", text: $form.budget, prompt: "No limit")
+                ModelRow(title: form.modelTitle) { isPickingModel = true }
+                FormTextField("Budget in USD", text: $form.budget, prompt: form.emptyBudgetTitle)
                     #if os(iOS)
                         .keyboardType(.decimalPad)
                     #endif
+                if form.canSavePreset {
+                    Button("Save as preset", systemImage: "square.stack.3d.up") { form.startPreset() }
+                }
+            } header: {
+                Text("For this agent only")
             }
 
             if let loadError = form.loadError {
@@ -267,6 +293,36 @@ struct SpawnView: View {
             }
             .disabled(form.isSpawning || form.isRetryingPrompt)
         }
+    }
+
+    /// The operator's own presets, with the worker seats one menu further.
+    private func presetMenu(@ViewBuilder label: () -> some View) -> some View {
+        let (own, groups) = PresetNames.split(form.presets)
+        return Menu {
+            Picker("Preset", selection: presetBinding) {
+                Text("None").tag("")
+                ForEach(own, id: \.name) { Text($0.name).tag($0.name) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            if !groups.isEmpty {
+                Divider()
+                Menu("Worker seats") {
+                    ForEach(groups, id: \.name) { group in
+                        Menu(group.name) {
+                            Picker(group.name, selection: presetBinding) {
+                                ForEach(group.rows, id: \.name) { Text($0.name).tag($0.name) }
+                            }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
+                        }
+                    }
+                }
+            }
+        } label: {
+            label()
+        }
+        .accessibilityLabel("Preset, \(form.preset ?? "None")")
     }
 
     private var presetBinding: Binding<String> {

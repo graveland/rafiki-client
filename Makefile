@@ -50,7 +50,7 @@ licenses: build-macos ## Copy the licenses of the linked libraries into the app.
 licenses-check: build-macos
 	scripts/licenses.sh --check
 
-icon: ## Redraw the app icon.
+icon: ## Render the app icon from scripts/icon.
 	swift scripts/icon.swift App/Assets.xcassets/AppIcon.appiconset
 
 archive:

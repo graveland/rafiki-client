@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" width="128" alt="">
+
 # Rafiki for Mac, iPhone and iPad
 
 A native app for [rafiki](https://github.com/graveland/rafiki), which runs coding agents on your

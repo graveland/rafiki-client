@@ -33,7 +33,8 @@ import SwiftUI
             ) {
                 MenuBarMenu(model: model)
             } label: {
-                Text("\(count)")
+                Label("\(count)", image: .menuBarIcon)
+                    .labelStyle(.titleAndIcon)
                     .accessibilityLabel(Text("\(count) awaiting an answer"))
             }
             .menuBarExtraStyle(.menu)

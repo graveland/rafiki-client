@@ -61,7 +61,7 @@ changes the `Package.resolved` files; do not commit that.
 | `make tag` | Tags the commit as the next release for the pinned rafiki version |
 | `make sideload` | Release build on a connected phone, without TestFlight |
 | `make licenses` | Copies the licenses of the linked libraries to `App/Licenses` |
-| `make icon` | Redraws the app icon from `scripts/icon.swift` |
+| `make icon` | Renders the app icon from the drawings in `scripts/icon` |
 
 `xcodebuild` prints CoreSimulator and IDERunDestination noise and a MarkdownUI
 isolated-conformance warning; judge a build by its exit code.

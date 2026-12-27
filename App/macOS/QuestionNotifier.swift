@@ -54,8 +54,13 @@
             let id = question.id.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !id.isEmpty else { return }
             guard onScreenQuestion() != id else { return }
-            let title = QuestionDisplay.askedByName(question)
-            let body = QuestionDisplay.title(question)
+            post(
+                id: id, title: QuestionDisplay.askedByName(question),
+                body: QuestionDisplay.title(question))
+        }
+
+        /// Posts anything else under an identifier that a click carries back.
+        func post(id: String, title: String, body: String) {
             pendingPosts.insert(id)
             Task { [weak self] in
                 guard let self else { return }

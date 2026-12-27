@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          # The build number is the number of commits, and the notes come from the last tag.
+          # The build number is the number of commits, and the notes start at the last release.
           fetch-depth: 0
 
       - name: Name the rehearsal
@@ -47,6 +47,12 @@ jobs:
           security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
           security list-keychains -d user -s "$keychain" login.keychain-db
           rm "$RUNNER_TEMP/sign.p12"
+
+      # Not every tag was published, and the notes have to cover those that were not.
+      - name: Find the last release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "PREVIOUS_TAG=$(gh release view --json tagName --jq .tagName || true)" >> "$GITHUB_ENV"
 
       - name: Build, notarize and sign the update
         env:

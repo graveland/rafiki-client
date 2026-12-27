@@ -124,6 +124,7 @@ public final class ServerSession {
         active = false
         agents.stop()
         questions.stop()
+        memory.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }
@@ -150,6 +151,7 @@ public final class ServerSession {
         active = false
         agents.stop()
         questions.stop()
+        memory.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }
@@ -226,7 +228,7 @@ public final class ServerSession {
         active = true
         agents.start()
         questions.start()
-        Task { [memory] in await memory.load() }
+        memory.start()
         for transcript in transcripts.values {
             transcript.start()
         }
@@ -261,6 +263,7 @@ public final class ServerSession {
         active = false
         agents.stop()
         questions.stop()
+        memory.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }

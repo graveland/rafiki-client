@@ -1,5 +1,7 @@
 import Foundation
 import RafikiSDK
+import SwiftProtobuf
+import Synchronization
 import Testing
 
 @testable import RafikiKit
@@ -40,6 +42,61 @@ import Testing
         #expect(review.badge == "1+" && review.isLoaded)
         await review.loadMore()
         #expect(review.items.map(\.id) == ["a", "b"] && review.badge == "2" && !review.hasMore)
+    }
+
+    @Test func onlyWhatAnAgentHasJustProposedIsNew() {
+        let now = Date(timeIntervalSince1970: 10_000)
+        func proposed(_ id: String, ago: TimeInterval, generation: Int64 = 1) -> Rafiki_V1_PendingMemory {
+            var item = Self.item(id, generation: generation)
+            item.pendingAt = .init(date: now.addingTimeInterval(-ago))
+            return item
+        }
+        let items = [
+            proposed("new", ago: 5), proposed("old", ago: 3600), proposed("known", ago: 5),
+            proposed("changed", ago: 5, generation: 2), Self.item("undated"),
+        ]
+        let new = MemoryReview.justProposed(items, before: ["known": 1, "changed": 1], now: now)
+        #expect(new.map(\.id) == ["new", "changed"])
+    }
+
+    @Test func aProposalIsReadWhenTheServerTellsOfIt() async throws {
+        let lists = Mutex(0)
+        let server = try await StubServer { request in
+            if request.method == "WatchTree" {
+                return try .stream(
+                    [
+                        Rafiki_V1_TreeChange.with { $0.op = "put" },
+                        Rafiki_V1_TreeChange.with { $0.op = "proposal" },
+                    ], .silent)
+            }
+            let count = lists.withLock { count in
+                count += 1
+                return count
+            }
+            return try .unary(
+                Rafiki_V1_ListPendingMemoriesResponse.with {
+                    if count == 2 {
+                        var item = Self.item("a")
+                        item.pendingAt = .init(date: .now)
+                        $0.pending = [item]
+                    }
+                })
+        }
+        let review = try review(server)
+        let (changes, continuation) = AsyncStream.makeStream(of: [String].self)
+        review.onChange = { continuation.yield($0.map(\.id)) }
+        review.start()
+        var seen: [[String]] = []
+        for await change in changes {
+            seen.append(change)
+            if seen.count == 2 { break }
+        }
+        review.stop()
+        #expect(seen == [[], ["a"]])
+        #expect(
+            server.requests.prefix(3).map(\.method) == [
+                "ListPendingMemories", "WatchTree", "ListPendingMemories",
+            ])
     }
 
     @Test func aDecisionIsBoundToTheTextsThatWereShown() async throws {

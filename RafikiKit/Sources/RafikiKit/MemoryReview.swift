@@ -13,7 +13,12 @@ public final class MemoryReview {
         case refused(String)
     }
 
-    public private(set) var items: [Rafiki_V1_PendingMemory] = []
+    public private(set) var items: [Rafiki_V1_PendingMemory] = [] {
+        didSet {
+            let before = Dictionary(oldValue.map { ($0.id, $0.reviewGeneration) }) { first, _ in first }
+            onChange?(Self.justProposed(items, before: before, now: Date()))
+        }
+    }
     public private(set) var hasMore = false
     public private(set) var isLoading = false
     /// Whether a list was read at all, so that an empty one means there is nothing to review.
@@ -21,19 +26,73 @@ public final class MemoryReview {
     public private(set) var error: String?
     public private(set) var isDeciding = false
 
+    /// Called when the list was read or changed, with the proposals that an agent has just made.
+    public var onChange: (([Rafiki_V1_PendingMemory]) -> Void)?
+
+    /// A proposal older than this was not just made. It waited while the app was not running.
+    static let maxAge: TimeInterval = 10 * 60
+
     private var cursor = ""
+    private var watch: Task<Void, Never>?
     /// Tells an answer to the last question from one that comes late.
     private var generation = 0
     private let client: RafikiClient
 
     public init(client: RafikiClient) { self.client = client }
 
+    isolated deinit { watch?.cancel() }
+
+    /// Reads the list, and again whenever a proposal is made or decided. An old server does not
+    /// tell of either: there the list is only read when the connection opens.
+    public func start() {
+        watch?.cancel()
+        let client = client
+        watch = Task { [weak self] in
+            var backoff = Backoff(initial: .seconds(1), max: .seconds(60))
+            while !Task.isCancelled {
+                await self?.load()
+                do {
+                    for try await item in MemoryCalls.changes(client) {
+                        guard case .message(let change) = item else { continue }
+                        backoff.reset()
+                        if change.op == "proposal" { await self?.load() }
+                    }
+                } catch let error as RafikiError where error.kind == .idle {
+                    // Nothing changes for hours. Opening again finds out whether the server is
+                    // still there, and reads what the last stream may have missed.
+                    continue
+                } catch let error as RafikiError
+                    where !error.isRetryable
+                    && error.kind != .other(.resourceExhausted)
+                {
+                    return
+                } catch {}
+                try? await Task.sleep(for: backoff.next())
+                if self == nil { return }
+            }
+        }
+    }
+
+    public func stop() {
+        watch?.cancel()
+        watch = nil
+    }
+
+    static func justProposed(
+        _ items: [Rafiki_V1_PendingMemory], before: [String: Int64], now: Date
+    ) -> [Rafiki_V1_PendingMemory] {
+        items.filter {
+            before[$0.id] != $0.reviewGeneration && $0.hasPendingAt
+                && now.timeIntervalSince($0.pendingAt.date) <= maxAge
+        }
+    }
+
     /// How many wait, as a badge shows it: nil for none.
     public var badge: String? {
         items.isEmpty ? nil : "\(items.count)\(hasMore ? "+" : "")"
     }
 
-    /// Reads the list. The daemon announces no new proposal, so this is the only way to see one.
+    /// Reads the list.
     public func load() async { await read(more: false) }
 
     public func loadMore() async {
@@ -269,6 +328,12 @@ public struct VisibleText: Equatable, Sendable {
 }
 
 enum MemoryCalls {
+    static func changes(
+        _ client: RafikiClient
+    ) -> AsyncThrowingStream<StreamItem<Rafiki_V1_TreeChange>, Error> {
+        client.stream(Rafiki_V1_WatchTreeRequest(), idle: .seconds(600)) { $0.watchTree() }
+    }
+
     static func pending(
         _ client: RafikiClient, after token: String
     ) async throws -> Rafiki_V1_ListPendingMemoriesResponse {

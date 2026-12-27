@@ -36,6 +36,9 @@
         @ObservationIgnored private let quickPromptPanel: FloatingPanel
         @ObservationIgnored private weak var mainWindow: NSWindow?
         @ObservationIgnored private var windowOpener: (@MainActor () -> Void)?
+        @ObservationIgnored private var libraryOpener: (@MainActor () -> Void)?
+        /// The notifications of proposals that may still be shown.
+        @ObservationIgnored private var postedProposals: Set<String> = []
         @ObservationIgnored private var wakeObserver: NSObjectProtocol?
         @ObservationIgnored private var activation: Task<Void, Never>?
 
@@ -95,8 +98,11 @@
             }
         }
 
-        func installWindowOpener(_ open: @escaping @MainActor () -> Void) {
-            windowOpener = open
+        func installWindowOpeners(
+            main: @escaping @MainActor () -> Void, library: @escaping @MainActor () -> Void
+        ) {
+            windowOpener = main
+            libraryOpener = library
         }
 
         func setMainWindow(_ window: NSWindow?) {
@@ -157,6 +163,10 @@
             opened.questions.onNewlyActionable = { [weak self] questions in
                 self?.newlyActionable(questions)
             }
+            opened.memory.onChange = { [weak self, weak opened] proposed in
+                guard let self, let opened, session === opened else { return }
+                proposalsChanged(opened, proposed)
+            }
             watchQuestions(opened.questions)
             watchTree(opened.agents)
             reconcileNotifications()
@@ -174,12 +184,38 @@
             if !ids.isEmpty {
                 notifier.withdraw(ids: ids)
             }
+            notifier.withdraw(ids: Array(postedProposals))
+            postedProposals = []
             hideQuestionPopup()
             hideQuickPrompt()
         }
 
         func agentSelected(_ id: String?) {
             QuickPrompt.rememberViewed(id, defaults: defaults)
+        }
+
+        // MARK: - Memory proposals
+
+        private static let proposalPrefix = "memory:"
+
+        private func proposalsChanged(
+            _ session: ServerSession, _ proposed: [Rafiki_V1_PendingMemory]
+        ) {
+            let waiting = Set(session.memory.items.map { Self.proposalPrefix + $0.id })
+            let decided = postedProposals.subtracting(waiting)
+            if !decided.isEmpty {
+                notifier.withdraw(ids: Array(decided))
+                postedProposals.subtract(decided)
+            }
+            guard alerts.memoryNotifications else { return }
+            for item in proposed {
+                let agent = session.agents.tree.agent(item.pendingByChild)?.title ?? "An agent"
+                let id = Self.proposalPrefix + item.id
+                postedProposals.insert(id)
+                notifier.post(
+                    id: id, title: "\(agent) wants to change its instructions",
+                    body: "\(MemoryDiff.Change(item).title): \(VisibleText(item.path).plain)")
+            }
         }
 
         // MARK: - Questions
@@ -228,6 +264,12 @@
 
         private func openNotification(_ id: String) {
             guard let owner else { return }
+            if id.hasPrefix(Self.proposalPrefix) {
+                NSApp.activate(ignoringOtherApps: true)
+                owner.librarySection = .approvals
+                libraryOpener?()
+                return
+            }
             if !owner.openQuestionFromAlert(id) {
                 discardQuestionAlert(id)
             }

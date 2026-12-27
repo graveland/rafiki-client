@@ -23,7 +23,7 @@ you let it. It has no analytics, and tokens are kept in the Keychain.
 ## Requirements
 
 - macOS 15, or iOS or iPadOS 18.
-- A rafiki server (`rafikid`). App 0.9.21 is built for `rafikid` v0.9.21 and works with older and newer
+- A rafiki server (`rafikid`). App 0.9.22 is built for `rafikid` v0.9.22 and works with older and newer
   servers too; when one is too old or too new, the app says which side to update.
 
 ## Install

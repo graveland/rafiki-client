@@ -37,7 +37,9 @@ struct RootView: View {
             }
             #if os(macOS)
                 .onAppear {
-                    model.installWindowOpener { openWindow(id: "main") }
+                    model.installWindowOpeners(
+                        main: { openWindow(id: "main") },
+                        library: { openWindow(id: LibraryView.windowID) })
                 }
                 .background(
                     MainWindowReader { window in

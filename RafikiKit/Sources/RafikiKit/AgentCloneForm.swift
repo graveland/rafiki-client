@@ -110,9 +110,16 @@ enum AgentModels {
         }
     }
 
-    static func child(_ client: RafikiClient, id: String) async throws -> Rafiki_V1_ChildSummary {
+    /// A closed agent only answers when `closed` asks for its record.
+    static func child(
+        _ client: RafikiClient, id: String, closed: Bool = false
+    ) async throws -> Rafiki_V1_ChildSummary {
         let response: Rafiki_V1_GetChildResponse = try await client.call { control in
-            await control.getChild(request: .with { $0.childID = id })
+            await control.getChild(
+                request: .with {
+                    $0.childID = id
+                    $0.includeClosed = closed
+                })
         }
         return response.child
     }

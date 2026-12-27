@@ -11,7 +11,7 @@
         }
     }
 
-    /// The global shortcuts, the two question alerts and the update check.
+    /// The global shortcuts, the alerts and the update check.
     private struct GeneralSettingsView: View {
         @Bindable var model: AppModel
         let updater: AppUpdater
@@ -37,6 +37,9 @@
                     Toggle("Notifications", isOn: $alerts.notifications)
                     Toggle("Popup", isOn: $alerts.popup)
                 }
+                Section("Memory approvals") {
+                    Toggle("Notifications", isOn: $alerts.memoryNotifications)
+                }
                 Section("Updates") {
                     Toggle(
                         "Check for updates automatically",
@@ -46,7 +49,7 @@
                 }
             }
             .formStyle(.grouped)
-            .frame(width: 480, height: 460)
+            .frame(width: 480, height: 540)
             .background(WindowCloseReader { hotkey.cancelRecording() })
             .onDisappear { hotkey.cancelRecording() }
         }

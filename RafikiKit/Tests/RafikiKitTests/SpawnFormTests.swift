@@ -282,6 +282,65 @@ private func lists(
         #expect(next.kind == "claude" && next.preset == nil && next.cwd == "/last")
     }
 
+    @Test func aForkOfAClosedAgentStartsFromItsRecord() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let captured = Mutex<[Rafiki_V1_SpawnRequest]>([])
+        let answer = lists(
+            presets: [preset("review", kind: "claude")], models: [model("anthropic/opus")],
+            executors: [executor("e1"), executor("e2")])
+        let server = try await StubServer { request in
+            switch request.method {
+            case "GetChild":
+                let ask = try request.message(Rafiki_V1_GetChildRequest.self)
+                guard ask.includeClosed else { return try .error(403, code: "permission_denied") }
+                return try .unary(
+                    Rafiki_V1_GetChildResponse.with {
+                        $0.child.childID = ask.childID
+                        $0.child.kind = "claude"
+                        $0.child.model = "opus"
+                        $0.child.cwd = "/old"
+                        $0.child.maxCost = 5
+                        $0.child.parentChildID = "c_parent"
+                        $0.child.executorSet.items = ["e1"]
+                        $0.child.secretSet = ["github"]
+                        $0.child.labels = [
+                            "rafiki/preset": "review", "team": "blue", "rafiki/executor": "e1",
+                        ]
+                    })
+            case "Spawn":
+                let body = try request.message(Rafiki_V1_SpawnRequest.self)
+                captured.withLock { $0.append(body) }
+                return try .unary(Rafiki_V1_SpawnResponse.with { $0.childID = "c1" })
+            default: return try answer(request)
+            }
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let source = ForkSource(childID: "c_old", title: "old", model: "opus")
+        let form = SpawnForm(client: client, defaults: fixture.defaults, server: UUID(), fork: source)
+        #expect(form.problem != nil)
+        await form.load()
+        #expect(form.cwd == "/old" && form.preset == "review" && form.model == "anthropic/opus")
+        #expect(form.budget == "5" && form.executorID == "e1" && form.problem == nil)
+        await form.submit()
+        let same = try #require(captured.withLock { $0.last })
+        #expect(same.forkFrom.childID == "c_old" && same.kind == "fundi" && same.presetKindOverride)
+        #expect(same.preset == "review" && same.maxCost == 5 && same.executors == ["e1"])
+        #expect(same.secrets.items == ["github"] && same.labels == ["team": "blue"])
+        #expect(same.parentChildID.isEmpty)
+
+        let other = SpawnForm(client: client, defaults: fixture.defaults, server: UUID(), fork: source)
+        other.cwd = "/typed"
+        await other.load()
+        #expect(other.cwd == "/typed")
+        other.preset = nil
+        other.executorID = "e2"
+        await other.submit()
+        let changed = try #require(captured.withLock { $0.last })
+        #expect(changed.cwd == "/typed" && changed.executors == ["e2"] && changed.homeExecutor.isEmpty)
+        #expect(changed.preset.isEmpty && !changed.presetKindOverride && !changed.hasMaxCost)
+    }
+
     @Test func theModelOfAForkIsFoundWithoutItsProvider() {
         #expect(SpawnForm.listed("a/b", in: ["a/b", "x/a/b"]) == "a/b")
         #expect(SpawnForm.listed("b", in: ["x/b"]) == "x/b")

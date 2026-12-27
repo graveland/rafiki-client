@@ -19,10 +19,10 @@ list to go through against a real daemon.
 
 ## Versions
 
-The app has the version of the rafiki release that its SDK comes from: app 0.9.21 is built and
-tested against `rafikid` v0.9.21. The app's own releases for one rafiki version are numbered: `make
-tag` tags the commit `v0.9.21-1`, then `v0.9.21-2`, and About shows that name. Apple allows no
-suffix, so TestFlight shows 0.9.21 and the build number, which is the number of commits. It has to
+The app has the version of the rafiki release that its SDK comes from: app 0.9.22 is built and
+tested against `rafikid` v0.9.22. The app's own releases for one rafiki version are numbered: `make
+tag` tags the commit `v0.9.22-1`, then `v0.9.22-2`, and About shows that name. Apple allows no
+suffix, so TestFlight shows 0.9.22 and the build number, which is the number of commits. It has to
 rise with every release: an installed Mac app compares only this number to find an update. The app
 also works with older and newer servers: each side has an API level and refuses only a peer below its own
 minimum (`RafikiProtocol.minDaemonLevel` for the app). Both also need the same protocol epoch, which
@@ -92,9 +92,15 @@ when it is taken, and lists a build only once it is processed.
 The Mac app is downloaded from GitHub and updates itself with [Sparkle](https://sparkle-project.org).
 Pushing a release tag starts `.github/workflows/release.yml`, which runs `scripts/release-mac.sh`:
 archive, sign with the Developer ID, notarize, zip, and write `appcast.xml`, the list of updates.
-Both files go to a GitHub release, with the commit subjects since the last tag as its notes. Installed
+Both files go to a GitHub release, with the commit subjects since the last release as its notes. Installed
 apps read the appcast of the latest release, so a release marked as a prerelease or draft is not
 offered to them. The phone app is not part of this; upload it with `make deploy-ios`.
+
+GitHub gives up on a job that waited 15 minutes for a Mac. `scripts/release-retry.sh` starts the job of
+the newest tag again when that happened, and does nothing otherwise. On the host `dev` a systemd user
+timer, `release-retry.timer`, calls a copy of it in `~/.local/bin` every five minutes; its log is
+`journalctl --user -u release-retry`. It reads `GH_TOKEN` from `~/.config/release-retry.env`: a
+fine-grained token for this repository alone, with the permission "Actions: read and write".
 
 The workflow reads its secrets from the `release` environment, which only `v*` tags may use:
 

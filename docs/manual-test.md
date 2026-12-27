@@ -86,11 +86,15 @@ is an action and what should happen.
 - Fork from a conversation in the search, one of a closed agent and one of a running one: "Fork" in the
   header (the menu on the phone) continues after the last finished turn, and the branch button below an
   answer continues after that answer. The form names the conversation, and the new agent opens with the
-  history up to there. A side conversation of an agent has neither button.
+  history up to there. The directory, preset, model and budget are those of the source, also for the
+  closed agent. A side conversation of an agent has neither button.
 - Let an agent change a memory below `user.auto-load`: "Memory approvals", in the View menu on the Mac
   and in the menu on the phone, lists it. The proposal shows the removed and added lines, spells out
   characters that cannot be seen, and leaves the list once it is approved or rejected. When the agent
-  proposes another text while the first is open, the buttons are off until the new text is shown.
+  proposes another text while the first is open, the buttons are off until the new text is shown. The
+  open list shows a new proposal by itself, also after the app was idle for more than ten minutes. The
+  Mac posts a notification that names the agent; a click opens the list, and it goes away once the
+  proposal is decided.
 - Memory, in the View menu on the Mac and in the menu on the iPad: open the tree, edit a memory, go to
   another one and back: the text is still there and an orange dot marks the row until it is saved.
   Change the same memory with `rafiki memory put` before saving: the save is refused and the text

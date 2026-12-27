@@ -96,6 +96,9 @@ public final class SpawnForm: ModelChoosing {
 
     /// The conversation the agent continues, or nil for one that starts empty.
     public let fork: ForkSource?
+    /// What the forked agent was made from. Nil while it is read, and from a server that does not
+    /// tell it of a closed agent.
+    private var record: Rafiki_V1_ChildSummary?
     /// The model to choose once the list of models is there.
     private var wantedModel: String?
 
@@ -171,6 +174,7 @@ public final class SpawnForm: ModelChoosing {
     /// Why the form cannot be submitted, or nil when it can.
     public var problem: String? {
         if isSpawning { return "Spawning..." }
+        if let record, let refusal = AgentFork.refusal(record) { return refusal }
         if spawned != nil { return "The agent has already been created." }
         let directory = cwd.trimmingCharacters(in: .whitespacesAndNewlines)
         if directory.isEmpty { return "Enter the working directory on the executor." }
@@ -311,6 +315,12 @@ public final class SpawnForm: ModelChoosing {
 
     /// The three lists, in parallel. One failing leaves the others.
     public func load() async {
+        if let fork, record == nil {
+            // Without it the form asks for what is not known.
+            if let found = try? await AgentModels.child(client, id: fork.childID, closed: true) {
+                adopt(found)
+            }
+        }
         listTask?.cancel()
         listGeneration += 1
         let generation = listGeneration
@@ -398,6 +408,21 @@ public final class SpawnForm: ModelChoosing {
         spawned = (current.childID, current.warnings, failure)
     }
 
+    /// Fills the form with what the forked agent had, where nothing was typed meanwhile.
+    private func adopt(_ found: Rafiki_V1_ChildSummary) {
+        record = found
+        if Self.clean(cwd) == nil { cwd = found.cwd }
+        if preset == nil, let used = Self.clean(found.labels["rafiki/preset"]) {
+            let (typedModel, typedBudget) = (model, budget)
+            preset = used
+            (model, budget) = (typedModel, typedBudget)
+        }
+        if model.isEmpty { wantedModel = AgentFork.forkModel(of: found) }
+        if budget.isEmpty, found.hasMaxCost, found.maxCost > 0 { budget = Self.number(found.maxCost) }
+        let allowed = found.executorSet.items
+        if executorID == nil, allowed.count == 1, allowed != ["all"] { executorID = allowed[0] }
+    }
+
     private func reloadLists(for kind: String) {
         listTask?.cancel()
         listGeneration += 1
@@ -460,6 +485,15 @@ public final class SpawnForm: ModelChoosing {
     private func spawnRequest() -> Rafiki_V1_SpawnRequest? {
         guard let directory = Self.clean(cwd) else { return nil }
         var request = Rafiki_V1_SpawnRequest()
+        if let record {
+            request = AgentFork.request(source: record, model: "", name: "", replaces: false)
+            // The agent above it can be closed, and what follows comes from the form.
+            request.parentChildID = ""
+            request.preset = ""
+            request.presetKindOverride = false
+            request.clearMaxCost()
+            if executorID != nil || directory != record.cwd { request.homeExecutor = "" }
+        }
         request.cwd = directory
         if let chosenPreset = Self.clean(preset) {
             request.preset = chosenPreset

@@ -285,7 +285,7 @@ struct MarkedText: View {
 }
 
 extension MemoryDiff.Change {
-    fileprivate var title: String {
+    var title: String {
         switch self {
         case .new: "New memory"
         case .edit: "Change"

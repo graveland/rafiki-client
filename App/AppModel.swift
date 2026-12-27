@@ -263,8 +263,10 @@ final class AppModel {
             mac.setMainWindow(window)
         }
 
-        func installWindowOpener(_ open: @escaping @MainActor () -> Void) {
-            mac.installWindowOpener(open)
+        func installWindowOpeners(
+            main: @escaping @MainActor () -> Void, library: @escaping @MainActor () -> Void
+        ) {
+            mac.installWindowOpeners(main: main, library: library)
         }
 
         func revealMainWindow() {

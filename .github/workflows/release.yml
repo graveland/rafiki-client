@@ -1,10 +1,12 @@
 name: release
 
 # Publishes the Mac app for a release tag. The phone app is uploaded with `make deploy-ios`.
+# Started by hand, it does everything except publish, which tests the secrets.
 on:
   push:
     tags:
       - 'v*-*'
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -24,6 +26,10 @@ jobs:
         with:
           # The build number is the number of commits, and the notes come from the last tag.
           fetch-depth: 0
+
+      - name: Name the rehearsal
+        if: github.event_name == 'workflow_dispatch'
+        run: git tag --points-at HEAD | grep -q '^v.*-' || git tag v0.0.0-0
 
       - name: Import the signing certificate
         env:
@@ -55,6 +61,7 @@ jobs:
 
       # The appcast goes up with the archive, and installed apps read the one of the latest release.
       - name: Publish
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

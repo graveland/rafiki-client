@@ -104,6 +104,9 @@ The workflow reads its secrets from the `release` environment, which only `v*` t
 | `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER_ID` | An App Store Connect API key, the `.p8` file in base64 |
 | `SPARKLE_KEY` | The private half of `SUPublicEDKey` in `Info-macOS.plist` |
 
+To test the secrets without a release, start the workflow by hand from a ref the environment allows: it
+does everything except publish.
+
 An installed app accepts only an update signed with `SPARKLE_KEY`. Keep a copy of it away from
 GitHub, which never shows a secret again: without it, installed apps cannot be updated.
 

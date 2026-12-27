@@ -5,6 +5,7 @@ import SwiftUI
 struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
     private let stamp = BuildStamp(info: Bundle.main.infoDictionary ?? [:])
+    private let sourceCode = URL(string: "https://github.com/graveland/rafiki-client")!
 
     var body: some View {
         NavigationStack {
@@ -17,7 +18,14 @@ struct AboutView: View {
                     LabeledContent("Rafiki commit", value: stamp.rafikiCommit)
                     LabeledContent("Protocol epoch", value: "\(stamp.epoch)")
                 }
+                Section {
+                    Link("Source code", destination: sourceCode)
+                    NavigationLink("Licenses") { LicensesView() }
+                } footer: {
+                    Text("Copyright 2026 Brent Graveland. Apache License 2.0.")
+                }
             }
+            .formStyle(.grouped)
             .navigationTitle("About Rafiki")
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
@@ -25,6 +33,8 @@ struct AboutView: View {
                 }
             }
         }
-        .frame(minWidth: 360, minHeight: 260)
+        #if os(macOS)
+            .frame(minWidth: 440, minHeight: 460)
+        #endif
     }
 }

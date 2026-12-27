@@ -1,0 +1,80 @@
+# Manual test
+
+Run the Mac app and the phone app against a real `rafikid` and follow each line. Each line
+is an action and what should happen.
+
+- Add a server with a wrong token: the form refuses to save and says the token is wrong.
+- Add the same server with the right token: it is saved, checked with one `ListChildren`,
+  becomes active and the agent list loads.
+- Open a running agent and scroll up: two older pages load as you reach the top while the
+  visible rows stay in place. An arrow at the bottom right goes back to the newest row; it is
+  filled when a message came in below, and gone at the bottom.
+- Send a message with Send: it goes as a STEER and the transcript shows it. Queue a
+  message with Queue: it goes as a PROMPT. Start a turn and press Stop turn: the turn
+  stops and the agent stays.
+- Type `/clear` and press Return: it is sent as a PROMPT and the transcript is cleared.
+- Restart `rafikid` while the app is open: the agent list and transcript come back by
+  themselves and the header stops saying Reconnecting.
+- Switch Wi-Fi off and on: the app reconnects by itself after the network returns.
+- Sleep and wake the Mac: the session resumes and the agent list refreshes.
+- Put the phone in the background for ten minutes, then return: the app refreshes the
+  agent list and transcript.
+- Answer or withdraw a question on the web while its sheet is open in the app: the sheet
+  moves to the next question, or closes when none is left. With text typed for it, the
+  page stays and keeps the text.
+- Answer a question group with Accept all recommended: every member is answered at the
+  revisions in the drafts, and the button is gone once any member has its own pick or
+  comment.
+- Expire a token with `rafiki token revoke` and sign in again with text in the composer:
+  the sign-in form shows over the content, the cache and the composer text survive, the
+  new session is used for sending, and the text sends.
+- Spawn an agent with a preset: the preset sets the kind, the agent is created, the form
+  shows any daemon warnings, the prompt is sent as a PROMPT, and the new agent is
+  selected.
+- Open the new agent form again: the preset, directory and executor of the last agent are
+  filled in, and another preset brings back the directory and executor it was last used with.
+  An executor that is no longer connected has to be chosen again before the agent can be made.
+- Change the model or budget in the new agent form and choose "Save as preset": the editor
+  opens with those choices, and the saved preset becomes the form's preset.
+- Presets, in Settings on the Mac and in the menu on the phone: make, edit, duplicate and
+  delete one. Names with a colon are worker seats, listed only when asked for. A preset that
+  changed somewhere else since it was opened is not overwritten.
+- Edit an agent: the dialog opens on its current name, budget and settings, Save sends only
+  what changed, and a refused value keeps the dialog open with the rest still typed.
+- Pin three agents, one with subagents: they move to the top, a drag puts them in order, the
+  order survives a restart, and Command-1 to Command-3 open them with the cursor in the
+  message box.
+- Watch an agent work: its row and the line above the message box move, the line names what
+  runs, a command that exits non-zero is orange with its code, and a call that did not go
+  through is red.
+- Click the line of a waiting agent: it lists the jobs with their command, machine and time,
+  the wakeups or the busy subagents, and "Show in transcript" goes to the call that started
+  one. An open question or a reached budget opens its own dialog.
+- The ring beside Send shows how full the agent's context window is, orange from the level where
+  rafiki warns the agent and red from 90%. A click gives the numbers with Compact and Clear, and
+  an agent past its warning level shows the percentage in the list.
+- On the phone, a badge over the agent list counts the questions that await an answer and opens
+  the one that has waited longest. "Questions" in the menu lists them all.
+- Click the Claude usage gauges: the popover says when each limit resets.
+- Change the model in Edit: a Claude agent restarts on another `claude-` model and stays the
+  same agent; any other change puts a new agent in its place, with its name, pin, subagents
+  and conversation. The dialog says which before Save.
+- Clone an agent: the copy opens with the conversation and the source goes on as it was.
+- Clear and compact a conversation from the menu; Clear asks first.
+- Pick a model in the new agent form: search by part of a name, change a filter, and pick
+  with the arrow keys and Return on the Mac.
+- Stop an agent with a rate limit: its row and its transcript say when the daemon resumes it.
+- Stop and close an agent that has subagents: Stop agent and Close ask first,
+  name the agent and offer "and its N subagents"; Close stops a live agent before closing.
+- On the Mac check the menu bar count shows the number of questions awaiting an answer and
+  hides at zero, the Quick prompt shortcut opens its panel, sends, and closes the panel
+  on a second press, the question popup appears without taking keyboard focus, and a new
+  question arrives as a notification.
+- Press Command-Shift-R in another app: Rafiki comes forward with the cursor in the message
+  box, also from hidden, minimized and closed. A second press hides it and the other app has
+  the keyboard again. The quick prompt still opens while Rafiki is hidden.
+- About: Licenses lists the libraries in the app, and each one opens its license.
+- Open the Mac app: the list of servers is hidden, the toolbar button shows it, and Control-1 to
+  Control-9 switch servers either way.
+- With the question window open, Command-` (or your own shortcut for "Move focus to next window")
+  goes between it and the main window.

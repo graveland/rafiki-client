@@ -43,11 +43,12 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | Question | Rule |
 |---|---|
 | SDK location | The rafiki release named in `RafikiKit/Package.swift`, fetched from GitHub. `RAFIKI_SDK_PATH` builds against a checkout instead; never commit the `Package.resolved` files such a build changes. |
-| App version | The rafiki release of the SDK, written by `scripts/stamp.sh`. `MARKETING_VERSION` in the project is never what a build shows. A new release changes `RafikiKit/Package.swift` and both `Package.resolved` files (README, "Versions"). |
+| App version | The rafiki release of the SDK, written by `scripts/stamp.sh`. `MARKETING_VERSION` in the project is never what a build shows. A new release changes `RafikiKit/Package.swift` and both `Package.resolved` files (`docs/development.md`, "Versions"). |
 | Epoch | The daemon and the app refuse each other on a different `RafikiProtocol.epoch` and the app shows both. |
 | Build number | `BUILD` in the Makefile, the last part of the release tag that `make tag` gives the commit, passed to `xcodebuild`. Never write it into the project: a dirty tree marks the commit in About. |
 | Info.plist keys | `INFOPLIST_KEY_*` settings in the project win over `Info.plist`. Set a key in both the Debug and the Release configuration. |
-| Editing the SDK | `../rafiki` and `../sentinel-app` are read only for this repository's tasks. A needed SDK change is a blocked result for the operator, not an edit. |
+| Editing the SDK | A rafiki checkout is read only for this repository's tasks. A needed SDK change is a blocked result for the operator, not an edit. |
+| Adding a library | `scripts/licenses.sh` names every library linked into the app and copies its license to `App/Licenses`, which About shows. Add the library there and run `make licenses`; `make check` fails otherwise. |
 | Generated code | The app has no `.proto` files and no generated code. The SDK's generated messages and stubs are committed in rafiki and never hand-edited. |
 
 ## Xcode project
@@ -62,7 +63,7 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 
 | Question | Rule |
 |---|---|
-| What is the gate? | `make check` (lint, `swift test --package-path RafikiKit`, macOS and iOS builds). Judge `xcodebuild` by exit code; its device noise is not a failure. |
+| What is the gate? | `make check` (lint, `swift test --package-path RafikiKit`, macOS and iOS builds, library licenses). Judge `xcodebuild` by exit code; its device noise is not a failure. |
 | Formatting | `swift format lint --strict`; the settings are in `.swift-format` (4 spaces, 110 columns). |
 | Prose rules | No em dashes anywhere. Comments, log messages and error strings describe the code as it is now, never history, never a plan. No trivial comments. |
 | Commits | Imperative `area: what changed`, describing the change. Stage named paths only. No AI attribution. Never push. |

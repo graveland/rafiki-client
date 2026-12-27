@@ -15,15 +15,15 @@ INSTALL_PATH := /Applications/Rafiki.app
 # The device for `make sideload`. The first available one when empty.
 DEVICE ?=
 
-# The App Store Connect API key, from .env (see README.md).
+# The App Store Connect API key, from .env (see docs/development.md).
 ifneq ($(ASC_KEY_ID),)
 ASC_AUTH := -authenticationKeyPath $(ASC_KEY_PATH) -authenticationKeyID $(ASC_KEY_ID) \
 	-authenticationKeyIssuerID $(ASC_ISSUER_ID)
 endif
 
-.PHONY: check released lint test-kit build-macos build-ios icon archive archive-macos upload deploy \
+.PHONY: check released lint test-kit build-macos build-ios licenses licenses-check icon archive archive-macos upload deploy \
 	deploy-ios deploy-macos sideload sideload-fast install-device tag clean
-check: lint test-kit build-macos build-ios ## Everything that must pass before a merge.
+check: lint test-kit build-macos build-ios licenses-check ## Everything that must pass before a merge.
 
 lint:
 	swift format lint --strict --recursive $(SWIFT_FILES)
@@ -36,6 +36,12 @@ build-macos:
 
 build-ios:
 	$(XCODEBUILD) -destination 'generic/platform=iOS' build
+
+licenses: build-macos ## Copy the licenses of the linked libraries into the app.
+	scripts/licenses.sh
+
+licenses-check: build-macos
+	scripts/licenses.sh --check
 
 icon: ## Redraw the app icon.
 	swift scripts/icon.swift App/Assets.xcassets/AppIcon.appiconset

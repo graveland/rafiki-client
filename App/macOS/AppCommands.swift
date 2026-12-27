@@ -47,8 +47,11 @@
                     model.searchRequests += 1
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
-                Button("Memory approvals") {
+                Button("Memory") {
                     openLibrary(.memory)
+                }
+                Button("Memory approvals") {
+                    openLibrary(.approvals)
                 }
                 Button("Presets") {
                     openLibrary(.presets)

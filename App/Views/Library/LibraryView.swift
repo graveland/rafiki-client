@@ -4,14 +4,15 @@
 
     /// A part of the library window.
     enum LibrarySection: String, CaseIterable, Identifiable {
-        case search, memory, presets
+        case search, memory, approvals, presets
 
         var id: Self { self }
 
         var title: String {
             switch self {
             case .search: "Search"
-            case .memory: "Memory approvals"
+            case .memory: "Memory"
+            case .approvals: "Memory approvals"
             case .presets: "Presets"
             }
         }
@@ -20,6 +21,7 @@
             switch self {
             case .search: "magnifyingglass"
             case .memory: "brain"
+            case .approvals: "checkmark.seal"
             case .presets: "square.stack.3d.up"
             }
         }
@@ -40,7 +42,7 @@
                         get: { section }, set: { if let new = $0 { model.librarySection = new } })
                 ) { section in
                     Label(section.title, systemImage: section.symbol)
-                        .badge(section == .memory ? model.session?.memory.badge.map { Text($0) } : nil)
+                        .badge(section == .approvals ? model.session?.memory.badge.map { Text($0) } : nil)
                         .tag(section)
                 }
                 .navigationSplitViewColumnWidth(min: 140, ideal: 190, max: 240)
@@ -51,7 +53,8 @@
                         case .search:
                             ConversationSearchView(
                                 model: model, client: session.client, onOpenAgent: openAgent)
-                        case .memory:
+                        case .memory: MemoryView(model: model, session: session)
+                        case .approvals:
                             MemoryReviewView(
                                 model: model, review: session.memory, onOpenAgent: openAgent)
                         case .presets:

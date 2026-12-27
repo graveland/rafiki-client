@@ -268,7 +268,7 @@ struct MemoryProposalView: View {
 }
 
 /// Text with its hidden characters spelled out and standing out.
-private struct MarkedText: View {
+struct MarkedText: View {
     let text: VisibleText
 
     var body: some View {

@@ -47,7 +47,7 @@
             }
             if let waiting = model.session?.memory.badge {
                 Button("Memory approvals (\(waiting))") {
-                    openLibrary(.memory)
+                    openLibrary(.approvals)
                 }
             }
             Divider()

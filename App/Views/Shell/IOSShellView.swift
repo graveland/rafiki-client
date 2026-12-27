@@ -17,7 +17,9 @@
             case questions
             case search
             case conversation(ConversationTarget)
+            case approvals
             case memories
+            case memory(MemoryTarget)
             case proposal(Rafiki_V1_PendingMemory)
             case agent(String)
         }
@@ -51,7 +53,9 @@
                     case .questions: shellContent { questionsContent }
                     case .search: shellContent { searchContent }
                     case .conversation(let target): shellContent { conversationContent(target) }
+                    case .approvals: shellContent { approvalsContent }
                     case .memories: shellContent { memoriesContent }
+                    case .memory(let target): shellContent { memoryContent(target) }
                     case .proposal(let item): shellContent { proposalContent(item) }
                     case .agent(let id): transcriptDestination(id)
                     }
@@ -109,8 +113,13 @@
                         .disabled(model.session == nil)
                     Button("Questions") { pushed = [.questions] }
                         .disabled(model.session == nil)
+                    // Editing text of this length needs the room of an iPad.
+                    if UIDevice.current.userInterfaceIdiom == .pad {
+                        Button("Memory") { pushed = [.memories] }
+                            .disabled(model.session == nil)
+                    }
                     Button("Memory approvals\(model.session?.memory.badge.map { " (\($0))" } ?? "")") {
-                        pushed = [.memories]
+                        pushed = [.approvals]
                     }
                     .disabled(model.session == nil)
                     Button("Presets") { shellSheet = .presets }
@@ -172,6 +181,23 @@
         }
 
         @ViewBuilder private var memoriesContent: some View {
+            if let session = model.session {
+                MemoryView(model: model, session: session) { pushed.append(.memory($0)) }
+            }
+        }
+
+        @ViewBuilder private func memoryContent(_ target: MemoryTarget) -> some View {
+            if let session = model.session {
+                MemoryHost(browser: session.memories, target: target) { next in
+                    guard let index = pushed.firstIndex(of: .memory(target)) else { return }
+                    pushed.removeSubrange(index...)
+                    if let next { pushed.append(.memory(.memory(next))) }
+                }
+                .id(target)
+            }
+        }
+
+        @ViewBuilder private var approvalsContent: some View {
             if let session = model.session {
                 MemoryReviewView(model: model, review: session.memory) { item in
                     pushed.append(.proposal(item))
@@ -239,6 +265,35 @@
             case .about:
                 AboutView()
             }
+        }
+    }
+
+    /// Keeps the editor of a new memory while its screen is open.
+    private struct MemoryHost: View {
+        let browser: MemoryBrowser
+        /// Leaves this screen, for the memory with this name if there is one.
+        let onLeave: (String?) -> Void
+        @State private var editor: MemoryEditor
+
+        init(browser: MemoryBrowser, target: MemoryTarget, onLeave: @escaping (String?) -> Void) {
+            self.browser = browser
+            self.onLeave = onLeave
+            let editor =
+                switch target {
+                case .memory(let path): browser.editor(for: path)
+                case .new(let below): browser.newMemory(below: below)
+                }
+            _editor = State(initialValue: editor)
+        }
+
+        var body: some View {
+            MemoryEditorView(
+                editor: editor,
+                onChanged: { old, new in
+                    onLeave(new)
+                    Task { await browser.changed(old, to: new) }
+                },
+                onCancelNew: { onLeave(nil) })
         }
     }
 #endif

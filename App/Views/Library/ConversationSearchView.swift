@@ -225,7 +225,7 @@ struct ConversationSearchView: View {
 }
 
 /// `text` with the searched words standing out.
-private func marked(_ text: String, _ query: String) -> AttributedString {
+func marked(_ text: String, _ query: String) -> AttributedString {
     var result = AttributedString(text)
     for range in SearchText.matches(of: query, in: text) {
         guard let range = Range(range, in: result) else { continue }

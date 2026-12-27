@@ -21,6 +21,7 @@ public final class ServerSession {
     public let questions: QuestionStore
     public let actions: AgentActions
     public let memory: MemoryReview
+    public let memories: MemoryBrowser
     public private(set) var problem: SessionProblem?
     /// The age of what is drawn from the cache. Nil while live.
     public private(set) var cachedAt: Date?
@@ -82,6 +83,7 @@ public final class ServerSession {
         self.questions = questions
         self.actions = AgentActions(client: client, agents: agents)
         self.memory = MemoryReview(client: client)
+        self.memories = MemoryBrowser(client: client)
         self.problem = nil
         self.cachedAt = dates.min()
         self.savedAgents = cachedAgents?.value

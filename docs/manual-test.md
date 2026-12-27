@@ -87,6 +87,10 @@ is an action and what should happen.
   and in the menu on the phone, lists it. The proposal shows the removed and added lines, spells out
   characters that cannot be seen, and leaves the list once it is approved or rejected. When the agent
   proposes another text while the first is open, the buttons are off until the new text is shown.
+- Memory, in the View menu on the Mac and in the menu on the iPad: open the tree, edit a memory, go to
+  another one and back: the text is still there and an orange dot marks the row until it is saved.
+  Change the same memory with `rafiki memory put` before saving: the save is refused and the text
+  stays. Make, rename, delete and restore a memory, and search for a word in one.
 - With two servers, open an agent on each and press Control-1 and Control-2: each shows the agent
   that was open there last. When that agent is closed, the first pinned one opens, or else the
   first of the list.

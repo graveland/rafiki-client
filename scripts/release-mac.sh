@@ -4,7 +4,8 @@
 #
 # NOTARY_KEY_PATH, NOTARY_KEY_ID and NOTARY_ISSUER_ID name an App Store Connect API key.
 # SPARKLE_KEY is the private half of SUPublicEDKey in Info-macOS.plist, in base64.
-# PREVIOUS_TAG is the last published release, where the notes begin; by default the tag before.
+# PREVIOUS_TAG is the last published release, where the notes begin. Without it they
+# are those of the newest build in CHANGELOG.md.
 set -eu
 cd "$(dirname "$0")/.."
 : "${NOTARY_KEY_PATH:?}" "${NOTARY_KEY_ID:?}" "${NOTARY_ISSUER_ID:?}" "${SPARKLE_KEY:?}"
@@ -30,8 +31,7 @@ spctl --assess --type execute --verbose "$app"
 
 name="Rafiki-${tag#v}"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$out/dist/$name.zip"
-previous=${PREVIOUS_TAG:-$(git describe --tags --abbrev=0 --match 'v*-*' "$tag^" 2>/dev/null || true)}
-git log --no-merges --format='- %s' "${previous:+$previous..}$tag" >"$out/dist/$name.md"
+scripts/notes.sh "${PREVIOUS_TAG:-}" >"$out/dist/$name.md"
 printf '%s' "$SPARKLE_KEY" |
 	build/release/SourcePackages/artifacts/sparkle/Sparkle/bin/generate_appcast --ed-key-file - \
 		--embed-release-notes --link https://github.com/graveland/rafiki-client \

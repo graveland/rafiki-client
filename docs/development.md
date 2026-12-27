@@ -58,7 +58,7 @@ changes the `Package.resolved` files; do not commit that.
 | `make deploy-ios` | Release build for the phone, uploaded to TestFlight |
 | `make deploy-macos` | Release build installed in `/Applications` on this Mac, then started or restarted |
 | `make deploy` | Both |
-| `make tag` | Tags the commit as the next release for the pinned rafiki version |
+| `make tag` | Tags the commit as the next release for the pinned rafiki version, once `CHANGELOG.md` has its section |
 | `make sideload` | Release build on a connected phone, without TestFlight |
 | `make licenses` | Copies the licenses of the linked libraries to `App/Licenses` |
 | `make icon` | Renders the app icon from the drawings in `scripts/icon` |
@@ -92,9 +92,11 @@ when it is taken, and lists a build only once it is processed.
 The Mac app is downloaded from GitHub and updates itself with [Sparkle](https://sparkle-project.org).
 Pushing a release tag starts `.github/workflows/release.yml`, which runs `scripts/release-mac.sh`:
 archive, sign with the Developer ID, notarize, zip, and write `appcast.xml`, the list of updates.
-Both files go to a GitHub release, with the commit subjects since the last release as its notes. Installed
-apps read the appcast of the latest release, so a release marked as a prerelease or draft is not
-offered to them. The phone app is not part of this; upload it with `make deploy-ios`.
+Both files go to a GitHub release. Its notes are the sections of `CHANGELOG.md` since the last published
+release, and the appcast carries the same text for the update window. To correct the notes of a release
+that is out, change both the release and its `appcast.xml`. Installed apps read the appcast of the latest
+release, so a release marked as a prerelease or draft is not offered to them. The phone app is not part
+of this; upload it with `make deploy-ios`.
 
 GitHub gives up on a job that waited 15 minutes for a Mac. `scripts/release-retry.sh` starts the job of
 the newest tag again when that happened, and does nothing otherwise. On the host `dev` a systemd user

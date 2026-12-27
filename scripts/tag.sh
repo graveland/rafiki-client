@@ -9,5 +9,7 @@ version=$(sed -n 's/.*rafiki\.git", exact: "\([0-9.]*\)".*/\1/p' RafikiKit/Packa
 git describe --tags --exact-match --match "v$version-*" 2>/dev/null && exit
 last=$(git tag --list "v$version-*" | sed 's/.*-//' | sort -n | tail -1)
 tag="v$version-$((${last:-0} + 1))"
+top=$(sed -n 's/^## //p' CHANGELOG.md | head -1)
+[ "$top" = "${tag#v}" ] || { echo "CHANGELOG.md starts with $top and needs a section ${tag#v}" >&2; exit 1; }
 git tag "$tag"
 echo "$tag"

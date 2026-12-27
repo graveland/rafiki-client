@@ -1,0 +1,25 @@
+# Changelog
+
+What each build of the app changes for its user. `make tag` wants a section for the build it tags at
+the top. The GitHub release and the update window show every section since the last published build.
+
+## 0.9.22-1
+
+- **Memory approvals follow the server:** a change that an agent proposes to your standing instructions appears by itself. The Mac also posts a notification, which you can turn off in the settings.
+- **Fork of a closed agent:** the form fills in its directory, preset, model, budget and executor. This needs a server with rafiki 0.9.22.
+
+## 0.9.21-8
+
+- **Search conversations** (Shift-Command-F): find a passage in any stored conversation, also of closed agents and subagents, and open it at that message.
+- **Fork from a past conversation:** a new agent continues from its last finished turn or from an answer you choose, also when the old agent is closed.
+- **Memory approvals:** see what agents want to change in your standing instructions, with the added and removed lines, and approve or reject it.
+- **Memory:** browse, search, edit, rename and delete memories, and restore deleted ones.
+- **Secrets:** define the secrets that agents may use, store their values, and import definitions from Vault. A stored value is never shown.
+- Search, memories, secrets and presets are together in one library window.
+- The window always has an agent open, and Control-1 to Control-9 return to the agent that was last open on that server.
+
+## 0.9.21-3
+
+- The first Mac app that updates itself.
+- The app has an icon: an acacia at sunset.
+- The menu bar always has the tree of agents, and the app always starts with a window.

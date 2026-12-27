@@ -15,8 +15,8 @@ The app talks only to the servers you add. It has no analytics, and tokens are k
 ## Requirements
 
 - macOS 15, or iOS or iPadOS 18.
-- A rafiki server (`rafikid`) that speaks the same protocol version as the app. App 0.9.20 is built
-  for `rafikid` v0.9.20; when the two do not match, the app says which side is older.
+- A rafiki server (`rafikid`). App 0.9.21 is built for `rafikid` v0.9.21 and works with older and newer
+  servers too; when one is too old or too new, the app says which side to update.
 
 ## Install
 

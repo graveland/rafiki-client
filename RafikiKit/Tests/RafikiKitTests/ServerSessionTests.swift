@@ -248,7 +248,7 @@ private func waitUntil(
         session.resume()
         #expect(
             await waitUntil {
-                session.problem == .epochMismatch(app: RafikiProtocol.epoch, daemon: 42)
+                session.problem == .versionMismatch(.epoch(app: RafikiProtocol.epoch, daemon: 42))
             })
         #expect(
             await waitUntil {
@@ -275,8 +275,22 @@ private func waitUntil(
         session.resume()
         #expect(
             await waitUntil {
-                session.problem == .epochMismatch(app: RafikiProtocol.epoch, daemon: nil)
+                session.problem == .versionMismatch(.epoch(app: RafikiProtocol.epoch, daemon: nil))
             })
+        await session.close()
+    }
+
+    /// A server that raised its minimum answers every call with this refusal.
+    @Test func aServerThatRefusesThisAppsLevelStopsTheSession() async throws {
+        let (parent, root) = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: parent) }
+        let server = try await StubServer { _ in
+            try .error(400, code: "failed_precondition", reason: "protocol_mismatch")
+        }
+        let session = try await makeSession(
+            server, ServerProfile(name: "s", url: server.url), DiskCache(root: root))
+        session.resume()
+        #expect(await waitUntil { session.problem == .versionMismatch(.appTooOld) })
         await session.close()
     }
 
@@ -971,12 +985,12 @@ private func waitUntil(
         session.resume()
         #expect(
             await waitUntil {
-                session.problem == .epochMismatch(app: RafikiProtocol.epoch, daemon: 42)
+                session.problem == .versionMismatch(.epoch(app: RafikiProtocol.epoch, daemon: 42))
             })
         gate.startBlocking()
         session.resume()
         #expect(await waitUntil { gate.state.withLock { $0.entered } > 0 })
-        #expect(session.problem == .epochMismatch(app: RafikiProtocol.epoch, daemon: 42))
+        #expect(session.problem == .versionMismatch(.epoch(app: RafikiProtocol.epoch, daemon: 42)))
         gate.release()
         #expect(await waitUntil { gate.state.withLock { $0.finished } })
         await session.close()

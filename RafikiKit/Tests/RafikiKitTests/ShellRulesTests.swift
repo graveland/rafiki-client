@@ -16,23 +16,36 @@ import Testing
             message: message, costUSD: costUSD)
     }
 
-    @Test func theEpochMismatchNamesTheOlderSide() {
+    @Test func aVersionMismatchNamesTheOlderSide() {
+        let appIsOlder =
+            "This app is older than the server. Update the app, which is built for rafiki 0.9.21."
+        let serverIsOlder =
+            "The server is older than this app. Update rafiki on the server to 0.9.21."
+        for (mismatch, summary) in [
+            (VersionMismatch.epoch(app: 8, daemon: 12), appIsOlder), (.appTooOld, appIsOlder),
+            (.epoch(app: 8, daemon: 7), serverIsOlder), (.epoch(app: 8, daemon: nil), serverIsOlder),
+            (.serverTooOld(level: 7), serverIsOlder),
+        ] {
+            #expect(mismatch.summary(version: "0.9.21") == summary)
+        }
+        #expect(VersionMismatch.epoch(app: 8, daemon: 7).details == ["App epoch 8", "Server epoch 7"])
+        #expect(VersionMismatch.epoch(app: 8, daemon: nil).details.last == "Server epoch: none")
+        #expect(VersionMismatch.serverTooOld(level: 7).details.last == "Server API level 7")
+    }
+
+    @Test func onlyVersionErrorsAreAVersionMismatch() {
         #expect(
-            EpochMismatchText.summary(app: 8, daemon: 12, version: "0.9.20")
-                == "This app is older than the server. Update the app, which is built for rafiki 0.9.20."
-        )
+            VersionMismatch(RafikiError(.apiLevelTooOld(daemon: 7), message: "old"))
+                == .serverTooOld(level: 7))
         #expect(
-            EpochMismatchText.summary(app: 8, daemon: 7, version: "0.9.20")
-                == "The server is older than this app. Update rafiki on the server to 0.9.20."
-        )
+            VersionMismatch(
+                RafikiError(
+                    .other(.failedPrecondition), message: "upgrade", reason: "protocol_mismatch"))
+                == .appTooOld)
         #expect(
-            EpochMismatchText.summary(app: 8, daemon: nil, version: "0.9.20")
-                == "The server is older than this app. Update rafiki on the server to 0.9.20."
-        )
-        #expect(EpochMismatchText.appLine(8) == "App epoch 8")
-        #expect(EpochMismatchText.serverLine(7) == "Server epoch 7")
-        #expect(EpochMismatchText.serverLine(nil) == "Server epoch: none")
-        #expect(EpochMismatchText.epochsPhrase(app: 8, daemon: nil).contains("no epoch"))
+            VersionMismatch(
+                RafikiError(.other(.failedPrecondition), message: "no", reason: "not_exited")) == nil)
+        #expect(VersionMismatch(RafikiError(.unavailable, message: "down")) == nil)
     }
 
     @Test func serverCheckOutcomesAreDistinct() {
@@ -46,7 +59,7 @@ import Testing
         #expect(wrong == .wrongToken)
         #expect(unreachable == .unreachable)
         #expect(deadline == .unreachable)
-        #expect(epoch == .epochMismatch(app: RafikiProtocol.epoch, daemon: 7))
+        #expect(epoch == .versionMismatch(.epoch(app: RafikiProtocol.epoch, daemon: 7)))
         #expect(failed == .failed("no"))
         let messages: Set<String> = [
             wrong.message ?? "", unreachable.message ?? "", epoch.message ?? "",
@@ -77,7 +90,7 @@ import Testing
         }
         #expect(
             await ServerCheck.run(address: mismatch.url, token: "t")
-                == .epochMismatch(app: RafikiProtocol.epoch, daemon: 7))
+                == .versionMismatch(.epoch(app: RafikiProtocol.epoch, daemon: 7)))
         #expect(await ServerCheck.run(address: refused.url, token: "bad token") == .invalidToken)
     }
 
@@ -175,7 +188,7 @@ import Testing
         let blank = RafikiError(.other(.internalError), message: "  ")
         #expect(SessionProblemText.message(.other(blank)) == "The server reported an error.")
         #expect(SessionProblemText.message(.signInNeeded) == nil)
-        #expect(SessionProblemText.message(.epochMismatch(app: 8, daemon: 7)) == nil)
+        #expect(SessionProblemText.message(.versionMismatch(.appTooOld)) == nil)
         #expect(SessionProblemText.message(nil) == nil)
     }
 

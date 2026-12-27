@@ -19,12 +19,16 @@ list to go through against a real daemon.
 
 ## Versions
 
-The app has the version of the rafiki release that its SDK comes from: app 0.9.20 is built and
-tested against `rafikid` v0.9.20. The app's own releases for one rafiki version are numbered: `make
-tag` tags the commit `v0.9.20-1`, then `v0.9.20-2`, and About shows that name. Apple allows no
-suffix, so the last part is the build number and TestFlight shows 0.9.20 (2). The app also works
-with any other `rafikid` of the same protocol epoch (`RafikiProtocol.epoch`). On another epoch the
-two refuse each other, and the app says which side is older and which release it was built for.
+The app has the version of the rafiki release that its SDK comes from: app 0.9.21 is built and
+tested against `rafikid` v0.9.21. The app's own releases for one rafiki version are numbered: `make
+tag` tags the commit `v0.9.21-1`, then `v0.9.21-2`, and About shows that name. Apple allows no
+suffix, so the last part is the build number and TestFlight shows 0.9.21 (2). The app also works
+with older and newer servers: each side has an API level and refuses only a peer below its own
+minimum (`RafikiProtocol.minDaemonLevel` for the app). Both also need the same protocol epoch, which
+rafiki changes only as a last resort. When one side refuses the other, the app says which is older
+and which release it was built for.
+
+A feature that needs a newer server checks `RafikiClient.daemonAPILevel` before it is offered.
 
 To move to a new rafiki release, change the version in `RafikiKit/Package.swift`, then run
 `swift package --package-path RafikiKit resolve` and

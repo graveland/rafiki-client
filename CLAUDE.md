@@ -44,7 +44,7 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 |---|---|
 | SDK location | The rafiki release named in `RafikiKit/Package.swift`, fetched from GitHub. `RAFIKI_SDK_PATH` builds against a checkout instead; never commit the `Package.resolved` files such a build changes. |
 | App version | The rafiki release of the SDK, written by `scripts/stamp.sh`. `MARKETING_VERSION` in the project is never what a build shows. A new release changes `RafikiKit/Package.swift` and both `Package.resolved` files (`docs/development.md`, "Versions"). |
-| Epoch | The daemon and the app refuse each other on a different `RafikiProtocol.epoch` and the app shows both. |
+| Server versions | `VersionMismatch` is the one place that decides a server and this app cannot work together: another epoch, a server below `RafikiProtocol.minDaemonLevel`, or a server that refuses this app's level. A control that needs a newer server checks `RafikiClient.daemonAPILevel` first: an older daemon ignores a field it does not know without saying so. |
 | Build number | `BUILD` in the Makefile, the last part of the release tag that `make tag` gives the commit, passed to `xcodebuild`. Never write it into the project: a dirty tree marks the commit in About. |
 | Info.plist keys | `INFOPLIST_KEY_*` settings in the project win over `Info.plist`. Set a key in both the Debug and the Release configuration. |
 | Editing the SDK | A rafiki checkout is read only for this repository's tasks. A needed SDK change is a blocked result for the operator, not an edit. |

@@ -7,9 +7,7 @@ import Synchronization
 
 public enum SessionProblem: Equatable, Sendable {
     case signInNeeded
-    /// `daemon` is nil when the daemon sent no epoch header, which means it is
-    /// older than this app.
-    case epochMismatch(app: Int, daemon: Int?)
+    case versionMismatch(VersionMismatch)
     case other(RafikiError)
 }
 
@@ -278,7 +276,7 @@ public final class ServerSession {
             }
         } else {
             switch problem {
-            case .signInNeeded, .epochMismatch:
+            case .signInNeeded, .versionMismatch:
                 if agents.state == .live || questions.state == .live {
                     problem = nil
                 }
@@ -304,16 +302,16 @@ public final class ServerSession {
         }
         for transcript in transcripts.values {
             guard case .failed(let error) = transcript.phase else { continue }
-            // A transcript shows its own error; only a sign-in refusal or an
-            // epoch mismatch is the whole session's problem.
+            // A transcript shows its own error; only a sign-in refusal or a
+            // version mismatch is the whole session's problem.
             switch Self.classify(error) {
-            case .signInNeeded, .epochMismatch:
+            case .signInNeeded, .versionMismatch:
                 problems.append(Self.classify(error))
             case .other:
                 continue
             }
         }
-        if let mismatch = problems.first(where: Self.isEpochMismatch) {
+        if let mismatch = problems.first(where: Self.isVersionMismatch) {
             return mismatch
         }
         if problems.contains(.signInNeeded) { return .signInNeeded }
@@ -321,9 +319,8 @@ public final class ServerSession {
     }
 
     private static func classify(_ error: RafikiError) -> SessionProblem {
+        if let mismatch = VersionMismatch(error) { return .versionMismatch(mismatch) }
         switch error.kind {
-        case .epochMismatch(let daemon):
-            return .epochMismatch(app: RafikiProtocol.epoch, daemon: daemon)
         case .unauthenticated:
             return .signInNeeded
         default:
@@ -331,14 +328,14 @@ public final class ServerSession {
         }
     }
 
-    private static func isEpochMismatch(_ problem: SessionProblem) -> Bool {
-        if case .epochMismatch = problem { return true }
+    private static func isVersionMismatch(_ problem: SessionProblem) -> Bool {
+        if case .versionMismatch = problem { return true }
         return false
     }
 
     private static func stopsEverything(_ problem: SessionProblem) -> Bool {
         switch problem {
-        case .signInNeeded, .epochMismatch:
+        case .signInNeeded, .versionMismatch:
             return true
         case .other:
             return false

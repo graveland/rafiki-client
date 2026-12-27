@@ -26,7 +26,7 @@ struct OpenSpawn: Identifiable {
 enum SessionGate: Equatable {
     case none
     case signIn
-    case epochMismatch(app: Int, daemon: Int?)
+    case versionMismatch(VersionMismatch)
 }
 
 /// The alert the shell shows for an error, a close warning or a
@@ -442,8 +442,8 @@ final class AppModel {
     }
 
     var gate: SessionGate {
-        if let session, case .epochMismatch(let app, let daemon) = session.problem {
-            return .epochMismatch(app: app, daemon: daemon)
+        if let session, case .versionMismatch(let mismatch) = session.problem {
+            return .versionMismatch(mismatch)
         }
         if needsSignIn { return .signIn }
         return .none

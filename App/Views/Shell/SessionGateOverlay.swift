@@ -2,7 +2,7 @@ import RafikiKit
 import SwiftUI
 
 /// What covers the content while the active session cannot be used: sign-in
-/// again after expiry, or the epoch mismatch screen.
+/// again after expiry, or the version mismatch screen.
 struct SessionGateOverlay: View {
     @Bindable var model: AppModel
 
@@ -13,16 +13,15 @@ struct SessionGateOverlay: View {
         case .signIn:
             SignInView(model: model)
                 .id(model.servers.activeID?.uuidString ?? "none")
-        case .epochMismatch(let app, let daemon):
-            EpochMismatchView(app: app, daemon: daemon)
+        case .versionMismatch(let mismatch):
+            VersionMismatchView(mismatch: mismatch)
         }
     }
 }
 
-/// Both epochs and which side is older.
-struct EpochMismatchView: View {
-    let app: Int
-    let daemon: Int?
+/// Which side is older, and the numbers that say so.
+struct VersionMismatchView: View {
+    let mismatch: VersionMismatch
 
     var body: some View {
         VStack(spacing: 12) {
@@ -30,12 +29,11 @@ struct EpochMismatchView: View {
                 .font(.largeTitle)
                 .foregroundStyle(.orange)
                 .accessibilityHidden(true)
-            Text(EpochMismatchText.summary(app: app, daemon: daemon))
+            Text(mismatch.summary())
                 .font(.headline)
                 .multilineTextAlignment(.center)
             VStack(spacing: 4) {
-                Text(EpochMismatchText.appLine(app))
-                Text(EpochMismatchText.serverLine(daemon))
+                ForEach(mismatch.details, id: \.self) { Text($0) }
             }
             .font(.callout)
             .foregroundStyle(.secondary)

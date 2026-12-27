@@ -9,46 +9,13 @@ extension ServerProfile {
     }
 }
 
-/// The wording of the epoch mismatch screen and the add-server check: both
-/// epochs, which side is older and the rafiki release that fits this app. A missing daemon epoch means an older
-/// daemon.
-public enum EpochMismatchText {
-    public static func summary(
-        app: Int, daemon: Int?,
-        version: String = BuildStamp(info: Bundle.main.infoDictionary ?? [:]).version
-    ) -> String {
-        if let daemon, daemon > app {
-            return "This app is older than the server. Update the app, which is built for rafiki \(version)."
-        }
-        return "The server is older than this app. Update rafiki on the server to \(version)."
-    }
-
-    public static func appLine(_ app: Int) -> String {
-        "App epoch \(app)"
-    }
-
-    public static func serverLine(_ daemon: Int?) -> String {
-        guard let daemon else { return "Server epoch: none" }
-        return "Server epoch \(daemon)"
-    }
-
-    public static func epochsPhrase(app: Int, daemon: Int?) -> String {
-        guard let daemon else { return "App epoch \(app); the server sent no epoch." }
-        return "App epoch \(app), server epoch \(daemon)."
-    }
-
-    public static func message(app: Int, daemon: Int?) -> String {
-        "\(summary(app: app, daemon: daemon)) \(epochsPhrase(app: app, daemon: daemon))"
-    }
-}
-
 /// What one ListChildren check of a server says about its address and token.
 public enum ServerCheckOutcome: Equatable, Sendable {
     case ok
     case wrongToken
     /// The server could not be reached at all, so saving without a check is offered.
     case unreachable
-    case epochMismatch(app: Int, daemon: Int?)
+    case versionMismatch(VersionMismatch)
     case invalidToken
     case failed(String)
 
@@ -61,8 +28,8 @@ public enum ServerCheckOutcome: Equatable, Sendable {
             return "The server refused the token. Check that it has not expired."
         case .unreachable:
             return "The server could not be reached. Check the address and that rafiki is running."
-        case .epochMismatch(let app, let daemon):
-            return EpochMismatchText.message(app: app, daemon: daemon)
+        case .versionMismatch(let mismatch):
+            return mismatch.message
         case .invalidToken:
             return "A token must be printable ASCII with no spaces."
         case .failed(let message):
@@ -116,11 +83,10 @@ public enum ServerCheck {
     public static func outcome(for error: any Error) -> ServerCheckOutcome {
         if error is CancellationError { return .failed("The check was cancelled.") }
         if let rafiki = error as? RafikiError {
+            if let mismatch = VersionMismatch(rafiki) { return .versionMismatch(mismatch) }
             switch rafiki.kind {
             case .unauthenticated:
                 return .wrongToken
-            case .epochMismatch(let daemon):
-                return .epochMismatch(app: RafikiProtocol.epoch, daemon: daemon)
             default:
                 if rafiki.isRetryable { return .unreachable }
                 let message = rafiki.message.trimmingCharacters(in: .whitespacesAndNewlines)

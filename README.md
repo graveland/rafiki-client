@@ -106,6 +106,8 @@ does not come back signed in, paste a token from `rafiki token mint` instead.
 | Shift-Return in the message box | Start a new line |
 | Escape | Close the question or form |
 | Command-1 to Command-9 | In a question: answer with that option |
+| Up, Down | In a question: pick the option above or below |
+| Page Up, Page Down | In a question: scroll the question |
 | Command-0 | In a question: answer in your own words, or go to that field when it is empty |
 | Command-Return | In a question: answer with the selected option. Every answer carries all the text typed for the question |
 | Command-Left, Command-Right | In a question: previous or next question. In a field with text they move the cursor; add Option to change question from there too |

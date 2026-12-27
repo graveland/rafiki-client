@@ -116,7 +116,7 @@
                         model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.agents)
                     }
                 )
-                .frame(minWidth: 640, minHeight: 480)
+                .frame(minWidth: 980, idealWidth: 1100, minHeight: 520, idealHeight: 750)
             }
         }
 

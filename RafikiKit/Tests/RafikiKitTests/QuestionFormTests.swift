@@ -722,4 +722,18 @@ import Testing
         let newer = fresh(id: "b", stamp: now.addingTimeInterval(-30))
         #expect(newly(after: [newer, older]) == ["a", "b"])
     }
+
+    @Test func theArrowsWalkTheOptionsAndOther() {
+        func next(_ from: QuestionAnswerForm.Selection?, _ by: Int) -> QuestionAnswerForm.Selection {
+            QuestionSheetLogic.nextSelection(after: from, by: by, options: ["a", "b"])
+        }
+        #expect(next(nil, 1) == .option("a"))
+        #expect(next(nil, -1) == .other)
+        #expect(next(.option("a"), 1) == .option("b"))
+        #expect(next(.option("b"), 1) == .other)
+        #expect(next(.other, 1) == .other)
+        #expect(next(.option("a"), -1) == .option("a"))
+        #expect(next(.option("gone"), 1) == .option("a"))
+        #expect(QuestionSheetLogic.nextSelection(after: nil, by: 1, options: []) == .other)
+    }
 }

@@ -36,6 +36,11 @@ struct QuestionSheet: View {
     @State private var formScrolledOut = false
     @State private var width: CGFloat = 0
     @State private var threadPosition = ScrollPosition(edge: .bottom)
+    #if os(macOS)
+        @State private var formPager = ScrollPager()
+    #endif
+    /// The row the arrow keys just picked, to bring into view.
+    @State private var arrowSelection: QuestionAnswerForm.Selection?
 
     @FocusState private var focused: QuestionFocus?
     @FocusState private var rootFocused: Bool
@@ -241,7 +246,7 @@ struct QuestionSheet: View {
             }
         #else
             surface
-                .frame(minWidth: 600, minHeight: 400)
+                .frame(minWidth: wideBreakpoint, minHeight: 400)
         #endif
     }
 
@@ -430,9 +435,23 @@ struct QuestionSheet: View {
 
     private func wideContent(_ question: Rafiki_V1_Question) -> some View {
         HStack(alignment: .top, spacing: 0) {
-            ScrollView {
-                answerForm(question)
-                    .padding(16)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    answerForm(question)
+                        .padding(16)
+                        .id(QuestionDisplay.key(of: question))
+                        #if os(macOS)
+                            .background(ScrollPagerView(pager: formPager))
+                        #endif
+                }
+                .onChange(of: arrowSelection) { _, selection in
+                    guard let selection else { return }
+                    proxy.scrollTo(selection)
+                    arrowSelection = nil
+                }
+                .onChange(of: currentID) { _, id in
+                    proxy.scrollTo(id, anchor: .top)
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             Divider()
@@ -559,6 +578,7 @@ struct QuestionSheet: View {
                 .background(Color.orange.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
             }
             otherRow(question)
+                .id(QuestionAnswerForm.Selection.other)
             if canAccept(question) {
                 Button("Accept all recommended") { acceptRecommended(question) }
                     .buttonStyle(.bordered)
@@ -600,7 +620,10 @@ struct QuestionSheet: View {
         private func commandHint(for question: Rafiki_V1_Question) -> String {
             var parts: [String] = []
             if pages.count > 1 { parts.append("⌘←/→ page") }
-            if !question.options.isEmpty { parts.append("⌘1-9 answer") }
+            if !question.options.isEmpty {
+                parts.append("↑/↓ choose")
+                parts.append("⌘1-9 answer")
+            }
             parts.append("⌘0 other")
             if payload(for: question) != nil { parts.append("⌘⏎ send") }
             return parts.joined(separator: " · ")
@@ -613,7 +636,9 @@ struct QuestionSheet: View {
                 optionRow(
                     question,
                     option: option,
-                    number: QuestionAnswerForm.displayNumber(forOptionAt: offset))
+                    number: QuestionAnswerForm.displayNumber(forOptionAt: offset)
+                )
+                .id(QuestionAnswerForm.Selection.option(option.key))
             }
         }
     }
@@ -654,7 +679,7 @@ struct QuestionSheet: View {
     ) -> some View {
         let isSelected = draft(for: question).selection == .option(option.key)
         let recommended = option.key == question.recommended
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: 0) {
             selectableCard(isSelected: isSelected) {
                 select(.option(option.key), for: question)
             } content: {
@@ -698,9 +723,13 @@ struct QuestionSheet: View {
             if !option.detail.isEmpty || isSelected {
                 VStack(alignment: .leading, spacing: 8) {
                     if !option.detail.isEmpty {
-                        DisclosureGroup("Details") {
-                            QuestionMarkdown(option.detail)
-                        }
+                        QuestionMarkdown(option.detail)
+                            .contentShape(Rectangle())
+                            // Beside the text's own gestures, so links open and text can be selected.
+                            .simultaneousGesture(
+                                TapGesture().onEnded {
+                                    select(.option(option.key), for: question)
+                                })
                     }
                     if isSelected {
                         commentField(question)
@@ -1166,6 +1195,24 @@ struct QuestionSheet: View {
                     go(to: target)
                 }
                 return true
+            }
+            if modifiers.isEmpty, !(event.window?.firstResponder is NSText), closed == nil,
+                let question = currentQuestion
+            {
+                switch code {
+                case kVK_UpArrow, kVK_DownArrow:
+                    let next = QuestionSheetLogic.nextSelection(
+                        after: draft(for: question).selection, by: code == kVK_UpArrow ? -1 : 1,
+                        options: question.options.map(\.key))
+                    select(next, for: question)
+                    arrowSelection = next
+                    return true
+                case kVK_PageUp, kVK_PageDown:
+                    formPager.page(down: code == kVK_PageDown)
+                    return true
+                default:
+                    break
+                }
             }
             guard modifiers == .command, closed == nil, let question = currentQuestion else {
                 return false

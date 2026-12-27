@@ -46,9 +46,9 @@
             self.hotkeyCenter = .shared
             self.questionPopupPanel = FloatingPanel(
                 title: "Question",
-                frameAutosaveName: "rafiki.questionPopup",
-                defaultContentSize: NSSize(width: 640, height: 540),
-                minContentSize: NSSize(width: 600, height: 400))
+                frameAutosaveName: "rafiki.questionWindow",
+                defaultContentSize: NSSize(width: 1100, height: 750),
+                minContentSize: NSSize(width: 860, height: 400))
             self.quickPromptPanel = FloatingPanel(
                 title: "Quick prompt",
                 frameAutosaveName: "rafiki.quickPrompt",

@@ -114,7 +114,7 @@ public enum QuestionAnswerForm {
     public static let otherNumber = 0
 
     /// Which row the form answers with.
-    public enum Selection: Equatable, Sendable {
+    public enum Selection: Hashable, Sendable {
         /// One of the question's options, by the key the asker gave it.
         case option(String)
         /// The operator's own words.
@@ -488,6 +488,18 @@ public enum QuestionSheetLogic {
     ) -> QuestionAnswerBody? {
         guard !inFlight else { return nil }
         return draft.payload(reply: reply)
+    }
+
+    /// The row an up or down arrow picks: one step in `direction` (-1 or 1) through the options and
+    /// then Other. With nothing picked, down takes the first row and up the last.
+    public static func nextSelection(
+        after selection: QuestionAnswerForm.Selection?, by direction: Int, options: [String]
+    ) -> QuestionAnswerForm.Selection {
+        let rows = options.map(QuestionAnswerForm.Selection.option) + [.other]
+        guard let selection, let index = rows.firstIndex(of: selection) else {
+            return direction > 0 ? rows[0] : rows[rows.count - 1]
+        }
+        return rows[min(max(index + direction, 0), rows.count - 1)]
     }
 
     /// Whether an arrow with these modifiers changes the question. `⌘` does unless a text field

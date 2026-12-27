@@ -1,3 +1,4 @@
+import CoreGraphics
 import Testing
 
 @testable import RafikiKit
@@ -31,5 +32,15 @@ import Testing
         var up = bottom
         up.visibleBottom = 800
         #expect(TranscriptScroll.follows(false, from: up, to: bottom))
+    }
+
+    @Test func theWayBackIsOfferedAwayFromTheBottom() {
+        func at(_ bottom: CGFloat) -> TranscriptScroll {
+            TranscriptScroll(visibleBottom: bottom, viewportHeight: 500, contentHeight: 3000)
+        }
+        #expect(!at(3000).isAway(following: false))
+        #expect(at(2900).isAway(following: false))
+        #expect(!at(2900).isAway(following: true))
+        #expect(at(1000).isAway(following: true))
     }
 }

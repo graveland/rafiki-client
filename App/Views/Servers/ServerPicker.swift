@@ -22,8 +22,8 @@
                             .font(.caption.bold())
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
-                        if model.totalQuestionCount > 0 {
-                            CountBadge(count: model.totalQuestionCount)
+                        if model.otherServersQuestionCount > 0 {
+                            CountBadge(count: model.otherServersQuestionCount)
                         }
                     }
                     // The bar offers its items less than they need, and the name is what gives way.

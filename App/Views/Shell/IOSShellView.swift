@@ -2,17 +2,12 @@
     import RafikiKit
     import SwiftUI
 
-    /// The iOS shell: Agents and Questions tabs, with servers, presets and About
-    /// from the toolbar menu.
+    /// The iOS shell: the agent list with the open conversation above it. Questions have no place
+    /// of their own: a badge shows while some await an answer, and the toolbar menu lists them.
     struct IOSShellView: View {
         @Bindable var model: AppModel
-        @State private var tab: Tab = .agents
+        @State private var showsQuestions = false
         @State private var shellSheet: ShellSheet?
-
-        private enum Tab: Hashable {
-            case agents
-            case questions
-        }
 
         private enum ShellSheet: Identifiable {
             case servers
@@ -29,42 +24,29 @@
         }
 
         var body: some View {
-            TabView(selection: $tab) {
-                NavigationStack(path: agentsPath) {
-                    tabContent {
-                        VStack(spacing: 0) {
-                            UsageView(model: model)
-                            AgentListView(model: model)
-                                .id(model.servers.activeID)
-                        }
-                    }
-                    .navigationDestination(for: String.self) { agentID in
-                        transcriptDestination(agentID)
+            NavigationStack(path: agentsPath) {
+                shellContent {
+                    VStack(spacing: 0) {
+                        UsageView(model: model)
+                        AgentListView(model: model)
+                            .id(model.servers.activeID)
                     }
                 }
-                .tabItem {
-                    Label("Agents", systemImage: "person.3")
+                .toolbar { listItems }
+                .navigationDestination(for: String.self) { agentID in
+                    transcriptDestination(agentID)
                 }
-                .tag(Tab.agents)
-
-                NavigationStack {
-                    tabContent {
-                        questionsContent
-                    }
+                .navigationDestination(isPresented: $showsQuestions) {
+                    shellContent { questionsContent }
                 }
-                .tabItem {
-                    Label("Questions", systemImage: "questionmark.bubble")
-                }
-                .badge(model.openQuestionCount)
-                .tag(Tab.questions)
             }
             .sheet(item: $model.shownQuestion) { item in
                 QuestionSheetHost(
                     model: model, questionID: item.id, asker: item.asker,
                     onOpenAgent: { agentID in
                         model.closeQuestion()
+                        showsQuestions = false
                         model.selectAgent(agentID)
-                        tab = .agents
                     })
             }
             .modifier(UsageFollower(model: model))
@@ -92,22 +74,43 @@
             }
         }
 
-        private func tabContent<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-            shellContent(content: content)
-                .toolbar {
-                    serverItem
-                    ToolbarItem(placement: .primaryAction) {
-                        Menu {
-                            Button("Servers") { shellSheet = .servers }
-                            Button("Presets") { shellSheet = .presets }
-                                .disabled(model.session == nil)
-                            Button("About") { shellSheet = .about }
-                        } label: {
-                            Image(systemName: "ellipsis.circle")
-                        }
-                        .accessibilityLabel("Servers, presets and About")
-                    }
+        @ToolbarContentBuilder private var listItems: some ToolbarContent {
+            serverItem
+            questionsItem
+            ToolbarItem(placement: .primaryAction) {
+                Menu {
+                    Toggle("Hide exited agents", isOn: $model.hidesExited)
+                    Divider()
+                    Button("Questions") { showsQuestions = true }
+                        .disabled(model.session == nil)
+                    Button("Presets") { shellSheet = .presets }
+                        .disabled(model.session == nil)
+                    Button("Servers") { shellSheet = .servers }
+                    Button("About") { shellSheet = .about }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
                 }
+                .accessibilityLabel("More")
+            }
+        }
+
+        /// Opens the question that has waited longest.
+        @ToolbarContentBuilder private var questionsItem: some ToolbarContent {
+            if model.openQuestionCount > 0 {
+                let badge = Button {
+                    model.showNextQuestion()
+                } label: {
+                    CountBadge(count: model.openQuestionCount)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                if #available(iOS 26, *) {
+                    ToolbarItem(placement: .primaryAction) { badge }
+                        .sharedBackgroundVisibility(.hidden)
+                } else {
+                    ToolbarItem(placement: .primaryAction) { badge }
+                }
+            }
         }
 
         @ToolbarContentBuilder private var serverItem: some ToolbarContent {

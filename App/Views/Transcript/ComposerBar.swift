@@ -10,6 +10,7 @@ struct ComposerBar: View {
     let showsStop: Bool
     /// The last row of the transcript, which a sent message follows.
     var lastRow: String?
+    var context: ContextInfo?
     @FocusState private var isFocused: Bool
     @State private var isPickingPhotos = false
     @State private var isPickingFiles = false
@@ -46,6 +47,7 @@ struct ComposerBar: View {
                     .onKeyPress(.return, phases: .down) { press in
                         handleReturn(press)
                     }
+                if let context { ContextRing(info: context) }
                 if showsStop {
                     Button {
                         Task { await composer.stop() }

@@ -38,6 +38,11 @@
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
                 Button("Collapse all agents") { model.setAllExpanded(false) }
                     .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                Toggle(
+                    "Hide exited agents",
+                    isOn: Binding(get: { model.hidesExited }, set: { model.hidesExited = $0 })
+                )
+                .keyboardShortcut("e", modifiers: [.command, .shift])
                 Divider()
                 ForEach(Array(servers.enumerated()), id: \.element.id) {
                     index, server in

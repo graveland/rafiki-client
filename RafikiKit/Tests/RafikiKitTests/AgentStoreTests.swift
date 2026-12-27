@@ -70,7 +70,8 @@ private func waitUntil(
 
 @Suite @MainActor struct AgentStoreTests {
     private static let followTypes = [
-        "turn_end", "agent_status", "operator_state", "child_renamed", "error", "retry",
+        "turn_end", "compaction_boundary",
+        "agent_status", "operator_state", "child_renamed", "error", "retry",
         "child_spawned", "child_exited", "child_closed",
     ]
 

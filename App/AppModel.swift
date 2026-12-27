@@ -194,6 +194,12 @@ final class AppModel {
         let mac: MacExtras
     #endif
 
+    /// Whether the agent list leaves out exited agents.
+    var hidesExited: Bool {
+        didSet { defaults.set(hidesExited, forKey: Self.hidesExitedKey) }
+    }
+    private static let hidesExitedKey = "hidesExitedAgents"
+
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var viewServerID: UUID?
@@ -220,6 +226,7 @@ final class AppModel {
         cache: DiskCache? = nil
     ) {
         self.defaults = defaults
+        self.hidesExited = defaults.bool(forKey: Self.hidesExitedKey)
         self.pins = PinnedAgents(defaults: defaults)
         self.servers = ServerList(defaults: defaults, tokens: tokens ?? KeychainTokenStore())
         if let cache {
@@ -368,15 +375,6 @@ final class AppModel {
             QuestionMenu.next(after: shownQuestionID, in: session?.questions.questions ?? []) != nil
         }
 
-        func showNextQuestion() {
-            guard
-                let next = QuestionMenu.next(
-                    after: shownQuestionID, in: session?.questions.questions ?? []),
-                let id = QuestionAlerts.normalizedID(next.id)
-            else { return }
-            requestShowQuestion(id)
-        }
-
         var canStopTurn: Bool {
             guard let session, session.problem == nil, session.isOnline else { return false }
             guard let id = selectedAgentID, let agent = session.agents.tree.agent(id)
@@ -461,8 +459,19 @@ final class AppModel {
         return otherQuestions.count(for: serverID)
     }
 
-    var totalQuestionCount: Int {
-        servers.servers.reduce(0) { $0 + (questionCount(for: $1.id) ?? 0) }
+    /// The questions that await an answer on the servers that are not open.
+    var otherServersQuestionCount: Int {
+        servers.servers.filter { $0.id != servers.activeID }
+            .reduce(0) { $0 + (questionCount(for: $1.id) ?? 0) }
+    }
+
+    func showNextQuestion() {
+        guard
+            let next = QuestionMenu.next(
+                after: shownQuestionID, in: session?.questions.questions ?? []),
+            let id = QuestionAlerts.normalizedID(next.id)
+        else { return }
+        requestShowQuestion(id)
     }
 
     var shownQuestionID: String? {
@@ -640,7 +649,8 @@ final class AppModel {
         let tree = session.agents.tree
         return tree.rows(
             expanded: expandedAgents(for: session.server.id),
-            pinned: pins.shown(server: session.server.id, in: tree))
+            pinned: pins.shown(server: session.server.id, in: tree),
+            hidingExited: hidesExited, selected: selectedAgentID)
     }
 
     func isPinned(_ agent: Agent) -> Bool {

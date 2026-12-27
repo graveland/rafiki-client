@@ -31,6 +31,7 @@ public final class AgentStore {
     @ObservationIgnored private var unlisted: Set<String> = []
     @ObservationIgnored private var unknownCandidates: Set<String> = []
     @ObservationIgnored private let retryDelay: Duration
+    @ObservationIgnored private var contextLoads: Set<String> = []
 
     public convenience init(client: RafikiClient, held: Rafiki_V1_ListChildrenResponse? = nil) {
         self.init(client: client, held: held, retryDelay: .milliseconds(500))
@@ -97,6 +98,15 @@ public final class AgentStore {
             refreshWaiters[id] = waiter
             continuation.yield(.refresh(id))
         }
+    }
+
+    /// Reads the context size of an agent that has ended no turn since the store started. The
+    /// daemon keeps the last turn of every agent, and a list of agents does not carry its size.
+    public func loadContext(_ id: String) async {
+        guard let agent = tree.agent(id), agent.contextTokens == nil, contextLoads.insert(id).inserted
+        else { return }
+        defer { contextLoads.remove(id) }
+        if let event = await AgentCalls.contextEvent(client, id: id) { tree.applyContext(event) }
     }
 
     // MARK: - Runner access
@@ -192,6 +202,26 @@ private enum AgentCalls {
             await control.listChildren(request: Rafiki_V1_ListChildrenRequest())
         }
     }
+
+    /// The last retained event that says how large the agent's context is. The replay has no end
+    /// mark, so a pause ends it.
+    static func contextEvent(_ client: RafikiClient, id: String) async -> Rafiki_V1_Event? {
+        let request = Rafiki_V1_StreamEventsRequest.with {
+            $0.subject.child = id
+            $0.tier = .durable
+            $0.types = ["turn_end", "compaction_boundary"]
+            $0.cursor.ordinals = [id: -1]
+        }
+        var last: Rafiki_V1_Event?
+        do {
+            for try await item in client.stream(
+                request, idle: .seconds(3), open: { $0.streamEvents() })
+            {
+                if case .message(let event) = item, event.hasOrdinal { last = event }
+            }
+        } catch {}
+        return last
+    }
 }
 
 private enum AgentPump {
@@ -262,7 +292,8 @@ private enum AgentRunner {
     private static let liveGrace: Duration = .seconds(30)
     private static let floorBack: TimeInterval = 600
     private static let types = [
-        "turn_end", "agent_status", "operator_state", "child_renamed", "error", "retry",
+        "turn_end", "compaction_boundary", "agent_status", "operator_state", "child_renamed", "error",
+        "retry",
         "child_spawned", "child_exited", "child_closed",
     ]
 

@@ -129,6 +129,17 @@ private struct AgentRowContent: View {
                                 .accessibilityLabel("Command \(shortcut)")
                         }
                     #endif
+                    if let context = ContextUsage(agent), context.level != .normal,
+                        !AgentRowText.isExited(agent)
+                    {
+                        Text("\(context.label)%")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(context.level.tint)
+                            .monospacedDigit()
+                            .accessibilityLabel(context.spoken)
+                            .help(context.spoken)
+                    }
                     if let cost = AgentRowText.costText(agent.costUSD) {
                         Text(cost)
                             .font(.caption)

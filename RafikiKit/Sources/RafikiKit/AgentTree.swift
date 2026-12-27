@@ -23,6 +23,12 @@ public struct Agent: Identifiable, Equatable, Sendable {
     public var message: String
     /// Spend in USD, or nil when nothing has reported a cost.
     public var costUSD: Double?
+    /// The size of the prompt of the last call, or nil when it is not known.
+    public var contextTokens: Int64?
+    /// The model's context window, or 0 when the daemon does not know it.
+    public var contextWindow: Int64 = 0
+    /// The agent's own context warning level, a fraction, or empty for the default.
+    public var contextWarning = ""
     /// Whether the agent waits on a person rather than on something rafiki handles.
     public var needsOperator: Bool { waitingOn == "operator" || waitingOn == "question" }
     /// The name, or the id when there is no name.
@@ -56,6 +62,8 @@ public struct AgentTree: Sendable {
         var statusThrough: Int32?
         /// Highest cost-family ordinal applied.
         var costThrough: Int32?
+        /// Highest ordinal that set the context size.
+        var contextThrough: Int32?
         /// Highest ordinal seen for the follow cursor.
         var ordinal: Int32?
     }
@@ -113,6 +121,7 @@ public struct AgentTree: Sendable {
             return true
         }
 
+        applyContext(event)
         guard var entry = entries[id] else {
             return true
         }
@@ -166,6 +175,25 @@ public struct AgentTree: Sendable {
         return false
     }
 
+    /// Takes the context size from an event, live or past. An event that says nothing about it
+    /// changes nothing.
+    public mutating func applyContext(_ event: Rafiki_V1_Event) {
+        guard event.hasOrdinal, var entry = entries[event.childID],
+            entry.contextThrough.map({ event.ordinal > $0 }) ?? true
+        else { return }
+        switch event.payload {
+        case .turnEnd(let turnEnd) where turnEnd.usage.hasInputTokens:
+            let usage = turnEnd.usage
+            entry.agent.contextTokens =
+                usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens
+        case .compactionBoundary(let boundary):
+            entry.agent.contextTokens = boundary.postTokens > 0 ? Int64(boundary.postTokens) : nil
+        default: return
+        }
+        entry.contextThrough = event.ordinal
+        entries[event.childID] = entry
+    }
+
     /// One agent by id.
     public func agent(_ id: String) -> Agent? {
         entries[id]?.agent
@@ -178,12 +206,24 @@ public struct AgentTree: Sendable {
 
     /// The same rows with the pinned agents taken out, each with what is below it. They come in
     /// the given order and an id the tree does not hold is left out.
+    ///
+    /// With `hidingExited` an exited agent has a row only when it is pinned, is `selected`, or has
+    /// one below it.
     public func rows(
-        expanded: Set<String>?, pinned: [String]
+        expanded: Set<String>?, pinned: [String], hidingExited: Bool = false, selected: String? = nil
     ) -> (pinned: [AgentRow], rest: [AgentRow]) {
         let pins = Set(pinned)
-        let (roots, allChildren) = tree()
-        let children = allChildren.mapValues { $0.filter { !pins.contains($0) } }
+        var (roots, children) = tree()
+        children = children.mapValues { $0.filter { !pins.contains($0) } }
+        if hidingExited {
+            let all = children
+            func isShown(_ id: String) -> Bool {
+                entries[id]?.agent.display != .exited || id == selected
+                    || (all[id] ?? []).contains(where: isShown)
+            }
+            children = all.mapValues { $0.filter(isShown) }
+            roots = roots.filter(isShown)
+        }
         var visited: Set<String> = []
         func walk(_ id: String, _ depth: Int, into rows: inout [AgentRow]) {
             guard !visited.contains(id), let entry = entries[id] else { return }
@@ -257,6 +297,8 @@ public struct AgentTree: Sendable {
             entry.agent.kind = summary.kind
             entry.agent.cwd = summary.cwd
             entry.agent.parentID = parentID(summary.parentChildID)
+            entry.agent.contextWindow = Int64(summary.contextWindow)
+            entry.agent.contextWarning = summary.contextWarning
             entry.agent.isNative = summary.labels[Self.nativeLabel] == "1"
 
             if summary.hasLatestOrdinal {
@@ -312,7 +354,7 @@ public struct AgentTree: Sendable {
                 isNative: false, status: status, display: .idle, waitingOn: "", message: "",
                 costUSD: nil),
             displayState: "", waitingOn: "", exited: status == "exited", statusThrough: nil,
-            costThrough: nil, ordinal: nil)
+            costThrough: nil, contextThrough: nil, ordinal: nil)
         refreshDisplay(&entry)
         return entry
     }

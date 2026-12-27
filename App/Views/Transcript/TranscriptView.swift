@@ -18,12 +18,13 @@ struct TranscriptView: View {
     let failure: String?
     let resumesAt: Date?
     let waiting: Waiting?
+    let context: ContextInfo?
     let onResume: () -> Void
 
     init(
         session: TranscriptSession, composer: Composer, isOnline: Bool,
         isExited: Bool, isWorking: Bool, isCompacting: Bool, isReadOnly: Bool, failure: String?,
-        resumesAt: Date?, waiting: Waiting?, onResume: @escaping () -> Void
+        resumesAt: Date?, waiting: Waiting?, context: ContextInfo?, onResume: @escaping () -> Void
     ) {
         self.session = session
         self.composer = composer
@@ -35,6 +36,7 @@ struct TranscriptView: View {
         self.failure = failure
         self.resumesAt = resumesAt
         self.waiting = waiting
+        self.context = context
         self.onResume = onResume
     }
 
@@ -57,6 +59,7 @@ struct TranscriptView: View {
             failure: failure,
             resumesAt: resumesAt,
             waiting: waiting,
+            context: context,
             onResume: onResume)
     }
 }
@@ -77,12 +80,14 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     let failure: String?
     let resumesAt: Date?
     let waiting: Waiting?
+    let context: ContextInfo?
     let onResume: () -> Void
 
     @State private var following = true
     @State private var window = TranscriptWindow()
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var hasNewMessages = false
+    @State private var isAway = false
     @State private var topVisible = false
     @State private var olderError: String?
     /// The row to show next, from a link to it.
@@ -184,6 +189,8 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                     if new.isAtBottom {
                         hasNewMessages = false
                     }
+                    let away = new.isAway(following: following)
+                    if away != isAway { isAway = away }
                 }
                 .onChange(of: rowsKey, initial: true) { _, _ in
                     window.rowsChanged(ids, following: following)
@@ -218,16 +225,15 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                     }
                 }
                 .overlay(alignment: .bottomTrailing) {
-                    if hasNewMessages {
-                        Button("New messages") {
+                    if isAway || hasNewMessages {
+                        NewestButton(hasNewMessages: hasNewMessages) {
                             hasNewMessages = false
+                            following = true
                             withAnimation(.easeOut(duration: 0.2)) {
                                 position.scrollTo(edge: .bottom)
                             }
                         }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
-                        .padding(8)
+                        .transition(.opacity)
                     }
                 }
             }
@@ -254,7 +260,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                 } else {
                     ComposerBar(
                         composer: composer, isOnline: isOnline, showsStop: showsStop,
-                        lastRow: ids.last)
+                        lastRow: ids.last, context: context)
                 }
             }
         }
@@ -357,6 +363,36 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     }
 }
 
+/// The way back to the newest row, filled when something new came in below.
+private struct NewestButton: View {
+    let hasNewMessages: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.down")
+                .font(.body.weight(.semibold))
+                .foregroundStyle(hasNewMessages ? Color.white : Color.primary)
+                .frame(width: 36, height: 36)
+                .background {
+                    // Opaque and outlined, to stand apart from a message of any colour below it.
+                    Circle()
+                        .fill(hasNewMessages ? AnyShapeStyle(.tint) : AnyShapeStyle(.background))
+                        .shadow(radius: 3)
+                }
+                .overlay {
+                    Circle().strokeBorder(
+                        hasNewMessages ? Color.white.opacity(0.9) : Color.secondary, lineWidth: 1)
+                }
+                .padding(8)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(hasNewMessages ? "New messages" : "Go to the newest message")
+        .help(hasNewMessages ? "New messages" : "Go to the newest message")
+    }
+}
+
 @MainActor
 private func previewComposer() -> Composer {
     let client = try! RafikiClient(baseURL: URL(string: "https://preview.invalid")!, token: nil)
@@ -379,7 +415,7 @@ private func previewComposer() -> Composer {
         ],
         phase: .live, hasOlder: false, isLoadingOlder: false, loadOlder: {},
         composer: previewComposer(), isOnline: true, isExited: false, isWorking: true, isCompacting: false,
-        isReadOnly: false, failure: nil, resumesAt: nil, waiting: nil, onResume: {})
+        isReadOnly: false, failure: nil, resumesAt: nil, waiting: nil, context: nil, onResume: {})
 }
 
 #Preview("Transcript: failure") {
@@ -394,5 +430,5 @@ private func previewComposer() -> Composer {
         phase: .failed(RafikiError(.unauthenticated, message: "Your sign-in has expired. Sign in again.")),
         hasOlder: false, isLoadingOlder: false, loadOlder: {},
         composer: previewComposer(), isOnline: false, isExited: false, isWorking: false, isCompacting: false,
-        isReadOnly: false, failure: nil, resumesAt: nil, waiting: nil, onResume: {})
+        isReadOnly: false, failure: nil, resumesAt: nil, waiting: nil, context: nil, onResume: {})
 }

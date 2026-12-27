@@ -509,6 +509,23 @@ private func ids(_ rows: [AgentRow]) -> [String] {
         #expect(ids(tree.rows(expanded: [])) == ["b", "c", "a", "d"])
     }
 
+    @Test func hidingExitedAgentsKeepsWhatIsStillNeeded() {
+        var tree = AgentTree()
+        tree.seed([
+            summary("live", "a"), summary("liveDone", "b", parent: "live", status: "exited"),
+            summary("done", "c", status: "exited"),
+            summary("doneBelow", "d", parent: "done", status: "exited"),
+            summary("parent", "e", status: "exited"), summary("running", "f", parent: "parent"),
+            summary("pinned", "g", status: "exited"), summary("open", "h", status: "exited"),
+        ])
+        let (pinned, rest) = tree.rows(
+            expanded: nil, pinned: ["pinned"], hidingExited: true, selected: "open")
+        #expect(pinned.map(\.id) == ["pinned"])
+        #expect(Set(rest.map(\.id)) == ["live", "parent", "running", "open"])
+        #expect(rest.first { $0.id == "live" }?.childCount == 0)
+        #expect(tree.rows(expanded: nil).count == 8)
+    }
+
     @Test func ancestorsAreNearestFirstAndSurviveACycle() {
         var tree = AgentTree()
         tree.seed([
@@ -551,5 +568,61 @@ private func ids(_ rows: [AgentRow]) -> [String] {
         tree.apply(statusEvent("c_ghost", "idle", ordinal: 9))
         tree.apply(spawned("c_new", name: "new", ordinal: 3))
         #expect(tree.cursor == ["c1": 7, "c_new": 3])
+    }
+
+    private func turn(_ ordinal: Int32, _ tokens: Int64) -> Rafiki_V1_Event {
+        .with {
+            $0.childID = "a"
+            $0.ordinal = ordinal
+            $0.turnEnd.costUsd = 1
+            $0.turnEnd.usage.inputTokens = 10
+            $0.turnEnd.usage.cacheReadTokens = tokens - 15
+            $0.turnEnd.usage.cacheWriteTokens = 5
+        }
+    }
+
+    @Test func theLastCallGivesTheContextSize() {
+        var tree = AgentTree()
+        var row = summary("a", latest: 5)
+        row.contextWindow = 1000
+        tree.seed([row])
+        #expect(tree.agent("a").flatMap(ContextUsage.init) == nil)
+        // A past turn sets the size and adds no cost.
+        tree.applyContext(turn(4, 300))
+        #expect(tree.agent("a")?.contextTokens == 300)
+        #expect(tree.agent("a")?.costUSD == nil)
+        _ = tree.apply(turn(7, 500))
+        tree.applyContext(turn(6, 400))
+        #expect(tree.agent("a")?.contextTokens == 500)
+        #expect(tree.agent("a").flatMap(ContextUsage.init)?.label == "50")
+        _ = tree.apply(
+            .with {
+                $0.childID = "a"
+                $0.ordinal = 8
+                $0.compactionBoundary.trigger = "manual"
+            })
+        #expect(tree.agent("a")?.contextTokens == nil)
+        tree.reconcile([row])
+        _ = tree.apply(turn(9, 100))
+        #expect(tree.agent("a")?.contextTokens == 100)
+    }
+
+    @Test(
+        arguments: [
+            (100_000, 200_000, nil, .normal), (160_000, 200_000, nil, .high),
+            (180_000, 200_000, nil, .critical),
+            (490_000, 1_000_000, nil, .normal), (500_000, 1_000_000, nil, .high),
+            (400_000, 1_000_000, 0.4, .high), (700_000, 1_000_000, 0.8, .normal), (900_000, 0, nil, .normal),
+        ] as [(Int64, Int64, Double?, ContextUsage.Level)])
+    func theContextLevelFollowsTheDaemonsWarning(
+        tokens: Int64, window: Int64, warning: Double?, level: ContextUsage.Level
+    ) {
+        #expect(ContextUsage(tokens: tokens, window: window, warning: warning).level == level)
+    }
+
+    @Test func contextTextNamesTokensWithoutAWindow() {
+        let known = ContextUsage(tokens: 380_400, window: 1_000_000, warning: nil)
+        #expect(known.label == "38" && known.detail == "380k of 1M tokens")
+        #expect(ContextUsage(tokens: 38_000, window: 0, warning: nil).label == "38k")
     }
 }

@@ -15,11 +15,21 @@ struct AgentListView: View {
                     ContentUnavailableView {
                         Label("No agents", systemImage: "person.3")
                     } description: {
-                        Text("Agents appear here as the server reports them.")
+                        Text(
+                            model.hidesExited
+                                ? "Exited agents are hidden."
+                                : "Agents appear here as the server reports them.")
+                    } actions: {
+                        if model.hidesExited {
+                            Button("Show exited agents") { model.hidesExited = false }
+                        }
                     }
                 } else {
                     list(pinned, rest, serverID: serverID, expanded: expanded)
                         .listStyle(.plain)
+                        .task(id: pinned.map(\.id)) {
+                            for row in pinned { await session.agents.loadContext(row.id) }
+                        }
                 }
             } else {
                 ContentUnavailableView {

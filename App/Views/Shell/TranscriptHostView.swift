@@ -26,6 +26,7 @@ struct TranscriptHostView: View {
                     failure: agent.flatMap { AgentRowText.failure(for: $0) },
                     resumesAt: agent.flatMap { RateLimitPause.resumeAt(for: $0) },
                     waiting: agent.flatMap { waiting(for: $0, in: session, transcript: transcript) },
+                    context: agent.flatMap(context(for:)),
                     onResume: {
                         if let agent {
                             Task { await model.resume(agent) }
@@ -63,6 +64,9 @@ struct TranscriptHostView: View {
         #endif
         .task(id: openKey) {
             await openTranscript()
+        }
+        .task(id: contextKey) {
+            await model.session?.agents.loadContext(childID)
         }
         .onDisappear {
             if model.session?.server.id == serverID {
@@ -136,6 +140,13 @@ struct TranscriptHostView: View {
         }
     }
 
+    private func context(for agent: Agent) -> ContextInfo? {
+        guard let usage = ContextUsage(agent) else { return nil }
+        return ContextInfo(
+            usage: usage, cost: AgentRowText.costText(agent.costUSD),
+            compact: { Task { await model.compact(agent) } }, clear: { model.requestClear(agent) })
+    }
+
     /// What this agent waits on the operator to answer.
     private var awaiting: [Rafiki_V1_Question] {
         QuestionPages.awaiting(from: childID, in: model.session?.questions.questions ?? [])
@@ -148,6 +159,11 @@ struct TranscriptHostView: View {
     private var openKey: String {
         let sessionKey = model.session.map { "\(ObjectIdentifier($0))" } ?? "none"
         return "\(serverID.uuidString)/\(childID)/\(sessionKey)"
+    }
+
+    /// The agent is in the list only once the server has answered.
+    private var contextKey: String {
+        "\(openKey)/\(model.session?.agents.tree.agent(childID) != nil)"
     }
 
     private func openTranscript() async {

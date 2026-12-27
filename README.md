@@ -116,6 +116,7 @@ does not come back signed in, paste a token from `rafiki token mint` instead.
 | Right, Left | Expand or collapse the selected agent |
 | Option-Command-Up, Option-Command-Down | Previous or next agent, from anywhere |
 | Option-Command-Right, Option-Command-Left | Expand or collapse every agent |
+| Shift-Command-E | Hide or show exited agents. A pinned or open one, or one with a running subagent, stays |
 | Option-Command-1, Option-Command-2 | The server's agents or questions |
 | Control-1 to Control-9 | Switch server |
 | Command-1 to Command-9 | Open that pinned agent, ready to type |
@@ -142,7 +143,8 @@ is an action and what should happen.
 - Add the same server with the right token: it is saved, checked with one `ListChildren`,
   becomes active and the agent list loads.
 - Open a running agent and scroll up: two older pages load as you reach the top while the
-  visible rows stay in place, and no "New messages" appears.
+  visible rows stay in place. An arrow at the bottom right goes back to the newest row; it is
+  filled when a message came in below, and gone at the bottom.
 - Send a message with Send: it goes as a STEER and the transcript shows it. Queue a
   message with Queue: it goes as a PROMPT. Start a turn and press Stop turn: the turn
   stops and the agent stays.
@@ -184,6 +186,11 @@ is an action and what should happen.
 - Click the line of a waiting agent: it lists the jobs with their command, machine and time,
   the wakeups or the busy subagents, and "Show in transcript" goes to the call that started
   one. An open question or a reached budget opens its own dialog.
+- The ring beside Send shows how full the agent's context window is, orange from the level where
+  rafiki warns the agent and red from 90%. A click gives the numbers with Compact and Clear, and
+  an agent past its warning level shows the percentage in the list.
+- On the phone, a badge over the agent list counts the questions that await an answer and opens
+  the one that has waited longest. "Questions" in the menu lists them all.
 - Click the Claude usage gauges: the popover says when each limit resets.
 - Change the model in Edit: a Claude agent restarts on another `claude-` model and stays the
   same agent; any other change puts a new agent in its place, with its name, pin, subagents

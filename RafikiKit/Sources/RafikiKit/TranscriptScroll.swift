@@ -17,6 +17,12 @@ public struct TranscriptScroll: Equatable, Sendable {
         visibleBottom >= contentHeight - 24
     }
 
+    /// Whether to offer the way back to the newest row. A list that follows is on its way there
+    /// after each new message, so it counts as away only from more than a screen off.
+    public func isAway(following: Bool) -> Bool {
+        !isAtBottom && (!following || contentHeight - visibleBottom > viewportHeight)
+    }
+
     /// Whether the list follows after moving from `old` to `new`. Only a move at constant
     /// sizes is the user scrolling away. A new message or the keyboard also takes the bottom
     /// out of view, and the list must then go to it.

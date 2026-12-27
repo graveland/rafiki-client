@@ -2,16 +2,18 @@ import Foundation
 import Observation
 import RafikiSDK
 
-/// The edit form of one agent: its name, budget and settings.
+/// The edit form of one agent: its name, model, budget and settings.
 ///
 /// It opens on what the daemon holds and sends only what changed. The daemon takes the fields in
-/// up to four calls, so a save can stop halfway: what was taken counts as saved, the rest stays
-/// typed, and a second save sends only that.
+/// several calls, so a save can stop halfway: what was taken counts as saved, the rest stays typed,
+/// and a second save sends only that. The model goes last, because it can put another agent in the
+/// place of this one, which then takes everything saved before.
 @MainActor @Observable
-public final class AgentEditForm: Identifiable {
+public final class AgentEditForm: Identifiable, ModelChoosing {
     /// Everything the operator can change.
     struct Values: Equatable {
         var name = ""
+        var model = ""
         var maxCost: Double?
         var maxChildren: Int32?
         /// Nil for an agent whose executors come from a selector.
@@ -36,6 +38,10 @@ public final class AgentEditForm: Identifiable {
     public var client: RafikiClient
 
     public var name = ""
+    public var model = ""
+    public var modelQuery: ModelQuery {
+        didSet { modelQuery.save(in: defaults) }
+    }
     /// USD in the operator's number format. Empty is no limit.
     public var budget = ""
     public var maxChildren = ""
@@ -52,6 +58,8 @@ public final class AgentEditForm: Identifiable {
     public var routingChange = ""
 
     public private(set) var kind = ""
+    public private(set) var models: [Rafiki_V1_ModelRow] = []
+    public private(set) var loadError: String?
     public private(set) var routing = ""
     public private(set) var spent: Double?
     public private(set) var executors: [Executor] = []
@@ -61,11 +69,19 @@ public final class AgentEditForm: Identifiable {
     public private(set) var isSaving = false
     public private(set) var isDone = false
     public private(set) var error: String?
+    /// The agent that took this one's place, after a change of model that needed one.
+    public private(set) var replacement: String?
+    /// What the operator must know about a finished save.
+    public private(set) var notices: [String] = []
 
+    private var child = Rafiki_V1_ChildSummary()
+    @ObservationIgnored private let defaults: UserDefaults
     private var stored = Values()
     private var executorsTouched = false
 
-    public init(agent: Agent, client: RafikiClient) {
+    public init(agent: Agent, client: RafikiClient, defaults: UserDefaults) {
+        self.defaults = defaults
+        self.modelQuery = .saved(in: defaults)
         self.id = agent.id
         self.title = agent.title
         self.hasParent = agent.parentID != nil
@@ -82,9 +98,19 @@ public final class AgentEditForm: Identifiable {
         let id = id
         async let machines = try? AgentEditCalls.executors(client)
         async let keys = try? AgentEditCalls.providerKeys(client)
+        async let fundi = AgentModels.list(client, kind: "fundi")
         do {
-            let child = try await AgentEditCalls.child(client, id: id)
+            let child = try await AgentModels.child(client, id: id)
             install(child, machines: await machines ?? [], keys: await keys ?? [])
+            var listed = await fundi
+            if child.kind == "claude" {
+                let known = Set(listed.rows.map(\.id))
+                listed.rows += await AgentModels.list(client, kind: "claude").rows.filter {
+                    !known.contains($0.id) && AgentFork.restartID($0.id) != nil
+                }
+            }
+            models = listed.rows
+            loadError = listed.error
         } catch is CancellationError {
         } catch {
             self.error = Self.text(error)
@@ -95,11 +121,13 @@ public final class AgentEditForm: Identifiable {
         _ child: Rafiki_V1_ChildSummary, machines: [Rafiki_V1_ExecutorRow],
         keys: [Rafiki_V1_ProviderKeyRow]
     ) {
+        self.child = child
         kind = child.kind
         routing = child.routing
         spent = child.hasCostUsd ? child.costUsd : nil
         var values = Values()
         values.name = child.name
+        values.model = child.model
         values.maxCost = child.hasMaxCost && child.maxCost > 0 ? child.maxCost : nil
         values.maxChildren = child.hasMaxChildren ? child.maxChildren : nil
         if child.hasExecutorSet {
@@ -113,6 +141,7 @@ public final class AgentEditForm: Identifiable {
         stored = values
 
         name = values.name
+        model = values.model
         budget = values.maxCost.map(Self.number) ?? ""
         maxChildren = values.maxChildren.map { String($0) } ?? ""
         allExecutors = values.allExecutors ?? false
@@ -130,6 +159,30 @@ public final class AgentEditForm: Identifiable {
         executors = known + missing.map { Executor(id: $0, title: $0) }
         keyNames = Dictionary(grouping: keys, by: \.provider).mapValues { $0.map(\.name).sorted() }
         isLoaded = true
+    }
+
+    // MARK: - Model
+
+    public var recentModels: [Rafiki_V1_ModelRow] { [] }
+    public var emptyModelTitle: String? { nil }
+    /// A script runs no model.
+    public var hasModel: Bool { kind != "script" }
+
+    public var modelTitle: String {
+        models.first { $0.id == model }.map(ModelFacts.title) ?? model
+    }
+
+    /// What the chosen model does to the agent, or nil when it stays.
+    public var modelChange: String? {
+        guard isLoaded, model != stored.model else { return nil }
+        if AgentFork.route(source: child, to: model) != .fork {
+            return "The agent restarts on this model and keeps its conversation. A turn in progress is lost."
+        }
+        let text =
+            "The conversation goes on in a new fundi agent, which takes this one's name, settings, "
+            + "subagents and schedules. This one is closed, and a turn in progress is lost."
+        return kind == "claude"
+            ? text + " The new agent does not use the Claude subscription." : text
     }
 
     // MARK: - Editing
@@ -159,6 +212,11 @@ public final class AgentEditForm: Identifiable {
     public var problem: String? {
         guard isLoaded else { return nil }
         if cleanName.isEmpty, !stored.name.isEmpty { return "Enter a name." }
+        if model != stored.model, AgentFork.route(source: child, to: model) == .fork,
+            let refusal = AgentFork.refusal(child)
+        {
+            return refusal
+        }
         if let problem = SpawnForm.budgetProblem(budget) { return problem }
         if !maxChildren.trimmingCharacters(in: .whitespaces).isEmpty, typedChildren == nil {
             return "The subagent limit is a whole number. 0 allows none."
@@ -172,7 +230,7 @@ public final class AgentEditForm: Identifiable {
     public var hasChanges: Bool {
         isLoaded
             && (nameChange != nil || costChange != nil || childrenChange != nil
-                || settingsRequest() != nil || !cleanRouting.isEmpty)
+                || settingsRequest() != nil || !cleanRouting.isEmpty || model != stored.model)
     }
 
     private var cleanName: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -257,10 +315,29 @@ public final class AgentEditForm: Identifiable {
                 routing = try await AgentEditCalls.routing(client, id: id, delta: cleanRouting)
                 routingChange = ""
             }
+            if model != stored.model { try await changeModel(client) }
             isDone = true
         } catch {
             self.error = Self.text(error)
         }
+    }
+
+    private func changeModel(_ client: RafikiClient) async throws {
+        let current = try await AgentModels.child(client, id: id)
+        switch AgentFork.route(source: current, to: model) {
+        case .restart(let target):
+            try await AgentModels.command(client, id: id, "/model \(target)")
+        case .fork:
+            let row = models.first { $0.id == model }
+            let spawned = try await AgentFork.spawn(
+                client, source: current, model: model,
+                window: row.flatMap { $0.hasContextWindow ? $0.contextWindow : nil }, name: "",
+                replaces: true)
+            notices = spawned.warnings
+            notices += await AgentFork.replace(client, source: current, with: spawned.childID)
+            replacement = spawned.childID
+        }
+        stored.model = model
     }
 
     private static func text(_ error: any Error) -> String {
@@ -280,13 +357,6 @@ public final class AgentEditForm: Identifiable {
 
 /// The unary calls, kept out of the main actor so their request closures are not isolated to it.
 private enum AgentEditCalls {
-    static func child(_ client: RafikiClient, id: String) async throws -> Rafiki_V1_ChildSummary {
-        let response: Rafiki_V1_GetChildResponse = try await client.call { control in
-            await control.getChild(request: .with { $0.childID = id })
-        }
-        return response.child
-    }
-
     static func executors(_ client: RafikiClient) async throws -> [Rafiki_V1_ExecutorRow] {
         let response: Rafiki_V1_ListExecutorsResponse = try await client.call { control in
             await control.listExecutors(request: .init())

@@ -33,6 +33,7 @@ enum SessionGate: Equatable {
 /// destructive confirmation.
 enum AppDialog {
     case message(title: String, message: String)
+    case confirmClear(agent: Agent)
     case confirmStop(agent: Agent, subagentCount: Int)
     case confirmClose(agent: Agent, subagentCount: Int)
     case confirmSignOut(server: ServerProfile)
@@ -44,6 +45,8 @@ enum AppDialog {
             return title
         case .confirmStop(let agent, _):
             return AgentActionText.stopTitle(agent)
+        case .confirmClear(let agent):
+            return AgentActionText.clearTitle(agent)
         case .confirmClose(let agent, _):
             return AgentActionText.closeTitle(agent)
         case .confirmSignOut(let server):
@@ -59,6 +62,8 @@ enum AppDialog {
             return message
         case .confirmStop(let agent, let count):
             return AgentActionText.stopMessage(agent, subagentCount: count)
+        case .confirmClear:
+            return AgentActionText.clearMessage
         case .confirmClose(let agent, let count):
             return AgentActionText.closeMessage(agent, subagentCount: count)
         case .confirmSignOut(let server):
@@ -166,6 +171,8 @@ final class AppModel {
     var dialog: AppDialog?
     /// The open edit dialog.
     var agentEdit: AgentEditForm?
+    /// The open clone dialog.
+    var agentClone: AgentCloneForm?
     let usage = ClaudeUsage()
     let pins: PinnedAgents
 
@@ -253,13 +260,16 @@ final class AppModel {
 
         /// Gives the keyboard to the open agent's message box, unless a sheet is in front of it.
         func focusMessageBox() {
-            guard shownQuestion == nil, openSpawn == nil, agentEdit == nil else { return }
+            guard shownQuestion == nil, openSpawn == nil, agentEdit == nil,
+                agentClone == nil
+            else { return }
             selectedAgentID.flatMap(composer(for:))?.requestFocus()
         }
 
         /// Opens the pinned agent with this number, ready to type.
         func openPinned(_ number: Int) {
-            guard shownQuestion == nil, openSpawn == nil, agentEdit == nil, dialog == nil,
+            guard shownQuestion == nil, openSpawn == nil, agentEdit == nil,
+                agentClone == nil, dialog == nil,
                 let session
             else { return }
             let pinned = pins.shown(server: session.server.id, in: session.agents.tree)
@@ -811,6 +821,7 @@ final class AppModel {
                             self.clearShownQuestion()
                             self.openSpawn = nil
                             self.agentEdit = nil
+                            self.agentClone = nil
                         }
                         if active {
                             self.generation += 1
@@ -882,6 +893,7 @@ final class AppModel {
                 clearShownQuestion()
                 openSpawn = nil
                 agentEdit = nil
+                agentClone = nil
             }
         }
         do {
@@ -909,15 +921,65 @@ final class AppModel {
 
     func requestEdit(_ agent: Agent) {
         guard !agent.isNative, let session else { return }
-        agentEdit = AgentEditForm(agent: agent, client: session.client)
+        agentEdit = AgentEditForm(
+            agent: agent, client: session.client, defaults: defaults)
     }
 
     /// Closes the edit dialog. Some of a failed save may have been taken, so the list is read
     /// again either way.
     func finishEdit() {
+        guard let form = agentEdit else { return }
         agentEdit = nil
-        if let session {
-            Task { await session.agents.refresh() }
+        guard let session else { return }
+        if let id = form.replacement {
+            pins.replace(form.id, with: id, server: session.server.id)
+            let draft = composer(for: form.id)?.text ?? ""
+            if selectedAgentID == form.id {
+                selectAgent(id)
+                if !draft.isEmpty { composer(for: id)?.text = draft }
+            }
+        }
+        Task { await session.agents.refresh() }
+        if !form.notices.isEmpty {
+            showMessage(title: form.title, message: form.notices.joined(separator: "\n"))
+        }
+    }
+
+    func requestClone(_ agent: Agent) {
+        guard !agent.isNative, let session else { return }
+        agentClone = AgentCloneForm(agent: agent, client: session.client, defaults: defaults)
+    }
+
+    func finishClone() {
+        guard let form = agentClone else { return }
+        agentClone = nil
+        guard let session, let id = form.cloneID else { return }
+        selectAgent(id)
+        Task { await session.agents.refresh() }
+        if !form.notices.isEmpty {
+            showMessage(title: form.title, message: form.notices.joined(separator: "\n"))
+        }
+    }
+
+    func requestClear(_ agent: Agent) {
+        guard !agent.isNative, agent.display != .exited else { return }
+        dialog = .confirmClear(agent: agent)
+    }
+
+    func clear(_ agent: Agent) async {
+        await command("/clear", to: agent, failure: "Could not clear \(agent.title)")
+    }
+
+    func compact(_ agent: Agent) async {
+        await command("/compact", to: agent, failure: "Could not compact \(agent.title)")
+    }
+
+    private func command(_ text: String, to agent: Agent, failure: String) async {
+        guard let session, !agent.isNative else { return }
+        do {
+            try await session.actions.command(agent.id, text)
+        } catch {
+            showMessage(title: failure, message: message(for: error))
         }
     }
 
@@ -1121,6 +1183,7 @@ final class AppModel {
         clearShownQuestion()
         openSpawn = nil
         agentEdit = nil
+        agentClone = nil
     }
 
     private func clearPendingAlertQuestion() {
@@ -1139,6 +1202,7 @@ final class AppModel {
             openSpawn.form.client = session.client
         }
         agentEdit?.client = session.client
+        agentClone?.client = session.client
     }
 
     private func ensureComposer(for childID: String?) {

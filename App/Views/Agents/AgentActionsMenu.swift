@@ -15,6 +15,21 @@ struct AgentActionsMenu: View {
             Button("Edit") {
                 model.requestEdit(agent)
             }
+            if agent.kind != "script" {
+                Button("Clone") {
+                    model.requestClone(agent)
+                }
+                if !AgentRowText.isExited(agent) {
+                    Divider()
+                    Button("Compact conversation") {
+                        Task { await model.compact(agent) }
+                    }
+                    Button("Clear conversation") {
+                        model.requestClear(agent)
+                    }
+                }
+            }
+            Divider()
             if AgentRowText.isExited(agent) {
                 Button("Resume") {
                     Task { await model.resume(agent) }

@@ -36,7 +36,8 @@ public struct UsageWindow: Equatable, Sendable, Identifiable {
 
     public var level: Level {
         if used >= 0.9 { return .critical }
-        return used >= 0.7 || runsOutAt != nil ? .warning : .normal
+        // Early in a window one busy hour looks like a pace, so only the details tell it then.
+        return used >= 0.7 || (used >= 0.5 && runsOutAt != nil) ? .warning : .normal
     }
 
     public var percent: String { "\(Int((used * 100).rounded()))%" }

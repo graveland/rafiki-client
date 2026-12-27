@@ -297,6 +297,13 @@ public enum AgentActionText {
         "Stop \(agent.title) and its \(subagentPhrase(subagentCount))"
     }
 
+    public static func clearTitle(_ agent: Agent) -> String {
+        "Clear the conversation of \(agent.title)?"
+    }
+
+    public static let clearMessage =
+        "The agent starts again with nothing remembered. The daemon keeps the old messages."
+
     public static func closeTitle(_ agent: Agent) -> String {
         "Close \(agent.title)?"
     }

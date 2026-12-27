@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import RafikiSDK
 
 /// Which models the picker lists, and in what order.
@@ -39,6 +40,19 @@ public struct ModelQuery: Codable, Equatable, Sendable {
     /// The search text is not saved: a picker that opens on an old search looks empty.
     private enum CodingKeys: String, CodingKey {
         case provider, tools, vision, reasoning, maxPrice, minContext, sort
+    }
+
+    private static let defaultsKey = "modelQuery"
+
+    /// The filters and the order as they were last left.
+    static func saved(in defaults: UserDefaults) -> ModelQuery {
+        defaults.data(forKey: defaultsKey)
+            .flatMap { try? JSONDecoder().decode(ModelQuery.self, from: $0) } ?? ModelQuery()
+    }
+
+    func save(in defaults: UserDefaults) {
+        guard let data = try? JSONEncoder().encode(self) else { return }
+        defaults.set(data, forKey: Self.defaultsKey)
     }
 
     /// Whether anything but the search text differs from a new query.
@@ -132,6 +146,18 @@ public struct ModelQuery: Codable, Equatable, Sendable {
         case .coding: [{ $0.hasCodingIndex ? $0.codingIndex : nil }]
         }
     }
+}
+
+/// A form with a model that the picker chooses.
+@MainActor
+public protocol ModelChoosing: AnyObject, Observable {
+    var model: String { get set }
+    var modelQuery: ModelQuery { get set }
+    var models: [Rafiki_V1_ModelRow] { get }
+    var recentModels: [Rafiki_V1_ModelRow] { get }
+    /// What an empty model means, or nil when one must be chosen.
+    var emptyModelTitle: String? { get }
+    var loadError: String? { get }
 }
 
 /// What the catalog says about one model. Nil is "the catalog does not say".

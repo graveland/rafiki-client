@@ -124,7 +124,7 @@ private struct UsageDetails: View {
                     }
                     if let warning = window.warning(now: now) {
                         Text(warning)
-                            .foregroundStyle(window.level.tint)
+                            .foregroundStyle(window.level == .critical ? .red : .orange)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

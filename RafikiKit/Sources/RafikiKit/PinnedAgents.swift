@@ -35,6 +35,13 @@ public final class PinnedAgents {
         save(list, server: server)
     }
 
+    /// Gives the pin of an agent to the one that took its place.
+    public func replace(_ id: String, with other: String, server: UUID) {
+        let list = stored(server)
+        guard list.contains(id) else { return }
+        save(list.map { $0 == id ? other : $0 }, server: server)
+    }
+
     /// Moves a pinned agent after a drag in the list. `rows` are the pinned rows as drawn, with
     /// the agents below them, and `destination` is the row it was dropped in front of.
     public func move(row source: Int, to destination: Int, rows: [AgentRow], server: UUID) {

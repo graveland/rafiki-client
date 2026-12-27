@@ -4,19 +4,17 @@ import SwiftUI
 
 /// The searchable list of models for a new agent. On the Mac the arrow keys move through the
 /// list and Return picks while the search field keeps the keyboard.
-struct ModelPickerView: View {
-    @Bindable var form: SpawnForm
+struct ModelPickerView<Form: ModelChoosing>: View {
+    @Bindable var form: Form
     let onDone: () -> Void
     @State private var highlighted: String?
     @FocusState private var searchFocused: Bool
 
-    private struct Entry: Identifiable {
-        /// Unique in the list; a recent model is there twice.
-        let id: String
-        let row: Rafiki_V1_ModelRow?
-    }
+    private typealias Entry = ModelEntry
 
-    private static let defaultEntry = Entry(id: "default", row: nil)
+    private var emptyEntries: [Entry] {
+        isPlain && form.emptyModelTitle != nil ? [Entry(id: "default", row: nil)] : []
+    }
 
     private var isPlain: Bool {
         form.modelQuery.text.trimmingCharacters(in: .whitespaces).isEmpty
@@ -30,7 +28,7 @@ struct ModelPickerView: View {
         let found = form.modelQuery.apply(to: form.models)
         let recent = recent
         let listed = found.map { Entry(id: "all/\($0.id)", row: $0) }
-        let entries = (isPlain ? [Self.defaultEntry] : []) + recent + listed
+        let entries = emptyEntries + recent + listed
         NavigationStack {
             VStack(spacing: 0) {
                 searchField(entries)
@@ -38,7 +36,7 @@ struct ModelPickerView: View {
                 Divider()
                 ScrollViewReader { proxy in
                     List {
-                        if isPlain { entryRow(Self.defaultEntry) }
+                        ForEach(emptyEntries) { entryRow($0) }
                         if !recent.isEmpty {
                             heading("Recent")
                             ForEach(recent) { entryRow($0) }
@@ -200,7 +198,7 @@ struct ModelPickerView: View {
                 if let row = entry.row {
                     ModelRowContent(row: row)
                 } else {
-                    Text(form.defaultModelTitle).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(form.emptyModelTitle ?? "").frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(.vertical, 3)
@@ -255,6 +253,12 @@ struct ModelPickerView: View {
             return true
         }
     #endif
+}
+
+private struct ModelEntry: Identifiable {
+    /// Unique in the list; a recent model is there twice.
+    let id: String
+    let row: Rafiki_V1_ModelRow?
 }
 
 private struct ModelRowContent: View {

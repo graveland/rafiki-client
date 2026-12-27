@@ -9,7 +9,7 @@ private struct SpawnListError: Error {
 /// The new-agent form's state and rules. The view only binds to it: what the
 /// form sends, when it refuses, and what the lists mean live here.
 @MainActor @Observable
-public final class SpawnForm {
+public final class SpawnForm: ModelChoosing {
     /// The chosen preset's name, or nil for a direct spawn.
     public var preset: String? {
         didSet {
@@ -48,12 +48,7 @@ public final class SpawnForm {
     public private(set) var recentDirectories: [String]
     /// What the model picker shows. Its filters and order are kept for the next form.
     public var modelQuery: ModelQuery {
-        didSet {
-            var saved = modelQuery
-            saved.text = ""
-            guard let data = try? JSONEncoder().encode(saved) else { return }
-            defaults.set(data, forKey: Self.modelQueryKey)
-        }
+        didSet { modelQuery.save(in: defaults) }
     }
     private var recentModelIDs: [String: [String]]
 
@@ -70,9 +65,7 @@ public final class SpawnForm {
         self.kind = "fundi"
         self.executorID = nil
         self.recentDirectories = Self.loadRecentDirectories(defaults: defaults, server: server)
-        self.modelQuery =
-            defaults.data(forKey: Self.modelQueryKey)
-            .flatMap { try? JSONDecoder().decode(ModelQuery.self, from: $0) } ?? ModelQuery()
+        self.modelQuery = .saved(in: defaults)
         self.recentModelIDs =
             defaults.dictionary(forKey: Self.recentModelsKey(server)) as? [String: [String]] ?? [:]
     }
@@ -134,6 +127,8 @@ public final class SpawnForm {
         else { return "Default" }
         return "From preset: \(model)"
     }
+
+    public var emptyModelTitle: String? { defaultModelTitle }
 
     /// The chosen model as the form shows it.
     public var modelTitle: String {
@@ -416,8 +411,6 @@ public final class SpawnForm {
             return error.message.isEmpty ? "The spawn failed." : error.message
         }
     }
-
-    private static let modelQueryKey = "modelQuery"
 
     private static func recentModelsKey(_ server: UUID) -> String {
         "recentModels.\(server.uuidString)"

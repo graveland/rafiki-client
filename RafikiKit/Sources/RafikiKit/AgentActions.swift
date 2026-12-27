@@ -33,6 +33,11 @@ import RafikiSDK
         await agents.refresh()
     }
 
+    /// Runs one of the agent's own slash commands, such as `/clear`.
+    public func command(_ id: String, _ text: String) async throws {
+        try await AgentModels.command(client, id: id, text)
+    }
+
     /// A live agent is stopped first. Returns a warning when the stop could not be confirmed.
     public func close(_ id: String, includingDescendants: Bool) async throws -> String? {
         let scope = Self.scope(includingDescendants)

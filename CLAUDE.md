@@ -15,6 +15,7 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | Where is markdown/filtering policy? | `MarkdownRules.swift` and `TranscriptFormat.swift`. Markdown loads no remote image and links open only for `http` and `https`. |
 | Swift language mode? | Swift 6. No `@unchecked Sendable` and no `nonisolated(unsafe)` in new code outside test doubles (`StubServer`, `GatedServer`). |
 | What does a tool call's icon say? | `ToolKind.swift` maps the name to a kind, `ToolOutcome.swift` reads how it ended. The daemon's `is_error` means the call itself failed; a command that exited non-zero is an ordinary result ending in its exit status. |
+| How does an agent change its model? | `AgentFork.swift`: a running Claude agent restarts on an Anthropic id, everything else is a fork that replaces the source, with the steps of rafiki's `cmd/rafiki/cmd_models_switch.go`. Change both together. |
 | Which models does the picker list? | `ModelQuery.swift`, with the rules of rafiki's `pkg/modelquery`: a value the catalog does not give never excludes a model and sorts last. |
 | How does the transcript scroll? | A plain `VStack` over a bounded window of rows (`TranscriptWindow.swift`), never a lazy stack: that guesses the heights of rows of very different sizes and can stop on an empty screen. |
 | Text and buttons? | System text styles, never fixed font sizes. Every icon-only button has an accessibility label. |

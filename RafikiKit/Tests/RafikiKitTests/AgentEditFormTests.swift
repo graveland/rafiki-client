@@ -63,7 +63,9 @@ private func form(_ server: StubServer) async throws -> AgentEditForm {
     let agent = Agent(
         id: "c_a", name: "alpha", model: "m", kind: "fundi", cwd: "/", parentID: nil, isNative: false,
         status: "idle", display: .idle, waitingOn: "", message: "", costUSD: nil)
-    let form = AgentEditForm(agent: agent, client: try RafikiClient(baseURL: server.url, token: "t"))
+    let form = AgentEditForm(
+        agent: agent, client: try RafikiClient(baseURL: server.url, token: "t"),
+        defaults: UserDefaults(suiteName: "edit.\(UUID())")!)
     await form.load()
     return form
 }

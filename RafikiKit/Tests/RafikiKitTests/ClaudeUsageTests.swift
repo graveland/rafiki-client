@@ -38,6 +38,13 @@ import Testing
         #expect(slow.left(now: now) == "3h 0m")
     }
 
+    @Test func aFastStartIsToldButNotColoured() {
+        let early = window(used: 0.3, left: 4.2 * 3600)
+        #expect(early.runsOutAt != nil && early.warning(now: now) != nil)
+        #expect(early.level == .normal)
+        #expect(window(used: 0.55, left: 3 * 3600).level == .warning)
+    }
+
     @Test func aYoungWindowIsNotProjected() {
         #expect(window(used: 0.05, left: 5 * 3600 - 60).runsOutAt == nil)
         #expect(window(used: 0.05, left: 6 * 3600).runsOutAt == nil)

@@ -5,6 +5,7 @@ import SwiftUI
 struct AgentEditView: View {
     @Bindable var form: AgentEditForm
     let onClose: () -> Void
+    @State private var isPickingModel = false
 
     var body: some View {
         NavigationStack {
@@ -24,6 +25,9 @@ struct AgentEditView: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) { status }
+            .sheet(isPresented: $isPickingModel) {
+                ModelPickerView(form: form) { isPickingModel = false }
+            }
             .navigationTitle("Edit \(form.title)")
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -70,6 +74,11 @@ struct AgentEditView: View {
     @ViewBuilder private var fields: some View {
         Section {
             FormTextField("Name", text: $form.name, prompt: "Unnamed")
+            if form.hasModel {
+                ModelRow(title: form.modelTitle) { isPickingModel = true }
+            }
+        } footer: {
+            if let change = form.modelChange { FormFooter(change) }
         }
 
         Section {

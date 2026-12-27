@@ -151,6 +151,11 @@ is an action and what should happen.
   runs, a command that exits non-zero is orange with its code, and a call that did not go
   through is red.
 - Click the Claude usage gauges: the popover says when each limit resets.
+- Change the model in Edit: a Claude agent restarts on another `claude-` model and stays the
+  same agent; any other change puts a new agent in its place, with its name, pin, subagents
+  and conversation. The dialog says which before Save.
+- Clone an agent: the copy opens with the conversation and the source goes on as it was.
+- Clear and compact a conversation from the menu; Clear asks first.
 - Pick a model in the new agent form: search by part of a name, change a filter, and pick
   with the arrow keys and Return on the Mac.
 - Stop an agent with a rate limit: its row and its transcript say when the daemon resumes it.

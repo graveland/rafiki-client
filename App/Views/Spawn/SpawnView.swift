@@ -195,22 +195,7 @@ struct SpawnView: View {
                 } else {
                     LabeledContent("Kind", value: form.effectiveKind)
                 }
-                Button {
-                    isPickingModel = true
-                } label: {
-                    LabeledContent("Model") {
-                        HStack(spacing: 6) {
-                            Text(form.modelTitle)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                            Image(systemName: "chevron.up.chevron.down")
-                                .imageScale(.small)
-                        }
-                    }
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Model, \(form.modelTitle)")
+                ModelRow(title: form.modelTitle) { isPickingModel = true }
                 Picker("Executor", selection: $form.executorID) {
                     Text("Automatic").tag(String?.none)
                     ForEach(form.executors, id: \.id) { row in

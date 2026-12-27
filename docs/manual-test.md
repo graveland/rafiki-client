@@ -36,7 +36,7 @@ is an action and what should happen.
   An executor that is no longer connected has to be chosen again before the agent can be made.
 - Change the model or budget in the new agent form and choose "Save as preset": the editor
   opens with those choices, and the saved preset becomes the form's preset.
-- Presets, in Settings on the Mac and in the menu on the phone: make, edit, duplicate and
+- Presets, in the View menu on the Mac and in the menu on the phone: make, edit, duplicate and
   delete one. Names with a colon are worker seats, listed only when asked for. A preset that
   changed somewhere else since it was opened is not overwritten.
 - Edit an agent: the dialog opens on its current name, budget and settings, Save sends only
@@ -78,5 +78,13 @@ is an action and what should happen.
 - About: Licenses lists the libraries in the app, and each one opens its license.
 - Open the Mac app: the list of servers is hidden, the toolbar button shows it, and Control-1 to
   Control-9 switch servers either way.
+- Search conversations, with Shift-Command-F on the Mac and in the menu on the phone: without a query
+  it lists all conversations, also of closed agents, and expands those that started others. A query
+  finds a passage in the middle of a long conversation, marks the words, and opens at the message
+  that has them; older messages load at the top, and "Show the rest of the conversation" at the
+  bottom. "Open agent" shows the agent, and on the phone Back returns to the results.
+- With two servers, open an agent on each and press Control-1 and Control-2: each shows the agent
+  that was open there last. When that agent is closed, the first pinned one opens, or else the
+  first of the list.
 - With the question window open, Command-` (or your own shortcut for "Move focus to next window")
   goes between it and the main window.

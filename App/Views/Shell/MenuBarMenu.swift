@@ -31,6 +31,7 @@
     /// quick prompt and the window commands.
     struct MenuBarMenu: View {
         @Bindable var model: AppModel
+        @Environment(\.openWindow) private var openWindow
 
         var body: some View {
             let questions = QuestionMenu.awaitingQuestions(
@@ -47,6 +48,11 @@
             Divider()
             Button("Quick prompt") {
                 model.openQuickPrompt()
+            }
+            Button("Search conversations") {
+                NSApp.activate(ignoringOtherApps: true)
+                openWindow(id: LibraryView.windowID, value: LibrarySection.search)
+                model.searchRequests += 1
             }
             Button("Open Rafiki") {
                 model.revealMainWindow()

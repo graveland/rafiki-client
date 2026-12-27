@@ -10,6 +10,7 @@ own machines. The app is a window onto your rafiki server: it does nothing witho
 - Answer the questions agents ask, from a popup or a notification on the Mac.
 - Start agents from presets, change their model or budget, clone and compact them.
 - See what a waiting agent waits for, how full its context is, and your Claude usage limits.
+- Search every conversation the server keeps, also those of closed agents.
 - Use several servers side by side.
 
 The app talks only to the servers you add; the Mac app also asks GitHub for new versions of itself, if

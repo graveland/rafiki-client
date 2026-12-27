@@ -26,6 +26,14 @@ import SwiftUI
                 RafikiCommands(model: model, updater: updater, servers: servers)
             }
 
+            WindowGroup("Library", id: LibraryView.windowID, for: LibrarySection.self) { $section in
+                LibraryView(model: model, section: $section)
+            } defaultValue: {
+                .search
+            }
+            .defaultSize(width: 1100, height: 720)
+            .defaultLaunchBehavior(.suppressed)
+
             MenuBarExtra {
                 MenuBarMenu(model: model)
             } label: {

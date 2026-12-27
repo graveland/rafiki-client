@@ -11,6 +11,7 @@
         let model: AppModel
         let updater: AppUpdater
         let servers: [ServerProfile]
+        @Environment(\.openWindow) private var openWindow
 
         var body: some Commands {
             CommandGroup(replacing: .appInfo) {
@@ -36,6 +37,14 @@
                     model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.questions)
                 }
                 .keyboardShortcut("2", modifiers: [.command, .option])
+                Button("Search conversations") {
+                    openWindow(id: LibraryView.windowID, value: LibrarySection.search)
+                    model.searchRequests += 1
+                }
+                .keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("Presets") {
+                    openWindow(id: LibraryView.windowID, value: LibrarySection.presets)
+                }
                 Divider()
                 Button("Expand all agents") { model.setAllExpanded(true) }
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
@@ -49,7 +58,7 @@
                 Divider()
                 ForEach(Array(servers.enumerated()), id: \.element.id) {
                     index, server in
-                    Button(server.displayName) { model.sidebar = .agents(server.id) }
+                    Button(server.displayName) { model.openServer(server.id) }
                         .keyboardShortcut(
                             KeyEquivalent(Character("\(index + 1)")), modifiers: .control)
                 }

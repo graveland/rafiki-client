@@ -82,6 +82,10 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     let waiting: Waiting?
     let context: ContextInfo?
     let onResume: () -> Void
+    /// The row to start at instead of the newest.
+    var opensAt: String?
+    /// Reads what comes after the last row, when that is not the newest.
+    var loadNewer: (() async -> Void)?
 
     @State private var following = true
     @State private var window = TranscriptWindow()
@@ -173,6 +177,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                                 edit: { composer.edit(message.id) },
                                 discard: { composer.discard(message.id) })
                         }
+                        if let loadNewer { newerRow(loadNewer) }
                     }
                     .padding(.vertical, 12)
                 }
@@ -207,6 +212,9 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                     } else {
                         hasNewMessages = true
                     }
+                }
+                .onAppear {
+                    if let opensAt { jumpTo = opensAt }
                 }
                 .onChange(of: jumpTo) { _, id in
                     guard let id else { return }
@@ -313,6 +321,16 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
             Spacer()
         }
         .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+
+    private func newerRow(_ load: @escaping () async -> Void) -> some View {
+        Button("Show the rest of the conversation") {
+            // The reader goes on from here, not from the new end.
+            following = false
+            Task { await load() }
+        }
+        .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
     }
 

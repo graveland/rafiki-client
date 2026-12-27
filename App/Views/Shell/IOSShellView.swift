@@ -6,8 +6,18 @@
     /// of their own: a badge shows while some await an answer, and the toolbar menu lists them.
     struct IOSShellView: View {
         @Bindable var model: AppModel
-        @State private var showsQuestions = false
+        /// What is open below the agent, if one is.
+        @State private var pushed: [Route] = []
         @State private var shellSheet: ShellSheet?
+
+        /// Everything the list leads to is in one path: a destination that is presented beside the
+        /// path hides what is pushed onto it.
+        private enum Route: Hashable {
+            case questions
+            case search
+            case conversation(ConversationTarget)
+            case agent(String)
+        }
 
         private enum ShellSheet: Identifiable {
             case servers
@@ -24,7 +34,7 @@
         }
 
         var body: some View {
-            NavigationStack(path: agentsPath) {
+            NavigationStack(path: path) {
                 shellContent {
                     VStack(spacing: 0) {
                         UsageView(model: model)
@@ -33,19 +43,23 @@
                     }
                 }
                 .toolbar { listItems }
-                .navigationDestination(for: String.self) { agentID in
-                    transcriptDestination(agentID)
-                }
-                .navigationDestination(isPresented: $showsQuestions) {
-                    shellContent { questionsContent }
+                .navigationDestination(for: Route.self) { route in
+                    switch route {
+                    case .questions: shellContent { questionsContent }
+                    case .search: shellContent { searchContent }
+                    case .conversation(let target): shellContent { conversationContent(target) }
+                    case .agent(let id): transcriptDestination(id)
+                    }
                 }
             }
+            // What is open belongs to the server it was read from.
+            .onChange(of: model.servers.activeID) { _, _ in pushed = [] }
             .sheet(item: $model.shownQuestion) { item in
                 QuestionSheetHost(
                     model: model, questionID: item.id, asker: item.asker,
                     onOpenAgent: { agentID in
                         model.closeQuestion()
-                        showsQuestions = false
+                        pushed = []
                         model.selectAgent(agentID)
                     })
             }
@@ -55,10 +69,15 @@
             }
         }
 
-        private var agentsPath: Binding<[String]> {
+        private var path: Binding<[Route]> {
             Binding(
-                get: { model.selectedAgentID.map { [$0] } ?? [] },
-                set: { path in model.selectAgent(path.last) }
+                get: { pushed + (model.selectedAgentID.map { [.agent($0)] } ?? []) },
+                set: { path in
+                    var agent: String?
+                    if case .agent(let id) = path.last { agent = id }
+                    pushed = agent == nil ? path : path.dropLast()
+                    if agent != model.selectedAgentID { model.selectAgent(agent) }
+                }
             )
         }
 
@@ -81,7 +100,9 @@
                 Menu {
                     Toggle("Hide exited agents", isOn: $model.hidesExited)
                     Divider()
-                    Button("Questions") { showsQuestions = true }
+                    Button("Search") { pushed = [.search] }
+                        .disabled(model.session == nil)
+                    Button("Questions") { pushed = [.questions] }
                         .disabled(model.session == nil)
                     Button("Presets") { shellSheet = .presets }
                         .disabled(model.session == nil)
@@ -119,6 +140,25 @@
                     .sharedBackgroundVisibility(.hidden)
             } else {
                 ToolbarItem(placement: .topBarLeading) { ServerPicker(model: model) }
+            }
+        }
+
+        @ViewBuilder private var searchContent: some View {
+            if let session = model.session {
+                ConversationSearchView(model: model, client: session.client) { target in
+                    pushed.append(.conversation(target))
+                }
+                .id(session.server.id)
+            } else {
+                ContentUnavailableView("No server is open", systemImage: "server.rack")
+            }
+        }
+
+        @ViewBuilder private func conversationContent(_ target: ConversationTarget) -> some View {
+            if let session = model.session {
+                ConversationReaderView(
+                    client: session.client, target: target, model: model,
+                    onOpenAgent: { model.selectAgent($0) })
             }
         }
 

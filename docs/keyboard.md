@@ -6,7 +6,8 @@
 | Control-Option-Space | From any app: open or close the quick prompt. Settings changes it |
 | Command-N | New agent, with the cursor in its name |
 | Command-Return in the new agent form | Create the agent |
-| Command-Comma | Settings: shortcuts, alerts and presets |
+| Command-Comma | Settings: shortcuts, alerts and updates |
+| Shift-Command-F | Search all conversations, in the library window |
 | Command-J | Next question |
 | Command-L | Write a message |
 | Command-Period | Stop turn |
@@ -16,7 +17,7 @@
 | Option-Command-Right, Option-Command-Left | Expand or collapse every agent |
 | Shift-Command-E | Hide or show exited agents. A pinned or open one, or one with a running subagent, stays |
 | Option-Command-1, Option-Command-2 | The server's agents or questions |
-| Control-1 to Control-9 | Switch server, also while the list of servers is hidden |
+| Control-1 to Control-9 | Switch to that server and the agent that was open there last, or the first of its list |
 | Command-1 to Command-9 | Open that pinned agent, ready to type |
 | Shift-Command-P | Pin or unpin the agent |
 | Command-E | Edit the agent |

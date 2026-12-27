@@ -18,6 +18,9 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | What does a waiting agent wait for? | `PendingWork.swift` matches jobs and schedules to the calls that started them, from the text of rafiki's own tool results and notices (`pkg/fundi/tools/jobs.go`, `bash_background.go`, `schedule.go`, `cmd/rafikid/jobwatch.go`). Change both together. |
 | How does an agent change its model? | `AgentFork.swift`: a running Claude agent restarts on an Anthropic id, everything else is a fork that replaces the source, with the steps of rafiki's `cmd/rafiki/cmd_models_switch.go`. Change both together. |
 | Which models does the picker list? | `ModelQuery.swift`, with the rules of rafiki's `pkg/modelquery`: a value the catalog does not give never excludes a model and sorts last. |
+| How are conversations searched? | `ConversationSearch.swift` lists them with `ListConversations` and searches with `Recall` plus their names; `ConversationReader.swift` reads one by its conversation ID, so a closed agent's works too. A `Recall` passage is many messages: the reader opens at the first one with the most of the searched words. |
+| Where does something go that is not a running agent? | On the Mac in the library window (`LibraryView.swift`), a section each. On the phone in the menu over the agent list; everything pushed there is a `Route` in the one path of `IOSShellView`. |
+| Which agent does a server open with? | `LastAgents.swift`: the one last open there, else the first pinned, else the first of the list. |
 | How does the transcript scroll? | A plain `VStack` over a bounded window of rows (`TranscriptWindow.swift`), never a lazy stack: that guesses the heights of rows of very different sizes and can stop on an empty screen. |
 | Text and buttons? | System text styles, never fixed font sizes. Every icon-only button has an accessibility label. |
 
@@ -33,7 +36,7 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | Membership is the daemon's | `child_closed`, and a `child_spawned` that adopts children, trigger a new `ListChildren`, which is the authority on membership and parentage. |
 | Presets | A put stores a whole new version, so `PresetForm` edits the row it read and sends every other field back, absent lists included (absent is "all" or "not set", empty is "none"). `PresetNames` decides what is a worker seat: a name with a colon. |
 | Change ordering | Apply a later change only when its `seq` is higher than the copy held. |
-| Token handling | The token never appears in a log line, an error message, UserDefaults, a cache file or a URL. No analytics and no network call to any host but the saved servers' (and, during sign-in, the browser opening the identity provider). |
+| Token handling | The token never appears in a log line, an error message, UserDefaults, a cache file or a URL. No analytics and no network call to any host but the saved servers' (and, during sign-in, the browser opening the identity provider; on the Mac, GitHub for updates of the app). |
 | Servers that are not open | One `WatchQuestions` stream each and nothing else (`OtherServerQuestions.swift`), closed while the app is suspended. Each token goes only to its own server. |
 | Server address | `https://`, or `http://` to loopback only where allowed (macOS and the iOS simulator). No user info, query or fragment. Changing scheme, host or port drops the token. |
 | Cache after close | After `ServerSession.close` no save and no callback may run; `close` returns only when the last save has finished so a caller can wipe the cache right after it. Expiry never wipes. |

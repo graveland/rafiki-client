@@ -175,6 +175,9 @@ final class AppModel {
     var agentClone: AgentCloneForm?
     let usage = ClaudeUsage()
     let pins: PinnedAgents
+    @ObservationIgnored private let lastAgents: LastAgents
+    /// The server to open an agent of, once its list is there.
+    @ObservationIgnored private var opensAgentOf: UUID?
 
     #if os(macOS)
         /// What the first column has selected.
@@ -190,6 +193,8 @@ final class AppModel {
         }
 
         var sidebar: SidebarItem?
+        /// Counts the requests for the search field, to give it the keyboard again.
+        var searchRequests = 0
         var showsAbout = false
         let mac: MacExtras
     #endif
@@ -228,6 +233,7 @@ final class AppModel {
         self.defaults = defaults
         self.hidesExited = defaults.bool(forKey: Self.hidesExitedKey)
         self.pins = PinnedAgents(defaults: defaults)
+        self.lastAgents = LastAgents(defaults: defaults)
         self.servers = ServerList(defaults: defaults, tokens: tokens ?? KeychainTokenStore())
         if let cache {
             self.cache = cache
@@ -433,6 +439,32 @@ final class AppModel {
         }
     }
 
+    #if os(macOS)
+        /// Shows a server with the agent that was open there last, or the first of its list.
+        func openServer(_ id: UUID) {
+            sidebar = .agents(id)
+            opensAgentOf = id
+            openLastAgent()
+        }
+
+        /// Does what `openServer` left to do. Called again whenever the list of agents changes.
+        func openLastAgent() {
+            guard let server = opensAgentOf, let session, session.server.id == server,
+                servers.activeID == server
+            else { return }
+            if selectedAgentID == nil {
+                let (pinned, rest) = agentRows(session)
+                guard
+                    let agent = lastAgents.choice(
+                        server: server, in: session.agents.tree,
+                        isCurrent: session.agents.state == .live, rows: pinned + rest)
+                else { return }
+                selectAgent(agent)
+            }
+            opensAgentOf = nil
+        }
+    #endif
+
     // MARK: - Reading state
 
     var needsSignIn: Bool {
@@ -528,6 +560,7 @@ final class AppModel {
     private func setSelectedAgent(_ id: String?) {
         let previous = selectedAgentID
         selectedAgentID = id
+        if let id, let server = servers.activeID { lastAgents.remember(id, server: server) }
         if let previous, previous != id {
             session?.closeTranscript(previous)
         }
@@ -861,6 +894,7 @@ final class AppModel {
                     {
                         try self.servers.remove(id)
                         self.pins.forget(server: id)
+                        self.lastAgents.forget(server: id)
                     },
                     then: {
                         if self.pendingAlertServerID == id {

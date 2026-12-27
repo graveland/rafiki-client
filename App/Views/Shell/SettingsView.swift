@@ -7,13 +7,7 @@
         let updater: AppUpdater
 
         var body: some View {
-            TabView {
-                GeneralSettingsView(model: model, updater: updater)
-                    .tabItem { Label("General", systemImage: "gearshape") }
-                PresetsView(model: model)
-                    .frame(width: 600, height: 560)
-                    .tabItem { Label("Presets", systemImage: "square.stack.3d.up") }
-            }
+            GeneralSettingsView(model: model, updater: updater)
         }
     }
 

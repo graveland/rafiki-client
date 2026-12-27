@@ -34,6 +34,25 @@ import Testing
         #expect(rest.map(\.id) == ["b", "d"])
     }
 
+    @Test func aServerOpensAtItsLastAgentOrAtTheTopOfItsList() {
+        let last = LastAgents(defaults: defaults())
+        let tree = family
+        let (pinned, rest) = tree.rows(expanded: nil, pinned: ["c"])
+        func choice(_ isCurrent: Bool = true, rows: [AgentRow]? = nil) -> String? {
+            last.choice(server: server, in: tree, isCurrent: isCurrent, rows: rows ?? pinned + rest)
+        }
+        #expect(choice() == "c")
+        #expect(choice(rows: rest) == "a" && choice(rows: []) == nil)
+        last.remember("a2", server: server)
+        #expect(choice() == "a2" && choice(false) == "a2")
+        #expect(last.choice(server: UUID(), in: tree, isCurrent: true, rows: rest) == "a")
+        last.remember("gone", server: server)
+        #expect(choice() == "c" && choice(false) == nil)
+        last.remember("b", server: server)
+        last.forget(server: server)
+        #expect(choice() == "c")
+    }
+
     @Test func aPinnedSubagentStandsAlone() {
         let (pinned, rest) = family.rows(expanded: nil, pinned: ["a2", "a"])
         #expect(pinned.map(\.id) == ["a2", "a", "a1"])

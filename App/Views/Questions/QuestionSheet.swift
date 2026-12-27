@@ -380,6 +380,11 @@ struct QuestionSheet: View {
             #if os(macOS)
                 Button("Close") { requestClose() }
                     .buttonStyle(.borderless)
+                if closed == nil {
+                    Button("Answer") { answerCurrent() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(!canAnswerCurrent)
+                }
             #endif
         }
         .padding(.horizontal, 16)
@@ -585,9 +590,6 @@ struct QuestionSheet: View {
                     .disabled(inFlight || !isOnline)
             }
             #if os(macOS)
-                Button("Answer") { sendAnswer(question) }
-                    .buttonStyle(.borderedProminent)
-                    .disabled(!canAnswer(question))
                 Text(commandHint(for: question))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -615,8 +617,7 @@ struct QuestionSheet: View {
     }
 
     #if os(macOS)
-        /// The chord legend under the answer button, naming only what this question
-        /// can do.
+        /// The chord legend under the form, naming only what this question can do.
         private func commandHint(for question: Rafiki_V1_Question) -> String {
             var parts: [String] = []
             if pages.count > 1 { parts.append("⌘←/→ page") }

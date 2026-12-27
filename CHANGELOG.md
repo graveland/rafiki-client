@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.22-2
+
+- **Questions on the Mac:** the Answer button is at the top right, so a long question needs no scrolling to answer it.
+
 ## 0.9.22-1
 
 - **Memory approvals follow the server:** a change that an agent proposes to your standing instructions appears by itself. The Mac also posts a notification, which you can turn off in the settings.

@@ -4,9 +4,10 @@ import Foundation
 public enum ToolKind: String, CaseIterable, Sendable {
     case shell, read, edit, search, web, agent, memory, task, question, other
 
-    public var symbol: String {
+    /// Nil for a command: most calls are commands, so an icon on them sets nothing apart.
+    public var symbol: String? {
         switch self {
-        case .shell: "terminal"
+        case .shell: nil
         case .read: "doc.text"
         case .edit: "square.and.pencil"
         case .search: "magnifyingglass"

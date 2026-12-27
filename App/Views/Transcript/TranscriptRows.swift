@@ -262,13 +262,15 @@ struct ToolCallRow: View {
                         .accessibilityHidden(true)
                     let kind = ToolKind(tool: call.name)
                     let outcome = outcome
-                    Image(systemName: kind.symbol)
-                        .font(.caption)
-                        .foregroundStyle(kind.tint)
-                        .frame(width: 18)
-                        .accessibilityHidden(true)
                     OutcomeIcon(outcome: outcome)
                         .frame(width: 14)
+                    if let symbol = kind.symbol {
+                        Image(systemName: symbol)
+                            .font(.caption)
+                            .foregroundStyle(kind.tint)
+                            .frame(width: 18)
+                            .accessibilityHidden(true)
+                    }
                     Text(ToolKind.title(call.name))
                         .font(.system(.caption, design: .monospaced))
                         .fontWeight(.semibold)

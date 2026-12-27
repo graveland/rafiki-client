@@ -16,6 +16,10 @@ import Testing
         #expect(ToolKind(tool: "") == .other)
     }
 
+    @Test func onlyACommandHasNoIcon() {
+        #expect(ToolKind.allCases.filter { $0.symbol == nil } == [.shell])
+    }
+
     @Test func rafikisOwnToolsDropTheServer() {
         #expect(ToolKind.title("mcp__rafiki__Bash") == "Bash")
         #expect(ToolKind.title("mcp__cachecache__read_file") == "cachecache read_file")

@@ -5,6 +5,8 @@
     /// The first macOS column: each saved server with its agents and questions.
     struct ServerSidebarView: View {
         @Bindable var model: AppModel
+        /// macOS keeps the toolbar buttons of a hidden column.
+        let isShown: Bool
         @State private var editor: ServerEditor?
 
         var body: some View {
@@ -26,13 +28,15 @@
             }
             .listStyle(.sidebar)
             .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        editor = model.makeEditor(for: nil)
-                    } label: {
-                        Image(systemName: "plus")
+                if isShown {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button {
+                            editor = model.makeEditor(for: nil)
+                        } label: {
+                            Image(systemName: "plus")
+                        }
+                        .accessibilityLabel("Add server")
                     }
-                    .accessibilityLabel("Add server")
                 }
             }
             .sheet(item: $editor) { editor in

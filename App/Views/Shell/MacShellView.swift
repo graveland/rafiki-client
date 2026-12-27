@@ -2,10 +2,11 @@
     import RafikiKit
     import SwiftUI
 
-    /// The macOS three column shell: servers, their agents or questions, transcript.
+    /// The macOS three column shell: servers, their agents or questions, transcript. The servers
+    /// start hidden; the toolbar button shows them.
     struct MacShellView: View {
         @Bindable var model: AppModel
-        @State private var columnVisibility: NavigationSplitViewVisibility = .all
+        @State private var columnVisibility: NavigationSplitViewVisibility = .doubleColumn
         @State private var pendingServerActivation: UUID?
 
         private var selectedServerID: UUID? { model.sidebar?.serverID }
@@ -17,7 +18,7 @@
 
         var body: some View {
             NavigationSplitView(columnVisibility: $columnVisibility) {
-                ServerSidebarView(model: model)
+                ServerSidebarView(model: model, isShown: columnVisibility == .all)
                     .navigationSplitViewColumnWidth(min: 200, ideal: 240)
             } content: {
                 contentColumn

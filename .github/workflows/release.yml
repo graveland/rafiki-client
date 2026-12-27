@@ -1,0 +1,63 @@
+name: release
+
+# Publishes the Mac app for a release tag. The phone app is uploaded with `make deploy-ios`.
+on:
+  push:
+    tags:
+      - 'v*-*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    # Its secrets are only for v* tags.
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The build number is the number of commits, and the notes come from the last tag.
+          fetch-depth: 0
+
+      - name: Import the signing certificate
+        env:
+          MACOS_SIGN_P12: ${{ secrets.MACOS_SIGN_P12 }}
+          MACOS_SIGN_PASSWORD: ${{ secrets.MACOS_SIGN_PASSWORD }}
+        run: |
+          keychain="$RUNNER_TEMP/signing.keychain-db"
+          password=$(uuidgen)
+          printf '%s' "$MACOS_SIGN_P12" | base64 --decode > "$RUNNER_TEMP/sign.p12"
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 7200 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$RUNNER_TEMP/sign.p12" -k "$keychain" -P "$MACOS_SIGN_PASSWORD" \
+            -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          rm "$RUNNER_TEMP/sign.p12"
+
+      - name: Build, notarize and sign the update
+        env:
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          SPARKLE_KEY: ${{ secrets.SPARKLE_KEY }}
+        run: |
+          export NOTARY_KEY_PATH="$RUNNER_TEMP/notary.p8"
+          printf '%s' "$MACOS_NOTARY_KEY" | base64 --decode > "$NOTARY_KEY_PATH"
+          scripts/release-mac.sh
+
+      # The appcast goes up with the archive, and installed apps read the one of the latest release.
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd build/mac-release/dist
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Rafiki ${GITHUB_REF_NAME#v}" \
+            --notes-file "Rafiki-${GITHUB_REF_NAME#v}.md" "Rafiki-${GITHUB_REF_NAME#v}.zip" appcast.xml

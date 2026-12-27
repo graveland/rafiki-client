@@ -10,7 +10,8 @@ own machines. The app is a window onto your rafiki server: it does nothing witho
 - See what a waiting agent waits for, how full its context is, and your Claude usage limits.
 - Use several servers side by side.
 
-The app talks only to the servers you add. It has no analytics, and tokens are kept in the Keychain.
+The app talks only to the servers you add; the Mac app also asks GitHub for new versions of itself, if
+you let it. It has no analytics, and tokens are kept in the Keychain.
 
 ## Requirements
 

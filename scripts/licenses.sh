@@ -25,6 +25,7 @@ license "SwiftProtobuf" swift-protobuf/LICENSE.txt
 license "MarkdownUI" swift-markdown-ui/LICENSE
 license "NetworkImage" NetworkImage/LICENSE
 license "cmark-gfm" swift-cmark/COPYING
+license "Sparkle" Sparkle/LICENSE
 
 [ "$check" = --check ] || exit 0
 

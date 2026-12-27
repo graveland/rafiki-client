@@ -10,6 +10,7 @@ import SwiftUI
 
     #if os(macOS)
         @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
+        @State private var updater = AppUpdater()
     #endif
 
     var body: some Scene {
@@ -21,7 +22,7 @@ import SwiftUI
             }
             .defaultSize(width: 1120, height: 720)
             .commands {
-                RafikiCommands(model: model, servers: servers)
+                RafikiCommands(model: model, updater: updater, servers: servers)
             }
 
             MenuBarExtra(
@@ -38,7 +39,7 @@ import SwiftUI
             .menuBarExtraStyle(.menu)
 
             Settings {
-                SettingsView(model: model)
+                SettingsView(model: model, updater: updater)
             }
         #else
             WindowGroup {

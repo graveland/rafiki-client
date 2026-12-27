@@ -9,6 +9,7 @@
     /// is open, and a disabled item swallows its shortcut. Every action checks that it applies.
     struct RafikiCommands: Commands {
         let model: AppModel
+        let updater: AppUpdater
         let servers: [ServerProfile]
 
         var body: some Commands {
@@ -17,6 +18,8 @@
                     model.mac.revealMainWindow()
                     model.showsAbout = true
                 }
+                Button("Check for updates") { updater.check() }
+                    .disabled(!updater.canCheck)
             }
             CommandGroup(replacing: .newItem) {
                 Button("New agent") {

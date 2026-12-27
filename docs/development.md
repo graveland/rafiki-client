@@ -22,8 +22,9 @@ list to go through against a real daemon.
 The app has the version of the rafiki release that its SDK comes from: app 0.9.21 is built and
 tested against `rafikid` v0.9.21. The app's own releases for one rafiki version are numbered: `make
 tag` tags the commit `v0.9.21-1`, then `v0.9.21-2`, and About shows that name. Apple allows no
-suffix, so the last part is the build number and TestFlight shows 0.9.21 (2). The app also works
-with older and newer servers: each side has an API level and refuses only a peer below its own
+suffix, so TestFlight shows 0.9.21 and the build number, which is the number of commits. It has to
+rise with every release: an installed Mac app compares only this number to find an update. The app
+also works with older and newer servers: each side has an API level and refuses only a peer below its own
 minimum (`RafikiProtocol.minDaemonLevel` for the app). Both also need the same protocol epoch, which
 rafiki changes only as a last resort. When one side refuses the other, the app says which is older
 and which release it was built for.
@@ -85,6 +86,31 @@ the App Store profile:
 
 After that `make tag` and `make deploy-ios` are enough. App Store Connect raises the build number
 when it is taken, and lists a build only once it is processed.
+
+## Mac releases
+
+The Mac app is downloaded from GitHub and updates itself with [Sparkle](https://sparkle-project.org).
+Pushing a release tag starts `.github/workflows/release.yml`, which runs `scripts/release-mac.sh`:
+archive, sign with the Developer ID, notarize, zip, and write `appcast.xml`, the list of updates.
+Both files go to a GitHub release, with the commit subjects since the last tag as its notes. Installed
+apps read the appcast of the latest release, so a release marked as a prerelease or draft is not
+offered to them. The phone app is not part of this; upload it with `make deploy-ios`.
+
+The workflow reads its secrets from the `release` environment, which only `v*` tags may use:
+
+| Secret | Content |
+|---|---|
+| `MACOS_SIGN_P12`, `MACOS_SIGN_PASSWORD` | The Developer ID Application certificate with its key, in base64, and its password |
+| `MACOS_NOTARY_KEY`, `MACOS_NOTARY_KEY_ID`, `MACOS_NOTARY_ISSUER_ID` | An App Store Connect API key, the `.p8` file in base64 |
+| `SPARKLE_KEY` | The private half of `SUPublicEDKey` in `Info-macOS.plist` |
+
+An installed app accepts only an update signed with `SPARKLE_KEY`. Keep a copy of it away from
+GitHub, which never shows a secret again: without it, installed apps cannot be updated.
+
+A debug build never looks for updates. To try an update without a release, make two builds with their
+own bundle identifier and different `BUILD` numbers, write an appcast for the newer one with
+`generate_appcast`, serve it on 127.0.0.1, and start the older one with `-SUFeedURL <url>
+-SUEnableAutomaticChecks YES -SUAutomaticallyUpdate YES`. It installs the update when it quits.
 
 ## Running a build
 

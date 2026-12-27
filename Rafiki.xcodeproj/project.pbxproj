@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		A00000000000000000000001 /* RafikiKit in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000021 /* RafikiKit */; };
 		A00000000000000000000002 /* MarkdownUI in Frameworks */ = {isa = PBXBuildFile; productRef = A00000000000000000000022 /* MarkdownUI */; };
+		A00000000000000000000023 /* Sparkle in Frameworks */ = {isa = PBXBuildFile; platformFilters = (macos, ); productRef = A00000000000000000000025 /* Sparkle */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -30,6 +31,7 @@
 			files = (
 				A00000000000000000000001 /* RafikiKit in Frameworks */,
 				A00000000000000000000002 /* MarkdownUI in Frameworks */,
+				A00000000000000000000023 /* Sparkle in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -75,6 +77,7 @@
 			packageProductDependencies = (
 				A00000000000000000000021 /* RafikiKit */,
 				A00000000000000000000022 /* MarkdownUI */,
+				A00000000000000000000025 /* Sparkle */,
 			);
 			productName = Rafiki;
 			productReference = A00000000000000000000003 /* Rafiki.app */;
@@ -100,6 +103,7 @@
 			packageReferences = (
 				A00000000000000000000019 /* XCLocalSwiftPackageReference "RafikiKit" */,
 				A00000000000000000000020 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */,
+				A00000000000000000000024 /* XCRemoteSwiftPackageReference "Sparkle" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = A00000000000000000000006 /* Products */;
@@ -162,6 +166,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
+				"INFOPLIST_FILE[sdk=macosx*]" = "Info-macOS.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Rafiki;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -190,6 +195,7 @@
 				ENABLE_HARDENED_RUNTIME = YES;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = Info.plist;
+				"INFOPLIST_FILE[sdk=macosx*]" = "Info-macOS.plist";
 				INFOPLIST_KEY_CFBundleDisplayName = Rafiki;
 				INFOPLIST_KEY_ITSAppUsesNonExemptEncryption = NO;
 				INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.developer-tools";
@@ -281,6 +287,14 @@
 				version = 2.4.1;
 			};
 		};
+		A00000000000000000000024 /* XCRemoteSwiftPackageReference "Sparkle" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/sparkle-project/Sparkle";
+			requirement = {
+				kind = exactVersion;
+				version = 2.11.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -292,6 +306,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = A00000000000000000000020 /* XCRemoteSwiftPackageReference "swift-markdown-ui" */;
 			productName = MarkdownUI;
+		};
+		A00000000000000000000025 /* Sparkle */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A00000000000000000000024 /* XCRemoteSwiftPackageReference "Sparkle" */;
+			productName = Sparkle;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

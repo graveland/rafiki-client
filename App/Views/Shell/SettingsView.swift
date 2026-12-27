@@ -4,10 +4,11 @@
 
     struct SettingsView: View {
         let model: AppModel
+        let updater: AppUpdater
 
         var body: some View {
             TabView {
-                GeneralSettingsView(model: model)
+                GeneralSettingsView(model: model, updater: updater)
                     .tabItem { Label("General", systemImage: "gearshape") }
                 PresetsView(model: model)
                     .frame(width: 600, height: 560)
@@ -16,9 +17,10 @@
         }
     }
 
-    /// The global shortcuts and the two question alerts.
+    /// The global shortcuts, the two question alerts and the update check.
     private struct GeneralSettingsView: View {
         @Bindable var model: AppModel
+        let updater: AppUpdater
 
         var body: some View {
             @Bindable var alerts = model.alerts
@@ -41,9 +43,16 @@
                     Toggle("Notifications", isOn: $alerts.notifications)
                     Toggle("Popup", isOn: $alerts.popup)
                 }
+                Section("Updates") {
+                    Toggle(
+                        "Check for updates automatically",
+                        isOn: Binding(
+                            get: { updater.checksAutomatically },
+                            set: { updater.setChecksAutomatically($0) }))
+                }
             }
             .formStyle(.grouped)
-            .frame(width: 480, height: 380)
+            .frame(width: 480, height: 460)
             .background(WindowCloseReader { hotkey.cancelRecording() })
             .onDisappear { hotkey.cancelRecording() }
         }

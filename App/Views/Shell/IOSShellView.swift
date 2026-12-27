@@ -1,5 +1,6 @@
 #if os(iOS)
     import RafikiKit
+    import RafikiSDK
     import SwiftUI
 
     /// The iOS shell: the agent list with the open conversation above it. Questions have no place
@@ -16,6 +17,8 @@
             case questions
             case search
             case conversation(ConversationTarget)
+            case memories
+            case proposal(Rafiki_V1_PendingMemory)
             case agent(String)
         }
 
@@ -48,6 +51,8 @@
                     case .questions: shellContent { questionsContent }
                     case .search: shellContent { searchContent }
                     case .conversation(let target): shellContent { conversationContent(target) }
+                    case .memories: shellContent { memoriesContent }
+                    case .proposal(let item): shellContent { proposalContent(item) }
                     case .agent(let id): transcriptDestination(id)
                     }
                 }
@@ -104,6 +109,10 @@
                         .disabled(model.session == nil)
                     Button("Questions") { pushed = [.questions] }
                         .disabled(model.session == nil)
+                    Button("Memory approvals\(model.session?.memory.badge.map { " (\($0))" } ?? "")") {
+                        pushed = [.memories]
+                    }
+                    .disabled(model.session == nil)
                     Button("Presets") { shellSheet = .presets }
                         .disabled(model.session == nil)
                     Button("Servers") { shellSheet = .servers }
@@ -159,6 +168,29 @@
                 ConversationReaderView(
                     client: session.client, target: target, model: model,
                     onOpenAgent: { model.selectAgent($0) })
+            }
+        }
+
+        @ViewBuilder private var memoriesContent: some View {
+            if let session = model.session {
+                MemoryReviewView(model: model, review: session.memory) { item in
+                    pushed.append(.proposal(item))
+                }
+            }
+        }
+
+        @ViewBuilder private func proposalContent(_ item: Rafiki_V1_PendingMemory) -> some View {
+            if let session = model.session {
+                MemoryProposalView(
+                    model: model, review: session.memory, item: item,
+                    onOpenAgent: { model.selectAgent($0) },
+                    onShow: { next in
+                        guard let index = pushed.firstIndex(of: .proposal(item)) else { return }
+                        pushed.removeSubrange(index...)
+                        if let next { pushed.append(.proposal(next)) }
+                    }
+                )
+                .id(item)
             }
         }
 

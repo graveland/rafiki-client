@@ -45,13 +45,17 @@
                     }
                 }
             }
+            if let waiting = model.session?.memory.badge {
+                Button("Memory approvals (\(waiting))") {
+                    openLibrary(.memory)
+                }
+            }
             Divider()
             Button("Quick prompt") {
                 model.openQuickPrompt()
             }
             Button("Search conversations") {
-                NSApp.activate(ignoringOtherApps: true)
-                openWindow(id: LibraryView.windowID, value: LibrarySection.search)
+                openLibrary(.search)
                 model.searchRequests += 1
             }
             Button("Open Rafiki") {
@@ -61,6 +65,12 @@
             Button("Quit") {
                 NSApp.terminate(nil)
             }
+        }
+
+        private func openLibrary(_ section: LibrarySection) {
+            NSApp.activate(ignoringOtherApps: true)
+            model.librarySection = section
+            openWindow(id: LibraryView.windowID)
         }
     }
 #endif

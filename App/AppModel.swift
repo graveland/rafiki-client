@@ -193,6 +193,8 @@ final class AppModel {
         }
 
         var sidebar: SidebarItem?
+        /// What the library window shows.
+        var librarySection = LibrarySection.search
         /// Counts the requests for the search field, to give it the keyboard again.
         var searchRequests = 0
         var showsAbout = false

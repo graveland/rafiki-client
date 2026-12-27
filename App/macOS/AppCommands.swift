@@ -13,6 +13,11 @@
         let servers: [ServerProfile]
         @Environment(\.openWindow) private var openWindow
 
+        private func openLibrary(_ section: LibrarySection) {
+            model.librarySection = section
+            openWindow(id: LibraryView.windowID)
+        }
+
         var body: some Commands {
             CommandGroup(replacing: .appInfo) {
                 Button("About Rafiki") {
@@ -38,12 +43,15 @@
                 }
                 .keyboardShortcut("2", modifiers: [.command, .option])
                 Button("Search conversations") {
-                    openWindow(id: LibraryView.windowID, value: LibrarySection.search)
+                    openLibrary(.search)
                     model.searchRequests += 1
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("Memory approvals") {
+                    openLibrary(.memory)
+                }
                 Button("Presets") {
-                    openWindow(id: LibraryView.windowID, value: LibrarySection.presets)
+                    openLibrary(.presets)
                 }
                 Divider()
                 Button("Expand all agents") { model.setAllExpanded(true) }

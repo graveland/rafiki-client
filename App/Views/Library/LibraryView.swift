@@ -2,15 +2,16 @@
     import RafikiKit
     import SwiftUI
 
-    /// A part of the library window. It is also what tells one open window from another.
-    enum LibrarySection: String, CaseIterable, Codable, Identifiable {
-        case search, presets
+    /// A part of the library window.
+    enum LibrarySection: String, CaseIterable, Identifiable {
+        case search, memory, presets
 
         var id: Self { self }
 
         var title: String {
             switch self {
             case .search: "Search"
+            case .memory: "Memory approvals"
             case .presets: "Presets"
             }
         }
@@ -18,6 +19,7 @@
         var symbol: String {
             switch self {
             case .search: "magnifyingglass"
+            case .memory: "brain"
             case .presets: "square.stack.3d.up"
             }
         }
@@ -28,27 +30,30 @@
         static let windowID = "library"
 
         let model: AppModel
-        @Binding var section: LibrarySection
 
         var body: some View {
+            let section = model.librarySection
             NavigationSplitView {
                 List(
                     LibrarySection.allCases,
-                    selection: Binding(get: { section }, set: { if let new = $0 { section = new } })
+                    selection: Binding(
+                        get: { section }, set: { if let new = $0 { model.librarySection = new } })
                 ) { section in
-                    Label(section.title, systemImage: section.symbol).tag(section)
+                    Label(section.title, systemImage: section.symbol)
+                        .badge(section == .memory ? model.session?.memory.badge.map { Text($0) } : nil)
+                        .tag(section)
                 }
-                .navigationSplitViewColumnWidth(min: 140, ideal: 170, max: 240)
+                .navigationSplitViewColumnWidth(min: 140, ideal: 190, max: 240)
             } detail: {
                 if let session = model.session {
                     Group {
                         switch section {
                         case .search:
-                            ConversationSearchView(model: model, client: session.client) { agentID in
-                                model.sidebar = .agents(session.server.id)
-                                model.selectAgent(agentID)
-                                model.revealMainWindow()
-                            }
+                            ConversationSearchView(
+                                model: model, client: session.client, onOpenAgent: openAgent)
+                        case .memory:
+                            MemoryReviewView(
+                                model: model, review: session.memory, onOpenAgent: openAgent)
                         case .presets:
                             PresetsView(model: model)
                         }
@@ -68,6 +73,12 @@
             .navigationSubtitle(model.session?.server.displayName ?? "")
             // It can be the only window there is.
             .task { model.start() }
+        }
+
+        private func openAgent(_ id: String) {
+            model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.agents)
+            model.selectAgent(id)
+            model.revealMainWindow()
         }
     }
 #endif

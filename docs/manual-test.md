@@ -83,6 +83,10 @@ is an action and what should happen.
   finds a passage in the middle of a long conversation, marks the words, and opens at the message
   that has them; older messages load at the top, and "Show the rest of the conversation" at the
   bottom. "Open agent" shows the agent, and on the phone Back returns to the results.
+- Let an agent change a memory below `user.auto-load`: "Memory approvals", in the View menu on the Mac
+  and in the menu on the phone, lists it. The proposal shows the removed and added lines, spells out
+  characters that cannot be seen, and leaves the list once it is approved or rejected. When the agent
+  proposes another text while the first is open, the buttons are off until the new text is shown.
 - With two servers, open an agent on each and press Control-1 and Control-2: each shows the agent
   that was open there last. When that agent is closed, the first pinned one opens, or else the
   first of the list.

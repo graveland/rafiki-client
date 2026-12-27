@@ -20,6 +20,7 @@ public final class ServerSession {
     public let agents: AgentStore
     public let questions: QuestionStore
     public let actions: AgentActions
+    public let memory: MemoryReview
     public private(set) var problem: SessionProblem?
     /// The age of what is drawn from the cache. Nil while live.
     public private(set) var cachedAt: Date?
@@ -80,6 +81,7 @@ public final class ServerSession {
         self.agents = agents
         self.questions = questions
         self.actions = AgentActions(client: client, agents: agents)
+        self.memory = MemoryReview(client: client)
         self.problem = nil
         self.cachedAt = dates.min()
         self.savedAgents = cachedAgents?.value
@@ -222,6 +224,7 @@ public final class ServerSession {
         active = true
         agents.start()
         questions.start()
+        Task { [memory] in await memory.load() }
         for transcript in transcripts.values {
             transcript.start()
         }

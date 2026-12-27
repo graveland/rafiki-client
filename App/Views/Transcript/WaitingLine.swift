@@ -56,6 +56,19 @@ private struct WaitingDetails: View {
     let onOpenAgent: (String) -> Void
 
     var body: some View {
+        FitToContent(widths: 340...760, maxHeight: maxHeight) { details }
+    }
+
+    /// A popover that needs more room than the window has may leave it, but not the screen.
+    private var maxHeight: CGFloat {
+        #if os(macOS)
+            (NSScreen.main?.visibleFrame.height ?? 800) * 0.75
+        #else
+            .infinity
+        #endif
+    }
+
+    private var details: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(waiting.text).font(.headline)
@@ -91,10 +104,32 @@ private struct WaitingDetails: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+/// As wide as the longest line of its content and as tall as the content is at that width,
+/// within limits. A sheet gives a fixed size, which it fills.
+private struct FitToContent: Layout {
+    let widths: ClosedRange<CGFloat>
+    let maxHeight: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let content = subviews.first else { return .zero }
         #if os(macOS)
-            .frame(width: 460)
-            .frame(maxHeight: 420)
+            let proposal = ProposedViewSize.unspecified
         #endif
+        let longestLine = content.sizeThatFits(.unspecified).width.rounded(.up)
+        let width = proposal.width ?? min(max(longestLine, widths.lowerBound), widths.upperBound)
+        let height =
+            proposal.height
+            ?? min(content.sizeThatFits(.init(width: width, height: nil)).height, maxHeight)
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(
+        in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()
+    ) {
+        subviews.first?.place(at: bounds.origin, proposal: .init(bounds.size))
     }
 }
 
@@ -113,7 +148,6 @@ private struct PendingWorkRow: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(work.text)
                     .font(isJob ? .callout.monospaced() : .callout)
-                    .lineLimit(10)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 6) {

@@ -6,6 +6,9 @@ struct AboutView: View {
     @Environment(\.dismiss) private var dismiss
     private let stamp = BuildStamp(info: Bundle.main.infoDictionary ?? [:])
     private let sourceCode = URL(string: "https://github.com/graveland/rafiki-client")!
+    /// App Store Connect has this address too, so the file keeps its name.
+    private let privacyPolicy = URL(
+        string: "https://github.com/graveland/rafiki-client/blob/main/PRIVACY.md")!
 
     var body: some View {
         NavigationStack {
@@ -20,6 +23,7 @@ struct AboutView: View {
                 }
                 Section {
                     Link("Source code", destination: sourceCode)
+                    Link("Privacy policy", destination: privacyPolicy)
                     NavigationLink("Licenses") { LicensesView() }
                 } footer: {
                     Text("Copyright 2026 Brent Graveland. Apache License 2.0.")

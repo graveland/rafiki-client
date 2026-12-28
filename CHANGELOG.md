@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.25-3
+
+- **Privacy policy:** About links to it. It says what the app sends, to whom, and what the push relay keeps.
+
 ## 0.9.25-2
 
 - **Questions:** when an agent answers your reply, the notification on the Mac shows what it wrote. It showed only the title of the question before. The phone does the same with a newer server than rafiki 0.9.25.

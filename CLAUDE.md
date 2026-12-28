@@ -68,6 +68,7 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 
 | Question | Rule |
 |---|---|
+| Data that leaves the device | A new place the app sends data to, or a new kind of data that the push relay keeps, changes `PRIVACY.md` and `App/PrivacyInfo.xcprivacy`. The manifest also names the reason for each use of `UserDefaults` and file dates. App Store Connect and About link to `PRIVACY.md`, so it is never renamed. |
 | Adding an app file | `App/` and `Notifications/` are file system synchronized groups: adding a file under them needs no project edit. |
 | Editing `Rafiki.xcodeproj` | Do not edit it to add files (no edits to `project.pbxproj` for new files). `Info.plist` is not edited either. |
 | Make target to build | `make build-macos` and `make build-ios` use `CODE_SIGNING_ALLOWED=NO`. |

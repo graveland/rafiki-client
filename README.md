@@ -21,7 +21,8 @@ own machines. The app is a window onto your rafiki server: it does nothing witho
 The app talks only to the servers you add, with two exceptions that you can turn off: the Mac app asks
 GitHub for new versions of itself, and a phone with notifications turned on registers with a
 [relay](https://github.com/graveland/rafiki-relay) that passes them to Apple. Their texts are encrypted
-by your server for your phone. The app has no analytics, and tokens are kept in the Keychain.
+by your server for your phone. The app has no analytics, and tokens are kept in the Keychain. See the
+[privacy policy](PRIVACY.md).
 
 ## Requirements
 

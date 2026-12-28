@@ -16,6 +16,12 @@ public enum PushNotifications {
         userInfo[codeKey] as? String
     }
 
+    /// What no two pushes have in common, not even two that replace each other on the screen: each is
+    /// sealed with a key of its own, and each code is random.
+    public static func mark(of userInfo: [AnyHashable: Any]) -> String? {
+        code(in: userInfo) ?? userInfo[sealedKey] as? String
+    }
+
     /// Opens the message of a push. Nil when it has none that this phone can read.
     public static func open(
         _ userInfo: [AnyHashable: Any], permits: [PushPermit]

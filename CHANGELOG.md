@@ -3,6 +3,11 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.23-2
+
+- **Phone:** a notification that arrives while the app is open shows once. Some versions of iOS showed it twice.
+- **Phone:** the number on the icon follows an answer given in the app. It kept the old number before.
+
 ## 0.9.23-1
 
 - **Notifications on the phone:** a question of an agent reaches an iPhone or iPad when the app is closed, and a tap opens it. Turn it on for each server under Notifications in the menu. The text is encrypted for your phone, and the number on the icon says how many questions wait. This needs a server with rafiki 0.9.23.

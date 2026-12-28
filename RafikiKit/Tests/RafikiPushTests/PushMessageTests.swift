@@ -93,6 +93,9 @@ private func permit(
         #expect(PushNotifications.target(content.userInfo) == .init(server: server, record: "q_1"))
         #expect(PushNotifications.records(content.userInfo) == ["q_1", "q_2"])
         #expect(PushNotifications.target(["permit": "x"]) == nil)
+        #expect(PushNotifications.mark(of: info) == sealed.base64EncodedString())
+        #expect(PushNotifications.mark(of: ["code": "123"]) == "123")
+        #expect(PushNotifications.mark(of: ["permit": "x"]) == nil)
     }
 
     @Test func showsMarkdownWithoutItsMarks() {

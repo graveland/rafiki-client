@@ -51,6 +51,9 @@
         /// Tapped before there was a model to open it.
         private var pendingTarget: PushNotifications.Target?
 
+        /// The push that arrived last while the app was open.
+        private var lastArrived: String?
+
         private struct TokenTimeout: LocalizedError {
             var errorDescription: String? { "Apple's push service cannot be reached." }
         }
@@ -136,18 +139,24 @@
             Task { await model.openQuestion(target.record, on: target.server) }
         }
 
-        /// Takes away the notifications of questions that were answered while the app is open. In
+        /// Corrects the number and takes away the notifications of questions that were answered while
+        /// the app is open. In
         /// the background the server tells it, which iOS allows only a few times an hour.
         private func watchQuestions() {
             guard let model else { return }
-            let waiting = withObservationTracking {
-                model.servers.servers.compactMap { server in
-                    model.waitingQuestions(on: server.id).map { (server.id, $0) }
-                }
+            let (waiting, number) = withObservationTracking {
+                (
+                    model.servers.servers.compactMap { server in
+                        model.waitingQuestions(on: server.id).map { (server.id, $0) }
+                    },
+                    phone?.number { model.waitingQuestions(on: $0)?.count }
+                )
             } onChange: { [weak self] in
                 Task { @MainActor [weak self] in self?.watchQuestions() }
             }
             guard phone != nil, !waiting.isEmpty else { return }
+            // Apple does not keep a number for a phone that is off.
+            if let number { UNUserNotificationCenter.current().setBadgeCount(number) }
             Task {
                 for (server, ids) in waiting {
                     await PushNotifications.remove(server: server) { !ids.contains($0) }
@@ -164,7 +173,8 @@
         ) async -> UNNotificationPresentationOptions {
             let info = notification.request.content.userInfo
             return arrived(
-                code: PushNotifications.code(in: info), target: PushNotifications.target(info))
+                mark: PushNotifications.mark(of: info), code: PushNotifications.code(in: info),
+                target: PushNotifications.target(info))
         }
 
         func userNotificationCenter(
@@ -177,8 +187,13 @@
         }
 
         private func arrived(
-            code: String?, target: PushNotifications.Target?
+            mark: String?, code: String?, target: PushNotifications.Target?
         ) -> UNNotificationPresentationOptions {
+            // iOS 18 asks twice about one push and would show it twice.
+            if let mark {
+                if mark == lastArrived { return [] }
+                lastArrived = mark
+            }
             if let code {
                 phone?.received(code: code)
                 return []
@@ -186,9 +201,10 @@
             if let target, let model, target.server == model.servers.activeID,
                 target.record == model.shownQuestionID
             {
-                return []
+                return .badge
             }
-            return [.banner, .list, .sound]
+            // Without `badge` iOS ignores the number, also of a push that has nothing else.
+            return [.banner, .list, .sound, .badge]
         }
     }
 #endif

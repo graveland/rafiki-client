@@ -86,6 +86,21 @@ public final class PushPhone {
     public func state(of server: UUID) -> State { states[server] ?? .off }
     public func isOn(_ server: UUID) -> Bool { entries[server] != nil }
 
+    /// The number that belongs on the icon. Nil when it is turned off, or when `waiting` does not
+    /// know how many questions wait on one of the servers.
+    public func number(waiting: (UUID) -> Int?) -> Int? {
+        // Read for the observer: `entries` is not observed and changes together with it.
+        _ = states
+        guard showsNumber, !entries.isEmpty else { return nil }
+        var counts: [String: Int] = [:]
+        for (server, entry) in entries {
+            guard let count = waiting(server) else { return nil }
+            // Two entries of the list can be one server, which has one permit.
+            counts[entry.permit ?? server.uuidString] = count
+        }
+        return counts.values.reduce(0, +)
+    }
+
     // MARK: - What the person does
 
     public func turnOn(_ server: Server) async {

@@ -205,10 +205,15 @@ private struct Fixture {
         #expect(put.messageKey == key.publicKey.rawRepresentation)
         #expect(permit.server == server.profile.id && permit.serverKey == Data(repeating: 7, count: 32))
         #expect(await f.phone.test(server) == "failed_precondition")
+        #expect(f.phone.number { _ in 3 } == 3)
+        #expect(f.phone.number { _ in nil } == nil, "unknown is not zero")
+        await f.phone.setShowsNumber(false, servers: [server])
+        #expect(f.phone.number { _ in 3 } == nil && f.world.clears == 1)
+        await f.phone.setShowsNumber(true, servers: [server])
 
         await f.phone.turnOff(server)
         #expect(f.phone.state(of: server.profile.id) == .off && !f.phone.isOn(server.profile.id))
-        #expect(try f.permits.permits().isEmpty && f.relay.permits.isEmpty && f.world.clears == 1)
+        #expect(try f.permits.permits().isEmpty && f.relay.permits.isEmpty && f.world.clears == 2)
         #expect(daemon.requests.contains { $0.method == "DeletePushDevice" })
     }
 
@@ -258,6 +263,7 @@ private struct Fixture {
         await f.phone.turnOn(one)
         await f.phone.turnOn(two)
         #expect(try f.permits.permits().count == 1)
+        #expect(f.phone.number { _ in 2 } == 2, "counted once")
         await f.phone.turnOff(one)
         #expect(f.relay.permits.count == 1 && f.phone.state(of: two.profile.id) == .on)
         await f.phone.turnOff(two)

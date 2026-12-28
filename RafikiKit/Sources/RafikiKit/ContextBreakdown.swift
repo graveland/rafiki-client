@@ -47,6 +47,7 @@ public struct ContextBreakdown: Equatable, Sendable {
         public let title: String
         public let bytes: Int64
         public let tokens: Int64
+        /// The entry's place in the answer, which is what makes the id unique.
         public let id: String
 
         public var tokensText: String { ContextBreakdown.tokensText(tokens) }
@@ -75,7 +76,7 @@ public struct ContextBreakdown: Equatable, Sendable {
         let parts = response.groups.map { Part($0, prompt: response.promptTokens) }
         overhead = parts.filter { $0.section == Self.overheadSection }
         conversation = parts.filter { $0.section != Self.overheadSection }
-        largest = response.largest.map(Largest.init)
+        largest = response.largest.enumerated().map { Largest($1, at: $0) }
         warning = response.warning.isEmpty ? nil : response.warning
     }
 
@@ -138,13 +139,15 @@ extension ContextBreakdown.Item {
 }
 
 extension ContextBreakdown.Largest {
-    init(_ largest: Rafiki_V1_ContextLargest) {
+    /// `at` is the entry's place in the answer: a message can have several of the same kind, as
+    /// parallel tool calls do, so neither the ordinal nor the label is unique.
+    init(_ largest: Rafiki_V1_ContextLargest, at index: Int) {
         ordinal = largest.ordinal
         label = largest.label
         title = largest.label.isEmpty ? "(unnamed)" : largest.label
         bytes = largest.bytes
         tokens = largest.tokens
-        id = "\(largest.ordinal)/\(title)"
+        id = "\(index)/\(largest.ordinal)/\(title)"
     }
 }
 
@@ -196,8 +199,6 @@ public final class ContextBreakdownStore {
         switch rafiki.kind {
         case .other(.unimplemented):
             return "This server does not report context details. Update it to see them."
-        case .other(.failedPrecondition) where !rafiki.message.isEmpty:
-            return rafiki.message
         default:
             return rafiki.message.isEmpty ? fallback : rafiki.message
         }

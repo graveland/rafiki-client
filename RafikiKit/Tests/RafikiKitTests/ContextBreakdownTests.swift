@@ -1,5 +1,4 @@
 import Foundation
-import Network
 import RafikiSDK
 import Synchronization
 import Testing
@@ -56,87 +55,6 @@ private func response(
         $0.groups = groups
         $0.largest = largest
         $0.warning = warning
-    }
-}
-
-/// A loopback server that handles each connection on a concurrent queue, so a handler may hold one
-/// answer while another request is served.
-private final class BreakdownServer: @unchecked Sendable {
-    private let listener: NWListener
-    private let queue = DispatchQueue(label: "breakdown", attributes: .concurrent)
-    private let handler: @Sendable (StubServer.Request) throws -> StubServer.Answer
-
-    init(_ handler: @escaping @Sendable (StubServer.Request) throws -> StubServer.Answer)
-        async
-        throws
-    {
-        self.handler = handler
-        let parameters = NWParameters.tcp
-        parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
-        listener = try NWListener(using: parameters)
-        listener.newConnectionHandler = { [weak self] connection in
-            self?.accept(connection)
-        }
-        await withCheckedContinuation { (ready: CheckedContinuation<Void, Never>) in
-            listener.stateUpdateHandler = { [listener] state in
-                if case .ready = state {
-                    listener.stateUpdateHandler = nil
-                    ready.resume()
-                }
-            }
-            listener.start(queue: queue)
-        }
-    }
-
-    deinit { listener.cancel() }
-
-    var url: URL { URL(string: "http://127.0.0.1:\(listener.port!.rawValue)")! }
-
-    private func accept(_ connection: NWConnection) {
-        connection.start(queue: queue)
-        read(connection, Data())
-    }
-
-    private func read(_ connection: NWConnection, _ buffer: Data) {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) {
-            [weak self] data, _, done, error in
-            guard let self else { return }
-            let buffer = buffer + (data ?? Data())
-            if let request = Self.parse(buffer) {
-                self.respond(connection, request)
-            } else if !done && error == nil {
-                self.read(connection, buffer)
-            }
-        }
-    }
-
-    private static func parse(_ buffer: Data) -> StubServer.Request? {
-        guard let end = buffer.range(of: Data("\r\n\r\n".utf8)),
-            let head = String(data: buffer[..<end.lowerBound], encoding: .utf8)
-        else { return nil }
-        let lines = head.components(separatedBy: "\r\n")
-        var headers: [String: String] = [:]
-        for line in lines.dropFirst() {
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            headers[line[..<colon].lowercased()] =
-                line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-        }
-        let body = Data(buffer[end.upperBound...])
-        guard body.count >= Int(headers["content-length"] ?? "0")! else { return nil }
-        let path = lines[0].split(separator: " ")[1]
-        return StubServer.Request(
-            method: String(path.split(separator: "/").last ?? ""), headers: headers, body: body)
-    }
-
-    private func respond(_ connection: NWConnection, _ request: StubServer.Request) {
-        let answer = (try? handler(request)) ?? .proxyError(500)
-        var head = "HTTP/1.1 \(answer.status) Stub\r\nConnection: close\r\n"
-        for (name, value) in answer.headers { head += "\(name): \(value)\r\n" }
-        connection.send(
-            content: Data((head + "\r\n").utf8) + answer.body,
-            contentContext: answer.close ? .finalMessage : .defaultMessage,
-            isComplete: answer.close,
-            completion: .contentProcessed { _ in connection.cancel() })
     }
 }
 
@@ -241,6 +159,16 @@ private struct Broken: LocalizedError {
         #expect(breakdown.warning == nil)
     }
 
+    @Test func entriesOfOneMessageHaveDistinctIDs() {
+        let breakdown = ContextBreakdown(
+            response(largest: [
+                largest(392, "Bash", tokens: 500), largest(392, "Bash", tokens: 500),
+                largest(392, "", tokens: 10), largest(392, "", tokens: 10),
+            ]))
+        #expect(breakdown.largest.map(\.title) == ["Bash", "Bash", "(unnamed)", "(unnamed)"])
+        #expect(Set(breakdown.largest.map(\.id)).count == 4)
+    }
+
     @Test func tokenTextIsATildeAndTheShortForm() {
         #expect(ContextBreakdown.tokensText(0) == "~0")
         #expect(ContextBreakdown.tokensText(900) == "~900")
@@ -292,7 +220,7 @@ private struct Broken: LocalizedError {
     @Test func aSlowFirstLoadDoesNotReplaceTheSecond() async throws {
         let gate = DispatchSemaphore(value: 0)
         let slowSeen = Mutex(false)
-        let daemon = try await BreakdownServer { request in
+        let daemon = try await GatedServer { request in
             let asked = try request.message(Rafiki_V1_GetContextBreakdownRequest.self)
             if asked.childID == "slow" {
                 slowSeen.withLock { $0 = true }

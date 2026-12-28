@@ -26,7 +26,7 @@ private struct TestDefaults {
 
 /// A loopback server that handles each connection on a concurrent queue, so a
 /// handler may hold one answer while another request is served.
-private final class GatedServer: @unchecked Sendable {
+final class GatedServer: @unchecked Sendable {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "gated.spawn", attributes: .concurrent)
     private let handler: @Sendable (StubServer.Request) throws -> StubServer.Answer

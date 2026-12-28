@@ -72,6 +72,9 @@ is an action and what should happen.
   awaiting an answer, but no number at zero, the Quick prompt shortcut opens its panel, sends,
   and closes the panel on a second press, the question popup appears without taking keyboard focus, and a new
   question arrives as a notification.
+- On a phone turn on notifications for a server and send a test. With the app closed, a question
+  arrives with its text and a tap opens it, also one of a server that is not open. Answer one on the
+  Mac within 45 seconds of input there: the phone stays silent. Sign out: nothing arrives any more.
 - Press Command-Shift-R in another app: Rafiki comes forward with the cursor in the message
   box, also from hidden, minimized and closed. A second press hides it and the other app has
   the keyboard again. The quick prompt still opens while Rafiki is hidden.

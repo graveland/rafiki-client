@@ -11,6 +11,8 @@ import SwiftUI
     #if os(macOS)
         @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
         @State private var updater = AppUpdater()
+    #else
+        @UIApplicationDelegateAdaptor(PhoneDelegate.self) private var phoneDelegate
     #endif
 
     var body: some Scene {

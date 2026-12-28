@@ -27,12 +27,14 @@
         private enum ShellSheet: Identifiable {
             case servers
             case presets
+            case notifications(PushPhone)
             case about
 
             var id: String {
                 switch self {
                 case .servers: return "servers"
                 case .presets: return "presets"
+                case .notifications: return "notifications"
                 case .about: return "about"
                 }
             }
@@ -63,6 +65,8 @@
             }
             // What is open belongs to the server it was read from.
             .onChange(of: model.servers.activeID) { _, _ in pushed = [] }
+            // A notification can open a question while a sheet covers its place.
+            .onChange(of: model.shownQuestionID) { _, id in if id != nil { shellSheet = nil } }
             .sheet(item: $model.shownQuestion) { item in
                 QuestionSheetHost(
                     model: model, questionID: item.id, asker: item.asker,
@@ -127,6 +131,9 @@
                     Button("Presets") { shellSheet = .presets }
                         .disabled(model.session == nil)
                     Button("Servers") { shellSheet = .servers }
+                    if let phone = PhoneNotifications.shared.phone {
+                        Button("Notifications") { shellSheet = .notifications(phone) }
+                    }
                     Button("About") { shellSheet = .about }
                 } label: {
                     Image(systemName: "ellipsis.circle")
@@ -264,6 +271,8 @@
                             }
                         }
                 }
+            case .notifications(let phone):
+                NotificationSettingsView(model: model, phone: phone)
             case .about:
                 AboutView()
             }

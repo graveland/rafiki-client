@@ -7,7 +7,8 @@ own machines. The app is a window onto your rafiki server: it does nothing witho
 
 - Follow agents and their subagents live, with every tool call and its result.
 - Write to an agent while it works, attach images, stop a turn.
-- Answer the questions agents ask, from a popup or a notification on the Mac.
+- Answer the questions agents ask, from a popup or a notification on the Mac and a notification on
+  the phone.
 - Start agents from presets, change their model or budget, clone and compact them.
 - See what a waiting agent waits for, how full its context is, and your Claude usage limits.
 - Search every conversation the server keeps, also those of closed agents, and
@@ -17,13 +18,15 @@ own machines. The app is a window onto your rafiki server: it does nothing witho
 - Set up the secrets agents may use, on the Mac. Values are never shown again.
 - Use several servers side by side.
 
-The app talks only to the servers you add; the Mac app also asks GitHub for new versions of itself, if
-you let it. It has no analytics, and tokens are kept in the Keychain.
+The app talks only to the servers you add, with two exceptions that you can turn off: the Mac app asks
+GitHub for new versions of itself, and a phone with notifications turned on registers with a
+[relay](https://github.com/graveland/rafiki-relay) that passes them to Apple. Their texts are encrypted
+by your server for your phone. The app has no analytics, and tokens are kept in the Keychain.
 
 ## Requirements
 
 - macOS 15, or iOS or iPadOS 18.
-- A rafiki server (`rafikid`). App 0.9.22 is built for `rafikid` v0.9.22 and works with older and newer
+- A rafiki server (`rafikid`). App 0.9.23 is built for `rafikid` v0.9.23 and works with older and newer
   servers too; when one is too old or too new, the app says which side to update.
 
 ## Install
@@ -53,6 +56,9 @@ server. Then add it in the app:
 - **Token:** the output of `rafiki token mint`. A server with single sign-on also offers sign-in
   through the browser. On a phone that needs the app to stay alive while you switch to an
   authenticator app; if it does not come back signed in, paste a token instead.
+
+**Notifications on the phone** are in the menu over the agent list, with a switch for each server. The
+server needs rafiki 0.9.23.
 
 A phone needs `https://`.
 [Deploying rafiki](https://github.com/graveland/rafiki/blob/main/docs/guide/deployment.md) covers

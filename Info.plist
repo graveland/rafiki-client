@@ -7,5 +7,13 @@
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 	</dict>
+	<key>PushKeychainGroup</key>
+	<string>$(AppIdentifierPrefix)dev.graveland.rafiki.push</string>
+	<key>PushRelayURL</key>
+	<string>$(PUSH_RELAY_URL)</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 </dict>
 </plist>

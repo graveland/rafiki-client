@@ -34,7 +34,7 @@ objects=$(find build/xcode/Build/Intermediates.noindex/Rafiki.build/Debug \
 [ -n "$objects" ] || { echo "no link list: run make build-macos first" >&2; exit 1; }
 for object in $objects; do
 	case $object in
-	RafikiKit.o | RafikiSDK.o) ;;
+	RafikiKit.o | RafikiPush.o | RafikiSDK.o) ;;
 	Connect.o | SwiftProtobuf.o | MarkdownUI.o | NetworkImage.o | cmark-gfm.o | cmark-gfm-extensions.o) ;;
 	*)
 		echo "the app links $object, which has no license in scripts/licenses.sh" >&2

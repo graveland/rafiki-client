@@ -6,7 +6,7 @@ PROJECT := Rafiki.xcodeproj
 PACKAGES := -packageAuthorizationProvider netrc -packageCachePath $(CURDIR)/build/package-cache
 XCODEBUILD := xcodebuild -quiet $(PACKAGES) -project $(PROJECT) -scheme Rafiki -derivedDataPath build/xcode \
 	CODE_SIGNING_ALLOWED=NO
-SWIFT_FILES := App scripts/icon.swift RafikiKit/Sources RafikiKit/Tests RafikiKit/Package.swift
+SWIFT_FILES := App Notifications scripts/icon.swift RafikiKit/Sources RafikiKit/Tests RafikiKit/Package.swift
 
 # Passed on the command line, not written to the project, so a deploy leaves the tree clean and
 # About shows a commit without "-dirty". It is the number of commits, so that it rises with every
@@ -54,7 +54,7 @@ icon: ## Render the app icon from scripts/icon.
 	swift scripts/icon.swift App/Assets.xcassets/AppIcon.appiconset
 
 archive:
-	$(ARCHIVE) -destination 'generic/platform=iOS' -archivePath build/Rafiki.xcarchive archive
+	$(ARCHIVE) -allowProvisioningUpdates $(ASC_AUTH) -destination 'generic/platform=iOS' -archivePath build/Rafiki.xcarchive archive
 
 archive-macos:
 	$(ARCHIVE) $(MAC_SIGNING) -destination 'generic/platform=macOS' -archivePath build/Rafiki-macOS.xcarchive archive

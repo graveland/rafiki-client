@@ -7,10 +7,19 @@
     <key>destination</key>
     <string>upload</string>
     <key>signingStyle</key>
-    <string>automatic</string>
+    <string>manual</string>
+    <key>signingCertificate</key>
+    <string>Apple Distribution</string>
     <key>teamID</key>
     <string>8B8XRB5F6E</string>
     <key>uploadSymbols</key>
     <true/>
+    <key>provisioningProfiles</key>
+    <dict>
+        <key>dev.graveland.rafiki</key>
+        <string>Rafiki App Store</string>
+        <key>dev.graveland.rafiki.notifications</key>
+        <string>Rafiki Notifications App Store</string>
+    </dict>
 </dict>
 </plist>

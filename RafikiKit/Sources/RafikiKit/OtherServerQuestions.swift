@@ -38,6 +38,9 @@ public final class OtherServerQuestions {
         return store.openCount
     }
 
+    /// Which questions await the operator on `server`, or nil when that is not known.
+    public func waiting(on server: UUID) -> Set<String>? { watches[server]?.store.waitingIDs }
+
     /// Watches exactly `targets`. A stream whose address and token are the same
     /// stays open. `held` gives the questions to count until a new one is live.
     public func watch(_ targets: [Target], held: (UUID) async -> [Rafiki_V1_Question]) async {

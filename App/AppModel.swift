@@ -249,6 +249,8 @@ final class AppModel {
             self.mac = extras
             extras.connect(self)
             AppDelegate.reopen = { [weak self] in self?.revealMainWindow() }
+        #else
+            PhoneNotifications.shared.connect(self)
         #endif
     }
 
@@ -316,65 +318,6 @@ final class AppModel {
             mac.hideQuickPrompt()
         }
 
-        @discardableResult
-        func openQuestionFromAlert(_ id: String) -> Bool {
-            clearPendingAlertQuestion()
-            revealMainWindow()
-            let questions = session?.questions.questions ?? []
-            switch QuestionAlerts.openResult(for: id, in: questions) {
-            case .open(let questionID):
-                requestShowQuestion(questionID)
-                return true
-            case .gone:
-                if servers.active != nil, session?.questions.state != .live {
-                    deferAlertQuestion(id)
-                    return true
-                }
-                showMessage(title: "Question", message: QuestionAlerts.goneMessage)
-                return false
-            }
-        }
-
-        /// Keeps a clicked question id until the session's store is live.
-        private func deferAlertQuestion(_ id: String) {
-            pendingAlertQuestionID = id
-            pendingAlertServerID = servers.activeID
-            rearmAlertQuestionWatch()
-        }
-
-        private func rearmAlertQuestionWatch() {
-            alertQuestionWatch += 1
-            let watch = alertQuestionWatch
-            withObservationTracking {
-                _ = session?.questions.state
-            } onChange: { [weak self] in
-                Task { @MainActor [weak self] in
-                    guard let self, self.alertQuestionWatch == watch,
-                        let pending = self.pendingAlertQuestionID
-                    else { return }
-                    self.considerPendingAlertQuestion(pending)
-                }
-            }
-        }
-
-        private func considerPendingAlertQuestion(_ id: String) {
-            guard let serverID = pendingAlertServerID, servers.activeID == serverID else {
-                clearPendingAlertQuestion()
-                return
-            }
-            guard let session, session.server.id == serverID,
-                session.questions.state == .live
-            else {
-                rearmAlertQuestionWatch()
-                return
-            }
-            pendingAlertQuestionID = nil
-            pendingAlertServerID = nil
-            if !openQuestionFromAlert(id) {
-                mac.discardQuestionAlert(id)
-            }
-        }
-
         func openAgentFromQuestionPopup(_ agentID: String) {
             mac.requestOpenAgentFromQuestionPopup(agentID)
         }
@@ -398,6 +341,119 @@ final class AppModel {
             Task { await composer.stop() }
         }
     #endif
+
+    // MARK: - Alerts
+
+    /// Opens the question of a clicked notification. False when it no longer waits.
+    @discardableResult
+    func openQuestionFromAlert(_ id: String) -> Bool {
+        clearPendingAlertQuestion()
+        #if os(macOS)
+            revealMainWindow()
+        #endif
+        let questions = session?.questions.questions ?? []
+        switch QuestionAlerts.openResult(for: id, in: questions) {
+        case .open(let questionID):
+            requestShowQuestion(questionID)
+            return true
+        case .gone:
+            if servers.active != nil, session?.questions.state != .live {
+                deferAlertQuestion(id)
+                return true
+            }
+            showMessage(title: "Question", message: QuestionAlerts.goneMessage)
+            return false
+        }
+    }
+
+    /// Keeps a clicked question id until the session's store is live.
+    private func deferAlertQuestion(_ id: String) {
+        pendingAlertQuestionID = id
+        pendingAlertServerID = servers.activeID
+        rearmAlertQuestionWatch()
+    }
+
+    private func rearmAlertQuestionWatch() {
+        alertQuestionWatch += 1
+        let watch = alertQuestionWatch
+        withObservationTracking {
+            _ = session?.questions.state
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self, self.alertQuestionWatch == watch,
+                    let pending = self.pendingAlertQuestionID
+                else { return }
+                self.considerPendingAlertQuestion(pending)
+            }
+        }
+    }
+
+    private func considerPendingAlertQuestion(_ id: String) {
+        guard let serverID = pendingAlertServerID, servers.activeID == serverID else {
+            clearPendingAlertQuestion()
+            return
+        }
+        guard let session, session.server.id == serverID,
+            session.questions.state == .live
+        else {
+            rearmAlertQuestionWatch()
+            return
+        }
+        pendingAlertQuestionID = nil
+        pendingAlertServerID = nil
+        let opened = openQuestionFromAlert(id)
+        #if os(macOS)
+            if !opened { mac.discardQuestionAlert(id) }
+        #else
+            _ = opened
+        #endif
+    }
+
+    #if os(iOS)
+        /// Opens a question of any saved server.
+        func openQuestion(_ id: String, on server: UUID) async {
+            guard servers.servers.contains(where: { $0.id == server }) else { return }
+            start()
+            await switchServer(to: server)
+            openQuestionFromAlert(id)
+        }
+
+        /// The questions that await an answer on a server, or nil when that is not known.
+        func waitingQuestions(on id: UUID) -> Set<String>? {
+            if let session, session.server.id == id { return session.questions.waitingIDs }
+            return otherQuestions.waiting(on: id)
+        }
+
+        /// A server with this phone's login there. Nil when it is signed out.
+        func pushServer(_ id: UUID) -> PushPhone.Server? {
+            guard let profile = servers.servers.first(where: { $0.id == id }),
+                let token = (try? servers.token(for: id)) ?? nil
+            else { return nil }
+            return .init(profile: profile, token: token)
+        }
+
+        var pushServers: [PushPhone.Server] { servers.servers.compactMap { pushServer($0.id) } }
+    #endif
+
+    /// Repairs the notifications of this phone. `force` checks even what was checked just now.
+    func refreshPush(force: Bool = false) {
+        #if os(iOS)
+            guard let phone = PhoneNotifications.shared.phone else { return }
+            Task { await phone.refresh(pushServers, force: force) }
+        #endif
+    }
+
+    /// Ends the notifications of a server. Made while the server still has its login, and called
+    /// once that is gone.
+    private func pushDeparture(_ id: UUID) -> @MainActor () -> Void {
+        #if os(iOS)
+            guard let phone = PhoneNotifications.shared.phone else { return {} }
+            let login = pushServer(id)
+            return { Task { await phone.forget(id, login: login) } }
+        #else
+            return {}
+        #endif
+    }
 
     // MARK: - Lifecycle
 
@@ -426,18 +482,19 @@ final class AppModel {
     }
 
     func activate(_ id: UUID) {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            await self.withLifecycle {
-                guard self.servers.servers.contains(where: { $0.id == id }),
-                    self.servers.activeID != id
-                else { return }
-                self.servers.activate(id)
-                self.noteActiveServer()
-                self.generation += 1
-                let gen = self.generation
-                await self.syncLocked(generation: gen)
-            }
+        Task { @MainActor [weak self] in await self?.switchServer(to: id) }
+    }
+
+    private func switchServer(to id: UUID) async {
+        await withLifecycle {
+            guard self.servers.servers.contains(where: { $0.id == id }),
+                self.servers.activeID != id
+            else { return }
+            self.servers.activate(id)
+            self.noteActiveServer()
+            self.generation += 1
+            let gen = self.generation
+            await self.syncLocked(generation: gen)
         }
     }
 
@@ -849,6 +906,7 @@ final class AppModel {
             } catch {
                 return self.message(for: error)
             }
+            self.refreshPush(force: true)
             if self.servers.activeID == serverID {
                 self.generation += 1
                 let gen = self.generation
@@ -861,10 +919,12 @@ final class AppModel {
     @discardableResult
     func signOut(_ id: UUID) async -> String? {
         await withLifecycle {
+            let leavePush = self.pushDeparture(id)
             do {
                 try await ServerDeparture.perform(
                     { try self.servers.signOut(id) },
                     then: {
+                        leavePush()
                         if self.pendingAlertServerID == id {
                             self.clearPendingAlertQuestion()
                         }
@@ -898,6 +958,7 @@ final class AppModel {
     func remove(_ id: UUID) async -> String? {
         await withLifecycle {
             let wasActive = self.servers.activeID == id
+            let leavePush = self.pushDeparture(id)
             do {
                 try await ServerDeparture.perform(
                     {
@@ -906,6 +967,7 @@ final class AppModel {
                         self.lastAgents.forget(server: id)
                     },
                     then: {
+                        leavePush()
                         if self.pendingAlertServerID == id {
                             self.clearPendingAlertQuestion()
                         }
@@ -941,6 +1003,7 @@ final class AppModel {
         let moved = ServerEndpoint.moved(from: profile.url, to: url)
         let urlChanged = profile.url.absoluteString != url.absoluteString
         let wasActive = servers.activeID == id
+        let leavePush = pushDeparture(id)
         if moved {
             if wasActive {
                 await closeSessionLocked()
@@ -957,6 +1020,7 @@ final class AppModel {
         }
         do {
             try servers.update(id, name: name, url: url)
+            if moved { leavePush() }
             if let newToken {
                 try servers.setToken(newToken, for: id)
             }
@@ -968,6 +1032,7 @@ final class AppModel {
             }
             throw error
         }
+        refreshPush(force: true)
         guard wasActive else { return }
         if moved || urlChanged || newToken != nil {
             generation += 1

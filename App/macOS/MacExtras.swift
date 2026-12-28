@@ -41,6 +41,7 @@
         @ObservationIgnored private var postedProposals: Set<String> = []
         @ObservationIgnored private var wakeObserver: NSObjectProtocol?
         @ObservationIgnored private var activation: Task<Void, Never>?
+        @ObservationIgnored private var presence: PresenceReport?
 
         init(defaults: UserDefaults) {
             self.defaults = defaults
@@ -160,6 +161,8 @@
         func sessionOpened(_ opened: ServerSession) {
             session = opened
             quickPrompt.client = opened.client
+            presence = PresenceReport(client: opened.client) { [weak self] in self?.isPersonHere ?? false }
+            presence?.start()
             opened.questions.onNewlyActionable = { [weak self] questions in
                 self?.newlyActionable(questions)
             }
@@ -177,6 +180,7 @@
         /// stay; otherwise the notifications are withdrawn and the panels hide.
         func sessionClosed(replacing: Bool) {
             session = nil
+            presence = nil
             quickPrompt.client = nil
             guard !replacing else { return }
             quickPrompt.clear()
@@ -188,6 +192,16 @@
             postedProposals = []
             hideQuestionPopup()
             hideQuickPrompt()
+        }
+
+        /// Whether a question of the open server would be seen on this Mac now.
+        private var isPersonHere: Bool {
+            guard alerts.notifications || alerts.popup || NSApp.isActive else { return false }
+            let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+            if session?["CGSSessionScreenIsLocked"] as? Bool == true { return false }
+            // Any kind of input, which has no name in Swift.
+            guard let anyInput = CGEventType(rawValue: ~0) else { return false }
+            return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput) < 60
         }
 
         func agentSelected(_ id: String?) {

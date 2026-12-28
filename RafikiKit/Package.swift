@@ -5,12 +5,15 @@ import PackageDescription
 /// RAFIKI_SDK_PATH names a rafiki checkout to build against instead, for work on the SDK.
 let sdk: Package.Dependency =
     Context.environment["RAFIKI_SDK_PATH"].map { .package(name: "rafiki", path: $0) }
-    ?? .package(url: "https://github.com/graveland/rafiki.git", exact: "0.9.22")
+    ?? .package(url: "https://github.com/graveland/rafiki.git", exact: "0.9.23")
 
 let package = Package(
     name: "RafikiKit",
     platforms: [.iOS(.v18), .macOS(.v15)],
-    products: [.library(name: "RafikiKit", targets: ["RafikiKit"])],
+    products: [
+        .library(name: "RafikiKit", targets: ["RafikiKit"]),
+        .library(name: "RafikiPush", targets: ["RafikiPush"]),
+    ],
     dependencies: [
         sdk,
         // The SDK's own pins, repeated because this package names their types.
@@ -21,11 +24,15 @@ let package = Package(
         .target(
             name: "RafikiKit",
             dependencies: [
+                "RafikiPush",
                 .product(name: "RafikiSDK", package: "rafiki"),
                 .product(name: "Connect", package: "connect-swift"),
                 .product(name: "SwiftProtobuf", package: "swift-protobuf"),
             ]
         ),
+        // Apart from RafikiKit, because the notification extension may use little memory.
+        .target(name: "RafikiPush"),
         .testTarget(name: "RafikiKitTests", dependencies: ["RafikiKit"]),
+        .testTarget(name: "RafikiPushTests", dependencies: ["RafikiPush"]),
     ]
 )

@@ -53,6 +53,7 @@ struct RootView: View {
                         model.suspendActive()
                     case .active:
                         model.resumeActive()
+                        model.refreshPush()
                     default:
                         break
                     }

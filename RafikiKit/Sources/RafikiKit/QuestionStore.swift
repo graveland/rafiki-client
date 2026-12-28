@@ -28,6 +28,12 @@ public final class QuestionStore {
         questions.reduce(0) { $1.awaitingOperator ? $0 + 1 : $0 }
     }
 
+    /// The questions that await the operator's answer, or nil while the list may be out of date.
+    public var waitingIDs: Set<String>? {
+        guard state == .live else { return nil }
+        return Set(questions.filter(\.awaitingOperator).map(\.id))
+    }
+
     /// Called with questions that have just become the operator's to answer.
     public var onNewlyActionable: (([Rafiki_V1_Question]) -> Void)?
 

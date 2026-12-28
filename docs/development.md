@@ -5,6 +5,7 @@
 - `App/`: SwiftUI views, the menu bar item, the question popup, the hotkey, notifications
   and the app model. It is a file system synchronized group, so a new file under it needs no
   project edit.
+- `Notifications/`: the extension of the phone app that decrypts a notification before it shows.
 - `RafikiKit/`: the local Swift package with every rule that can be decided without a
   view: server profiles and the Keychain, the cache, the agent tree, the question fold,
   the session object, the composer, the spawn form and the macOS parts. Tests live in
@@ -19,10 +20,10 @@ list to go through against a real daemon.
 
 ## Versions
 
-The app has the version of the rafiki release that its SDK comes from: app 0.9.22 is built and
-tested against `rafikid` v0.9.22. The app's own releases for one rafiki version are numbered: `make
-tag` tags the commit `v0.9.22-1`, then `v0.9.22-2`, and About shows that name. Apple allows no
-suffix, so TestFlight shows 0.9.22 and the build number, which is the number of commits. It has to
+The app has the version of the rafiki release that its SDK comes from: app 0.9.23 is built and
+tested against `rafikid` v0.9.23. The app's own releases for one rafiki version are numbered: `make
+tag` tags the commit `v0.9.23-1`, then `v0.9.23-2`, and About shows that name. Apple allows no
+suffix, so TestFlight shows 0.9.23 and the build number, which is the number of commits. It has to
 rise with every release: an installed Mac app compares only this number to find an update. The app
 also works with older and newer servers: each side has an API level and refuses only a peer below its own
 minimum (`RafikiProtocol.minDaemonLevel` for the app). Both also need the same protocol epoch, which
@@ -76,13 +77,18 @@ ASC_KEY_ID=<key id>
 ASC_ISSUER_ID=<issuer id>
 ```
 
-The first upload is made by hand, because the command line can create neither the app record nor
-the App Store profile:
+The first upload is made by hand, because the command line cannot create the app record:
 
 1. In Xcode, Settings, Accounts, add the Apple account.
 2. `make archive`, then `open build/Rafiki.xcarchive`.
 3. In the Organizer: Distribute App, App Store Connect, Upload, with automatic signing.
 4. In App Store Connect, add yourself to an internal TestFlight group.
+
+`ExportOptions.plist` names the App Store profiles of the app and of its notification extension,
+"Rafiki App Store" and "Rafiki Notifications App Store", and an Apple Distribution certificate from
+the keychain. Automatic signing would need a key that may use Apple's cloud signing. Profiles expire
+with the certificate and are void when a capability of the App ID changes. Then make new ones with
+the same names on the developer site and open them once with Xcode.
 
 After that `make tag` and `make deploy-ios` are enough. App Store Connect raises the build number
 when it is taken, and lists a build only once it is processed.
@@ -134,4 +140,15 @@ Phone: connect the device, select the `Rafiki` scheme and the device destination
 `make build-ios` only compile-checks the iOS target.
 
 The project names the maintainer's Apple team. To sign with your own, pick your team in Signing and
-Capabilities and change the bundle identifier; do not commit either.
+Capabilities and change the bundle identifier, also of the `RafikiNotifications` target, whose
+identifier starts with that of the app; do not commit either.
+
+## Notifications
+
+A phone app gets notifications only through the relay that has the push key of its bundle identifier.
+A build of your own needs its own [relay](https://github.com/graveland/rafiki-relay), named in the build
+setting `PUSH_RELAY_URL` and in `push.relays` of the server.
+
+The simulator has no App Attest, so the published relay refuses it. `cmd/simrelay` in the relay's
+repository accepts it and delivers with `xcrun simctl push`: start it, build the app with
+`PUSH_RELAY_URL=http://127.0.0.1:18037` and start `rafikid` with `RAFIKI_PUSH_RELAYS` set to the same.

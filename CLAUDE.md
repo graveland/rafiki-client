@@ -23,6 +23,8 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | How are memories approved? | `MemoryReview.swift`. A decision carries the generation and checksums of the texts that were on the screen, and is never repeated by itself. `MemoryDiff` compares bytes, because Swift calls strings equal that only look alike, and `VisibleText` spells out hidden characters with the rules of rafiki's `memoryVisibleText` (`pkg/tui/memory_review.go`); change both together. `start` reads the list and then again at every `proposal` change of `WatchTree`, which tells that something changed and not what; the Mac posts a notification for the ones that are new. |
 | How are memories edited? | `MemoryBrowser.swift`, on the Mac and iPad only. A save goes through `PutMemoryGuarded` with the ID and version that were read, and sends back the metadata and expiry, because a put replaces the row. The browser keeps every `MemoryEditor`, so typed text outlives its view. |
 | How are secrets edited? | `Secrets.swift`, on the Mac only. A put replaces the whole definition, so the form first checks that the version is still the one it read. A typed value lives in the form until it is stored and appears in no message. |
+| How do notifications reach a phone? | rafiki's `docs/guide/push.md`. `PushPhone.swift` turns them on for a server and repairs what broke: it runs one step after the other, because the relay wants the calls of a phone in order. `PushRelay.swift` has the relay's calls (`PROTOCOL.md` of github.com/graveland/rafiki-relay), `App/iOS/PhoneNotifications.swift` is iOS around it. `RafikiPush` opens the sealed messages and is all that the extension in `Notifications/` links, because an extension may use little memory; its `PushMessage` and rafiki's `pkg/push/message.go` change together. |
+| How does a server know that somebody is at the Mac? | `PresenceReport.swift` says so every minute while there is input; phones then wait 45 seconds for an answer on the Mac. |
 | Which agent is open? | On the Mac always one, if the list has any: whenever none is selected, `LastAgents.swift` picks the one last open on that server, else the first pinned, else the first of the list. |
 | How does the transcript scroll? | A plain `VStack` over a bounded window of rows (`TranscriptWindow.swift`), never a lazy stack: that guesses the heights of rows of very different sizes and can stop on an empty screen. |
 | Text and buttons? | System text styles, never fixed font sizes. Every icon-only button has an accessibility label. |
@@ -39,7 +41,8 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | Membership is the daemon's | `child_closed`, and a `child_spawned` that adopts children, trigger a new `ListChildren`, which is the authority on membership and parentage. |
 | Presets | A put stores a whole new version, so `PresetForm` edits the row it read and sends every other field back, absent lists included (absent is "all" or "not set", empty is "none"). `PresetNames` decides what is a worker seat: a name with a colon. |
 | Change ordering | Apply a later change only when its `seq` is higher than the copy held. |
-| Token handling | The token never appears in a log line, an error message, UserDefaults, a cache file or a URL. No analytics and no network call to any host but the saved servers' (and, during sign-in, the browser opening the identity provider; on the Mac, GitHub for updates of the app). |
+| Token handling | The token never appears in a log line, an error message, UserDefaults, a cache file or a URL. No analytics and no network call to any host but the saved servers' (and, during sign-in, the browser opening the identity provider; on the Mac, GitHub for updates of the app; on a phone with notifications turned on, the push relay, which gets the push token and never a server's address or token). |
+| Keychain groups on iOS | The app's own group is first in `Rafiki-iOS.entitlements`, so an item without a named group, such as a token, is out of reach of the notification extension. Only permits go in the shared group. |
 | Servers that are not open | One `WatchQuestions` stream each and nothing else (`OtherServerQuestions.swift`), closed while the app is suspended. Each token goes only to its own server. |
 | Server address | `https://`, or `http://` to loopback only where allowed (macOS and the iOS simulator). No user info, query or fragment. Changing scheme, host or port drops the token. |
 | Cache after close | After `ServerSession.close` no save and no callback may run; `close` returns only when the last save has finished so a caller can wipe the cache right after it. Expiry never wipes. |
@@ -62,7 +65,7 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 
 | Question | Rule |
 |---|---|
-| Adding an app file | `App/` is a file system synchronized group: adding a file under `App/` needs no project edit. |
+| Adding an app file | `App/` and `Notifications/` are file system synchronized groups: adding a file under them needs no project edit. |
 | Editing `Rafiki.xcodeproj` | Do not edit it to add files (no edits to `project.pbxproj` for new files). `Info.plist` is not edited either. |
 | Make target to build | `make build-macos` and `make build-ios` use `CODE_SIGNING_ALLOWED=NO`. |
 

@@ -1,0 +1,150 @@
+import RafikiKit
+import SwiftUI
+
+/// What filled an agent's context, as the daemon measured its last request.
+struct ContextBreakdownView: View {
+    let store: ContextBreakdownStore
+
+    var body: some View {
+        switch store.state {
+        case .loading:
+            ProgressView()
+                .controlSize(.small)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 8)
+        case .failed(let message):
+            Text(message)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        case .loaded(let breakdown):
+            loaded(breakdown)
+        }
+    }
+
+    private func loaded(_ breakdown: ContextBreakdown) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if let warning = breakdown.warning {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .accessibilityHidden(true)
+                    Text(warning)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .font(.callout)
+                .foregroundStyle(.orange)
+            }
+            section("Overhead", parts: breakdown.overhead)
+            section("Conversation", parts: breakdown.conversation)
+            if !breakdown.largest.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Largest items").font(.subheadline.weight(.semibold))
+                    ForEach(breakdown.largest) { largest in
+                        LargestRow(largest: largest)
+                    }
+                }
+            }
+            Text("Sizes are estimates, as of the last request.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func section(_ title: String, parts: [ContextBreakdown.Part]) -> some View {
+        if !parts.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).font(.subheadline.weight(.semibold))
+                ForEach(parts) { part in
+                    if part.items.isEmpty {
+                        PartRow(part: part)
+                    } else {
+                        DisclosureGroup {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(part.items) { item in
+                                    ItemRow(item: item)
+                                }
+                            }
+                            .padding(.vertical, 4)
+                        } label: {
+                            PartRow(part: part)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct PartRow: View {
+    let part: ContextBreakdown.Part
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(part.title)
+                Text(part.detail)
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(part.tokensText)
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+            }
+            ShareBar(share: part.share)
+        }
+        .font(.callout)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(part.title), \(part.detail), \(part.tokensText) tokens")
+    }
+}
+
+private struct ItemRow: View {
+    let item: ContextBreakdown.Item
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(item.title)
+            Spacer(minLength: 8)
+            Text(item.tokensText)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(item.title), \(item.tokensText) tokens")
+    }
+}
+
+private struct LargestRow: View {
+    let largest: ContextBreakdown.Largest
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(largest.title)
+            Spacer(minLength: 8)
+            Text(largest.tokensText)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        }
+        .font(.callout)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(largest.title), \(largest.tokensText) tokens")
+    }
+}
+
+private struct ShareBar: View {
+    let share: Double
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Capsule().fill(.secondary.opacity(0.2))
+                Capsule()
+                    .fill(Color.accentColor)
+                    .frame(width: geometry.size.width * min(max(share, 0), 1))
+            }
+        }
+        .frame(height: 3)
+        .accessibilityHidden(true)
+    }
+}

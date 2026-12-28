@@ -7,6 +7,8 @@ struct ContextInfo {
     let cost: String?
     let compact: () -> Void
     let clear: () -> Void
+    /// Makes a store that starts loading the breakdown for this agent.
+    let makeBreakdown: () -> ContextBreakdownStore
 }
 
 extension ContextUsage.Level {
@@ -37,7 +39,8 @@ struct ContextRing: View {
         .accessibilityLabel(info.usage.spoken)
         .popover(isPresented: $showsDetails) {
             ContextDetails(info: info) { showsDetails = false }
-                .presentationCompactAdaptation(.popover)
+                .presentationCompactAdaptation(.sheet)
+                .presentationDetents([.medium, .large])
         }
     }
 }
@@ -68,6 +71,10 @@ private struct ContextGauge: View {
 private struct ContextDetails: View {
     let info: ContextInfo
     let close: () -> Void
+    @State private var breakdown: ContextBreakdownStore?
+    #if os(iOS)
+        @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -85,6 +92,13 @@ private struct ContextDetails: View {
             }
             if let cost = info.cost { Text("\(cost) spent").foregroundStyle(.secondary) }
             Text("As of the last finished turn.").font(.footnote).foregroundStyle(.secondary)
+            if let breakdown {
+                ScrollView {
+                    ContextBreakdownView(store: breakdown)
+                }
+                .frame(maxHeight: 420)
+                .scrollBounceBehavior(.basedOnSize)
+            }
             HStack {
                 Button("Compact") {
                     close()
@@ -98,8 +112,25 @@ private struct ContextDetails: View {
             .buttonStyle(.bordered)
         }
         .font(.callout)
-        .fixedSize(horizontal: false, vertical: true)
         .padding(16)
-        .frame(width: 280)
+        .frame(width: isCompact ? nil : 360)
+        .frame(maxWidth: isCompact ? .infinity : nil)
+        .frame(maxHeight: .infinity, alignment: .top)
+        #if os(macOS)
+            .fixedSize(horizontal: false, vertical: true)
+        #endif
+        .onAppear {
+            guard breakdown == nil else { return }
+            breakdown = info.makeBreakdown()
+        }
+    }
+
+    /// A sheet fills the width; a popover is 360 wide.
+    private var isCompact: Bool {
+        #if os(iOS)
+            sizeClass == .compact
+        #else
+            false
+        #endif
     }
 }

@@ -27,7 +27,7 @@ struct TranscriptHostView: View {
                     resumesAt: agent.flatMap { RateLimitPause.resumeAt(for: $0) },
                     waiting: agent.flatMap { waiting(for: $0, in: session, transcript: transcript) },
                     tasks: agent.flatMap { tasks(of: $0, in: session) },
-                    context: agent.flatMap(context(for:)),
+                    context: agent.flatMap { context(for: $0, in: session) },
                     onResume: {
                         if let agent {
                             Task { await model.resume(agent) }
@@ -164,11 +164,16 @@ struct TranscriptHostView: View {
             openAgent: { model.selectAgent($0) })
     }
 
-    private func context(for agent: Agent) -> ContextInfo? {
+    private func context(for agent: Agent, in session: ServerSession) -> ContextInfo? {
         guard let usage = ContextUsage(agent) else { return nil }
         return ContextInfo(
             usage: usage, cost: AgentRowText.costText(agent.costUSD),
-            compact: { Task { await model.compact(agent) } }, clear: { model.requestClear(agent) })
+            compact: { Task { await model.compact(agent) } }, clear: { model.requestClear(agent) },
+            makeBreakdown: {
+                let store = ContextBreakdownStore(client: session.client)
+                store.load(childID: agent.id)
+                return store
+            })
     }
 
     /// What this agent waits on the operator to answer.

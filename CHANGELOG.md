@@ -7,6 +7,7 @@ the top. The GitHub release and the update window show every section since the l
 
 - **For you:** one list of what waits for you: questions, memory approvals, and the results that agents recorded when they finished. It replaces the list of questions, in the menu on the phone and in the server list on the Mac. A result leaves the list when you open its agent or dismiss it, on all your devices. This needs a server with rafiki 0.9.25, also for the next points.
 - **Results and trouble:** a notification says that an agent recorded a result, failed, or used up its budget. The one about trouble goes away when the trouble is over. Each kind can be turned off, under Notifications on the phone and in the settings on the Mac.
+- **Mac:** "For you" says when a phone no longer gets notifications, and what to do on it.
 - The number on the icon of the phone counts everything in "For you", not only questions.
 - **Memory approvals on the phone:** a change that an agent proposes to your standing instructions arrives as a notification, and a tap opens it. You can turn these off under Notifications.
 

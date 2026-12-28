@@ -613,6 +613,7 @@ final class AppModel {
     var forYouCount: Int {
         guard let session else { return 0 }
         return openQuestionCount + session.memory.items.count + session.notices.results.count
+            + session.phones.phones.count
     }
 
     /// The same for any server, or nil when that is not known. Of the servers that are not open only

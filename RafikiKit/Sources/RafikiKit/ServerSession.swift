@@ -22,6 +22,8 @@ public final class ServerSession {
     public let actions: AgentActions
     public let memory: MemoryReview
     public let notices: NoticeStore
+    /// Empty on a phone, which looks after itself.
+    public let phones: LostPhones
     public let memories: MemoryBrowser
     public private(set) var problem: SessionProblem?
     /// The age of what is drawn from the cache. Nil while live.
@@ -85,6 +87,7 @@ public final class ServerSession {
         self.actions = AgentActions(client: client, agents: agents)
         self.memory = MemoryReview(client: client)
         self.notices = NoticeStore(client: client)
+        self.phones = LostPhones(client: client)
         self.memories = MemoryBrowser(client: client)
         self.problem = nil
         self.cachedAt = dates.min()
@@ -128,6 +131,7 @@ public final class ServerSession {
         questions.stop()
         memory.stop()
         notices.stop()
+        phones.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }
@@ -156,6 +160,7 @@ public final class ServerSession {
         questions.stop()
         memory.stop()
         notices.stop()
+        phones.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }
@@ -234,6 +239,9 @@ public final class ServerSession {
         questions.start()
         memory.start()
         notices.start()
+        #if os(macOS)
+            phones.start()
+        #endif
         for transcript in transcripts.values {
             transcript.start()
         }
@@ -270,6 +278,7 @@ public final class ServerSession {
         questions.stop()
         memory.stop()
         notices.stop()
+        phones.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }

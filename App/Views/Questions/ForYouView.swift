@@ -3,7 +3,8 @@ import RafikiSDK
 import SwiftUI
 
 /// What waits for the person on one server: questions, the operator's turn first and oldest first,
-/// then proposed changes of instructions, then the results that were not read.
+/// then proposed changes of instructions, then the results that were not read, then phones that no
+/// longer get notifications.
 struct ForYouView: View {
     let session: ServerSession
     let onOpenQuestion: (String) -> Void
@@ -21,8 +22,9 @@ struct ForYouView: View {
         let questions = QuestionPages.queueOrder(session.questions.questions)
         let proposals = session.memory.items
         let results = session.notices.results
+        let phones = session.phones.phones
         Group {
-            if questions.isEmpty, proposals.isEmpty, results.isEmpty {
+            if questions.isEmpty, proposals.isEmpty, results.isEmpty, phones.isEmpty {
                 ContentUnavailableView(
                     "Nothing waits for you", systemImage: "checkmark.circle",
                     description: Text("Questions, memory approvals and results of agents come here."))
@@ -36,6 +38,9 @@ struct ForYouView: View {
                     }
                     if !results.isEmpty {
                         Section("Results") { ForEach(results, id: \.id) { row($0) } }
+                    }
+                    if !phones.isEmpty {
+                        Section("Phones") { ForEach(phones, id: \.id) { row($0) } }
                     }
                 }
             }
@@ -68,6 +73,24 @@ struct ForYouView: View {
         .buttonStyle(.plain)
         .contextMenu { dismiss(result) }
         .swipeActions { dismiss(result) }
+    }
+
+    private func row(_ phone: Rafiki_V1_PushDevice) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("\(phone.name.isEmpty ? "A phone" : phone.name) gets no notifications")
+                Text(
+                    phone.state == .signedOut
+                        ? "Its login has expired. Sign in on it again."
+                        : "Open Rafiki on it to turn them on again."
+                )
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 8)
+            Button("Remove") { session.phones.remove(phone) }
+                .help("For a phone you no longer use")
+        }
     }
 
     private func dismiss(_ result: Rafiki_V1_Notice) -> some View {

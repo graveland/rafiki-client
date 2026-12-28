@@ -67,6 +67,10 @@
             .onChange(of: model.servers.activeID) { _, _ in pushed = [] }
             // A notification can open a question while a sheet covers its place.
             .onChange(of: model.shownQuestionID) { _, id in if id != nil { shellSheet = nil } }
+            .onChange(of: model.agentsOpenedFromAlerts) { _, _ in
+                shellSheet = nil
+                pushed = []
+            }
             .sheet(item: $model.shownQuestion) { item in
                 QuestionSheetHost(
                     model: model, questionID: item.id, asker: item.asker,

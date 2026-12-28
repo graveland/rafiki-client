@@ -37,6 +37,9 @@
                     Toggle("Notifications", isOn: $alerts.notifications)
                     Toggle("Popup", isOn: $alerts.popup)
                 }
+                Section("Messages from agents") {
+                    Toggle("Notifications", isOn: $alerts.noticeNotifications)
+                }
                 Section("Memory approvals") {
                     Toggle("Notifications", isOn: $alerts.memoryNotifications)
                 }
@@ -49,7 +52,7 @@
                 }
             }
             .formStyle(.grouped)
-            .frame(width: 480, height: 540)
+            .frame(width: 480, height: 610)
             .background(WindowCloseReader { hotkey.cancelRecording() })
             .onDisappear { hotkey.cancelRecording() }
         }

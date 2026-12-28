@@ -136,7 +136,12 @@
                 pendingTarget = target
                 return
             }
-            Task { await model.openQuestion(target.record, on: target.server) }
+            Task {
+                switch target.place {
+                case .question(let id): await model.openQuestion(id, on: target.server)
+                case .agent(let id): await model.openAgent(id, on: target.server)
+                }
+            }
         }
 
         /// Corrects the number and takes away the notifications of questions that were answered while
@@ -198,8 +203,8 @@
                 phone?.received(code: code)
                 return []
             }
-            if let target, let model, target.server == model.servers.activeID,
-                target.record == model.shownQuestionID
+            if let target, let model, let shown = model.shownQuestionID,
+                target == .init(server: model.servers.activeID ?? target.server, place: .question(shown))
             {
                 return .badge
             }

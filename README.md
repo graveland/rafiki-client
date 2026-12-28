@@ -8,7 +8,7 @@ own machines. The app is a window onto your rafiki server: it does nothing witho
 - Follow agents and their subagents live, with every tool call and its result.
 - Write to an agent while it works, attach images, stop a turn.
 - Answer the questions agents ask, from a popup or a notification on the Mac and a notification on
-  the phone.
+  the phone, and get told what an agent wants you to know.
 - Start agents from presets, change their model or budget, clone and compact them.
 - See what a waiting agent waits for, how full its context is, and your Claude usage limits.
 - Search every conversation the server keeps, also those of closed agents, and
@@ -26,7 +26,7 @@ by your server for your phone. The app has no analytics, and tokens are kept in 
 ## Requirements
 
 - macOS 15, or iOS or iPadOS 18.
-- A rafiki server (`rafikid`). App 0.9.23 is built for `rafikid` v0.9.23 and works with older and newer
+- A rafiki server (`rafikid`). App 0.9.24 is built for `rafikid` v0.9.24 and works with older and newer
   servers too; when one is too old or too new, the app says which side to update.
 
 ## Install
@@ -58,7 +58,7 @@ server. Then add it in the app:
   authenticator app; if it does not come back signed in, paste a token instead.
 
 **Notifications on the phone** are in the menu over the agent list, with a switch for each server. The
-server needs rafiki 0.9.23.
+server needs rafiki 0.9.23, and 0.9.24 for messages from agents.
 
 A phone needs `https://`.
 [Deploying rafiki](https://github.com/graveland/rafiki/blob/main/docs/guide/deployment.md) covers

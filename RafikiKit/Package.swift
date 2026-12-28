@@ -5,7 +5,7 @@ import PackageDescription
 /// RAFIKI_SDK_PATH names a rafiki checkout to build against instead, for work on the SDK.
 let sdk: Package.Dependency =
     Context.environment["RAFIKI_SDK_PATH"].map { .package(name: "rafiki", path: $0) }
-    ?? .package(url: "https://github.com/graveland/rafiki.git", exact: "0.9.23")
+    ?? .package(url: "https://github.com/graveland/rafiki.git", exact: "0.9.24")
 
 let package = Package(
     name: "RafikiKit",

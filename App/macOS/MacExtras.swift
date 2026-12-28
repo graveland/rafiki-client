@@ -3,6 +3,7 @@
     import Foundation
     import Observation
     import RafikiKit
+    import RafikiPush
     import RafikiSDK
     import SwiftUI
 
@@ -42,6 +43,9 @@
         @ObservationIgnored private var wakeObserver: NSObjectProtocol?
         @ObservationIgnored private var activation: Task<Void, Never>?
         @ObservationIgnored private var presence: PresenceReport?
+        @ObservationIgnored private var notices: NoticeWatch?
+        /// The notifications of notices that may still be shown.
+        @ObservationIgnored private var postedNotices: Set<String> = []
 
         init(defaults: UserDefaults) {
             self.defaults = defaults
@@ -163,6 +167,9 @@
             quickPrompt.client = opened.client
             presence = PresenceReport(client: opened.client) { [weak self] in self?.isPersonHere ?? false }
             presence?.start()
+            let watch = NoticeWatch(client: opened.client) { [weak self] in self?.noticeArrived($0) }
+            notices = watch
+            watch.start()
             opened.questions.onNewlyActionable = { [weak self] questions in
                 self?.newlyActionable(questions)
             }
@@ -181,6 +188,7 @@
         func sessionClosed(replacing: Bool) {
             session = nil
             presence = nil
+            notices = nil
             quickPrompt.client = nil
             guard !replacing else { return }
             quickPrompt.clear()
@@ -190,13 +198,18 @@
             }
             notifier.withdraw(ids: Array(postedProposals))
             postedProposals = []
+            notifier.withdraw(ids: Array(postedNotices))
+            postedNotices = []
             hideQuestionPopup()
             hideQuickPrompt()
         }
 
         /// Whether a question of the open server would be seen on this Mac now.
         private var isPersonHere: Bool {
-            guard alerts.notifications || alerts.popup || NSApp.isActive else { return false }
+            (alerts.notifications || alerts.popup || NSApp.isActive) && isPersonAtMac
+        }
+
+        private var isPersonAtMac: Bool {
             let session = CGSessionCopyCurrentDictionary() as? [String: Any]
             if session?["CGSSessionScreenIsLocked"] as? Bool == true { return false }
             // Any kind of input, which has no name in Swift.
@@ -229,6 +242,24 @@
                 notifier.post(
                     id: id, title: "\(agent) wants to change its instructions",
                     body: "\(MemoryDiff.Change(item).title): \(VisibleText(item.path).plain)")
+            }
+        }
+
+        // MARK: - Notices
+
+        private static let noticePrefix = "notice:"
+
+        private func noticeArrived(_ notice: Rafiki_V1_Notice) {
+            guard alerts.noticeNotifications else { return }
+            // The name of the agent as it is now, and in the ID what a click opens.
+            let agent = session?.agents.tree.agent(notice.agentID)?.title ?? notice.agentName
+            let id = "\(Self.noticePrefix)\(notice.id):\(notice.agentID)"
+            postedNotices.insert(id)
+            let body = [notice.title, PushText.plain(notice.body)].filter { !$0.isEmpty }
+            notifier.post(
+                id: id, title: agent.isEmpty ? "Rafiki" : agent, body: body.joined(separator: "\n")
+            ) { [weak self, weak notices] in
+                if self?.isPersonAtMac == true { notices?.saw(notice) }
             }
         }
 
@@ -282,6 +313,12 @@
                 NSApp.activate(ignoringOtherApps: true)
                 owner.librarySection = .approvals
                 libraryOpener?()
+                return
+            }
+            if id.hasPrefix(Self.noticePrefix), let agent = id.split(separator: ":").last {
+                postedNotices.remove(id)
+                owner.selectAgent(String(agent))
+                revealMainWindow()
                 return
             }
             if !owner.openQuestionFromAlert(id) {

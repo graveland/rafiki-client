@@ -32,6 +32,19 @@
                     }
                     Section {
                         Toggle(
+                            "Messages from agents",
+                            isOn: Binding(
+                                get: { phone.takesNotices },
+                                set: { takes in
+                                    Task {
+                                        await phone.setTakesNotices(takes, servers: model.pushServers)
+                                    }
+                                }))
+                    } footer: {
+                        Text("What an agent tells you without a question. Questions always come.")
+                    }
+                    Section {
+                        Toggle(
                             "Number on the app icon",
                             isOn: Binding(
                                 get: { phone.showsNumber },

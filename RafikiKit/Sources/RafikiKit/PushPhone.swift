@@ -50,6 +50,8 @@ public final class PushPhone {
     public private(set) var states: [UUID: State] = [:]
     /// Whether the icon shows how many questions wait. One choice for the phone.
     public private(set) var showsNumber: Bool
+    /// Whether agents may notify this phone without a question. One choice for the phone.
+    public private(set) var takesNotices: Bool
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let permits: any PushPermitStore
@@ -65,6 +67,7 @@ public final class PushPhone {
     private static let phoneKey = "pushPhoneKey"
     private static let revokesKey = "pushRevokes"
     private static let numberKey = "pushHidesNumber"
+    private static let noticesKey = "pushSkipsNotices"
     /// The least time between two checks that nobody asked for.
     private static let refreshInterval = Duration.seconds(600)
 
@@ -80,6 +83,7 @@ public final class PushPhone {
         self.defaults = defaults
         self.codeWait = codeWait
         self.showsNumber = !defaults.bool(forKey: Self.numberKey)
+        self.takesNotices = !defaults.bool(forKey: Self.noticesKey)
         for server in entries.keys { states[server] = .on }
     }
 
@@ -143,6 +147,12 @@ public final class PushPhone {
         defaults.set(!shows, forKey: Self.numberKey)
         await refresh(servers, force: true)
         if !shows { system.clearNumber() }
+    }
+
+    public func setTakesNotices(_ takes: Bool, servers: [Server]) async {
+        takesNotices = takes
+        defaults.set(!takes, forKey: Self.noticesKey)
+        await refresh(servers, force: true)
     }
 
     /// Asks a server for a test notification. Returns what went wrong.
@@ -249,7 +259,13 @@ public final class PushPhone {
             $0.relay = relayName
             $0.permit = permit
             $0.messageKey = publicKey.rawRepresentation
-            $0.kinds = setup.kinds.filter { $0 == PushMessage.Kind.question.rawValue }
+            $0.kinds = setup.kinds.filter {
+                switch PushMessage.Kind(rawValue: $0) {
+                case .question: true
+                case .notice: takesNotices
+                default: false
+                }
+            }
             $0.badge = showsNumber
         }
         let answer = try await PushCalls.put(client, request)

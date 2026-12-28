@@ -90,12 +90,24 @@ private func permit(
         PushNotifications.fill(content, with: opened.message, permit: opened.permit, namesServer: true)
         #expect(content.title == "builder · Home" && content.subtitle == "Merge it?")
         #expect(content.body == "It is ready – 🦦\nAnd one more question.")
-        #expect(PushNotifications.target(content.userInfo) == .init(server: server, record: "q_1"))
+        #expect(PushNotifications.target(content.userInfo) == .init(server: server, place: .question("q_1")))
         #expect(PushNotifications.records(content.userInfo) == ["q_1", "q_2"])
         #expect(PushNotifications.target(["permit": "x"]) == nil)
         #expect(PushNotifications.mark(of: info) == sealed.base64EncodedString())
         #expect(PushNotifications.mark(of: ["code": "123"]) == "123")
         #expect(PushNotifications.mark(of: ["permit": "x"]) == nil)
+    }
+
+    @Test func aNoticeOpensItsAgentAndIsNoQuestionThatCloses() throws {
+        let message = try JSONDecoder().decode(
+            PushMessage.self,
+            from: Data(
+                #"{"kind":"notice","id":"n_1","agent":"builder","agent_id":"c_1","title":"Out"}"#.utf8))
+        let content = UNMutableNotificationContent()
+        PushNotifications.fill(content, with: message, permit: permit(), namesServer: false)
+        #expect(content.title == "builder" && content.subtitle == "Out" && content.body.isEmpty)
+        #expect(PushNotifications.target(content.userInfo) == .init(server: server, place: .agent("c_1")))
+        #expect(PushNotifications.records(content.userInfo).isEmpty)
     }
 
     @Test func showsMarkdownWithoutItsMarks() {

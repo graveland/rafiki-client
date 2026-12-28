@@ -3,6 +3,11 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.24-1
+
+- **Messages from agents:** an agent can tell you something that needs no answer, for example that a build is out. It arrives as a notification on the Mac, or on the phone when nobody is at the Mac, and a tap opens the agent. You can turn these off under Notifications on the phone and in the settings on the Mac. This needs a server with rafiki 0.9.24.
+- **Phone:** a tapped notification closes an open form that would cover what it opens. A form with something typed in it stays.
+
 ## 0.9.23-2
 
 - **Phone:** a notification that arrives while the app is open shows once. Some versions of iOS showed it twice.

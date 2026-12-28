@@ -7,6 +7,8 @@ public struct PushMessage: Decodable, Equatable, Sendable {
     /// What a push is about. A kind this version does not know shows its title and body.
     public enum Kind: String, Sendable {
         case question
+        /// Something an agent tells, which needs no answer.
+        case notice
         case test
         /// Shows nothing: `closed` no longer wait.
         case closed
@@ -98,7 +100,7 @@ public struct PushText: Equatable, Sendable {
     }
 
     /// Markdown without its marks, because a notification shows them as they are.
-    static func plain(_ markdown: String) -> String {
+    public static func plain(_ markdown: String) -> String {
         markdown.split(separator: "\n").compactMap { line -> String? in
             var line = line.trimmingCharacters(in: .whitespaces)
             if line.hasPrefix("```") { return nil }

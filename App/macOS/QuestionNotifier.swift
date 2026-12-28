@@ -59,8 +59,9 @@
                 body: QuestionDisplay.title(question))
         }
 
-        /// Posts anything else under an identifier that a click carries back.
-        func post(id: String, title: String, body: String) {
+        /// Posts anything else under an identifier that a click carries back. `posted` is called
+        /// when macOS took it, which it does not when the person turned notifications off.
+        func post(id: String, title: String, body: String, posted: (() -> Void)? = nil) {
             pendingPosts.insert(id)
             Task { [weak self] in
                 guard let self else { return }
@@ -72,6 +73,7 @@
                 guard self.pendingPosts.remove(id) != nil else { return }
                 guard self.onScreenQuestion() != id else { return }
                 self.center.deliver(identifier: id, title: title, body: body)
+                posted?()
             }
         }
 

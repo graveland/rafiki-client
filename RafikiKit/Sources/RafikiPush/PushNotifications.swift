@@ -9,6 +9,8 @@ public enum PushNotifications {
     private static let codeKey = "code"
     /// What an opened notification carries for the app.
     private static let serverKey = "rafikiServer"
+    private static let agentKey = "rafikiAgent"
+    /// The questions the notification stands for. It goes away when none of them waits.
     private static let recordsKey = "rafikiRecords"
 
     /// The code with which the relay checks that this phone holds its push token.
@@ -46,23 +48,32 @@ public enum PushNotifications {
         // Notifications of one agent are one stack.
         content.threadIdentifier = "\(permit.permit)/\(message.agentID)"
         content.userInfo[serverKey] = permit.server.uuidString
-        content.userInfo[recordsKey] = message.id.isEmpty ? [] : [message.id] + message.also
+        content.userInfo[agentKey] = message.agentID
+        content.userInfo[recordsKey] = message.kind == .question ? [message.id] + message.also : []
     }
 
     /// What a tap on a notification opens.
     public struct Target: Equatable, Sendable {
+        public enum Place: Equatable, Sendable {
+            case question(String)
+            case agent(String)
+        }
         public let server: UUID
-        public let record: String
+        public let place: Place
 
-        public init(server: UUID, record: String) {
+        public init(server: UUID, place: Place) {
             self.server = server
-            self.record = record
+            self.place = place
         }
     }
 
     public static func target(_ userInfo: [AnyHashable: Any]) -> Target? {
-        guard let server = server(userInfo), let record = records(userInfo).first else { return nil }
-        return Target(server: server, record: record)
+        guard let server = server(userInfo) else { return nil }
+        if let question = records(userInfo).first {
+            return Target(server: server, place: .question(question))
+        }
+        guard let agent = userInfo[agentKey] as? String, !agent.isEmpty else { return nil }
+        return Target(server: server, place: .agent(agent))
     }
 
     public static func server(_ userInfo: [AnyHashable: Any]) -> UUID? {

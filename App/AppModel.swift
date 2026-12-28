@@ -161,6 +161,10 @@ final class AppModel {
     private(set) var activeTokenMissing = false
     private(set) var isOpeningSession = false
     var selectedAgentID: String?
+    #if os(iOS)
+        /// Rises when a notification opens an agent, which can be the one already selected.
+        private(set) var agentsOpenedFromAlerts = 0
+    #endif
     var shownQuestion: ShownQuestion?
     private(set) var pendingQuestionReplacement: String?
     private(set) var shownQuestionHasTypedText = false
@@ -415,7 +419,27 @@ final class AppModel {
             guard servers.servers.contains(where: { $0.id == server }) else { return }
             start()
             await switchServer(to: server)
+            leaveForms()
             openQuestionFromAlert(id)
+        }
+
+        /// Closes the forms that would cover what a notification opens. One that holds input stays,
+        /// and what was opened shows once the person is done with it.
+        private func leaveForms() {
+            if let form = openSpawn?.form, !form.blocksDismissal { cancelSpawn() }
+            if let form = agentEdit, !form.isSaving, !form.hasChanges { finishEdit() }
+            if let form = agentClone, !form.isWorking { finishClone() }
+        }
+
+        /// Opens an agent of any saved server. A sheet with something typed in it stays above it.
+        func openAgent(_ id: String, on server: UUID) async {
+            guard servers.servers.contains(where: { $0.id == server }) else { return }
+            start()
+            await switchServer(to: server)
+            leaveForms()
+            if !shownQuestionHasTypedText { closeQuestion() }
+            selectAgent(id)
+            agentsOpenedFromAlerts += 1
         }
 
         /// The questions that await an answer on a server, or nil when that is not known.

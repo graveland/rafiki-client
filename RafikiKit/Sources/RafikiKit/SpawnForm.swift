@@ -181,9 +181,19 @@ public final class SpawnForm: ModelChoosing {
         if !directory.hasPrefix("/") {
             return "The working directory must start with / and is a path on the executor."
         }
+        if Self.clean(model) == nil, !hasDefaultModel { return "Choose a model." }
         if let executorProblem { return executorProblem }
         if let budgetProblem = Self.budgetProblem(budget) { return budgetProblem }
         return nil
+    }
+
+    /// Whether the agent gets a model without a choice in the form: from the preset or from
+    /// Claude Code. The daemon has no default one for fundi, and a fork does not take over that
+    /// of its source.
+    private var hasDefaultModel: Bool {
+        if effectiveKind != "fundi" { return true }
+        guard Self.clean(preset) != nil else { return false }
+        return presetRow.map { Self.clean($0.model) != nil } ?? true
     }
 
     /// Why the chosen executor cannot take the agent. The choice stays, because the directory
@@ -260,15 +270,15 @@ public final class SpawnForm: ModelChoosing {
         (recentModelIDs[effectiveKind] ?? []).compactMap { id in models.first { $0.id == id } }
     }
 
-    /// What an empty model means: the preset's own model, or the daemon's default.
+    /// What an empty model means: the preset's own model, the daemon's default, or a choice to make.
     public var defaultModelTitle: String {
         guard let name = Self.clean(preset),
             let model = Self.clean(presets.first(where: { $0.name == name })?.model)
-        else { return "Default" }
+        else { return hasDefaultModel ? "Default" : "Choose" }
         return "From preset: \(model)"
     }
 
-    public var emptyModelTitle: String? { defaultModelTitle }
+    public var emptyModelTitle: String? { hasDefaultModel ? defaultModelTitle : nil }
 
     /// The chosen model as the form shows it.
     public var modelTitle: String {

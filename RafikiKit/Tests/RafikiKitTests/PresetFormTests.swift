@@ -269,6 +269,7 @@ private final class Daemon: Sendable {
     private func spawn(_ form: SpawnForm, preset: String?, cwd: String, executor: String?) async {
         form.preset = preset
         form.cwd = cwd
+        form.model = "m"
         form.executorID = executor
         await form.submit()
         #expect(form.spawned != nil)
@@ -296,6 +297,7 @@ private final class Daemon: Sendable {
         await spawn(try await open(first), preset: nil, cwd: "/a", executor: "e1")
         let second = try await server(presets: [], executors: ["e2"])
         let form = try await open(second)
+        form.model = "m"
         #expect(form.missingExecutorID == "e1")
         #expect(form.problem != nil)
         form.executorID = nil

@@ -190,6 +190,31 @@ private func lists(
         #expect(form.effectiveKind == "fundi")
     }
 
+    @Test func aFundiAgentNeedsAModel() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        var pinned = preset("pinned", kind: "fundi")
+        pinned.model = "x/pinned"
+        let server = try await StubServer(
+            lists(presets: [pinned, preset("open", kind: "fundi")], models: [model("x/a")]))
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        await form.load()
+        form.cwd = "/work"
+        #expect(form.problem == "Choose a model." && form.emptyModelTitle == nil)
+        #expect(form.modelTitle == "Choose")
+        form.model = "x/a"
+        #expect(form.problem == nil)
+        form.preset = "pinned"
+        #expect(form.problem == nil && form.modelTitle == "From preset: x/pinned")
+        form.preset = "open"
+        #expect(form.problem == "Choose a model.")
+        form.preset = nil
+        form.kind = "claude"
+        #expect(form.problem == nil && form.modelTitle == "Default")
+    }
+
     @Test func changingKindDropsWhatIsNotOffered() async throws {
         let fixture = TestDefaults()
         defer { fixture.remove() }
@@ -229,6 +254,7 @@ private func lists(
         #expect(form.model == "shared")
         #expect(form.executorID == "fundi-exec")
         form.cwd = "/work"
+        form.model = "m"
         #expect(form.problem != nil)
         form.executorID = nil
         #expect(form.problem == nil)
@@ -267,12 +293,14 @@ private func lists(
         form.cwd = "/work"
         await form.submit()
         let request = try #require(captured.withLock { $0.last })
+        #expect(request.model == "anthropic/opus")
         #expect(request.forkFrom.childID == "c_old" && request.forkFrom.cursor == "m:7")
         #expect(request.kind == "fundi" && !request.presetKindOverride)
 
         let seat = SpawnForm(client: client, defaults: fixture.defaults, server: id, fork: source)
         await seat.load()
         seat.preset = "review"
+        seat.model = "x/other"
         seat.cwd = "/work"
         await seat.submit()
         let second = try #require(captured.withLock { $0.last })
@@ -334,6 +362,7 @@ private func lists(
         await other.load()
         #expect(other.cwd == "/typed")
         other.preset = nil
+        other.model = "anthropic/opus"
         other.executorID = "e2"
         await other.submit()
         let changed = try #require(captured.withLock { $0.last })
@@ -410,13 +439,14 @@ private func lists(
         let client = try RafikiClient(baseURL: server.url, token: "t")
         let bare = SpawnForm(client: client, defaults: fixture.defaults, server: UUID())
         bare.cwd = "/work"
+        bare.model = "m"
         await bare.submit()
         let first = try #require(captured.withLock { $0.first })
         #expect(first.cwd == "/work")
         #expect(first.kind == "fundi")
         #expect(first.preset == "")
         #expect(first.name == "")
-        #expect(first.model == "")
+        #expect(first.model == "m")
         #expect(first.executors.isEmpty)
         #expect(!first.hasMaxCost)
         #expect(server.requests.filter { $0.method == "Send" }.isEmpty)
@@ -449,6 +479,7 @@ private func lists(
             client: try RafikiClient(baseURL: server.url, token: "t"),
             defaults: fixture.defaults, server: UUID())
         form.cwd = "/work"
+        form.model = "m"
         for text in ["0", "0.0", "-5", "abc", "1..2", "NaN", "inf"] {
             form.budget = text
             #expect(form.problem != nil, "\(text)")
@@ -463,10 +494,13 @@ private func lists(
         }
         form.budget = "0"
         form.cwd = ""
+        form.model = "m"
         #expect(form.problem != nil)
         form.cwd = "relative/path"
+        form.model = "m"
         #expect(form.problem != nil)
         form.cwd = "/work"
+        form.model = "m"
         form.budget = ""
         #expect(form.problem == nil)
     }
@@ -494,6 +528,7 @@ private func lists(
             client: try RafikiClient(baseURL: server.url, token: "t"),
             defaults: fixture.defaults, server: UUID())
         form.cwd = "/work"
+        form.model = "m"
         form.prompt = "hello"
         #expect(form.finishedChildID == nil)
         await form.submit()
@@ -535,6 +570,7 @@ private func lists(
             client: try RafikiClient(baseURL: server.url, token: "t"),
             defaults: fixture.defaults, server: UUID())
         form.cwd = "/work"
+        form.model = "m"
         form.prompt = "hello"
         await form.submit()
         #expect(spawnCount.withLock { $0 } == 1)
@@ -574,6 +610,7 @@ private func lists(
             client: try RafikiClient(baseURL: server.url, token: "t"),
             defaults: fixture.defaults, server: UUID())
         form.cwd = "/work"
+        form.model = "m"
         form.prompt = "hello"
         await form.submit()
         #expect(
@@ -600,6 +637,7 @@ private func lists(
                 client: try RafikiClient(baseURL: server.url, token: "t"),
                 defaults: fixture.defaults, server: UUID())
             form.cwd = "/work"
+            form.model = "m"
             await form.submit()
             #expect(
                 form.error
@@ -628,6 +666,7 @@ private func lists(
             client: try RafikiClient(baseURL: server.url, token: "t"),
             defaults: fixture.defaults, server: UUID())
         form.cwd = "/work"
+        form.model = "m"
         let first = Task { await form.submit() }
         #expect(await waitUntil { spawnSeen.withLock { $0 } && form.isSpawning })
         await form.submit()
@@ -691,6 +730,7 @@ private func lists(
             let form = SpawnForm(
                 client: client, defaults: fixture.defaults, server: serverA)
             form.cwd = "/dir\(index)"
+            form.model = "m"
             await form.submit()
             #expect(form.recentDirectories.first == "/dir\(index)")
         }
@@ -734,6 +774,7 @@ private func lists(
         #expect(form.hasUnsentPrompt)
         #expect(form.blocksDismissal)
         form.cwd = "/work"
+        form.model = "m"
         await form.submit()
         #expect(form.spawned?.promptError != nil)
         #expect(form.hasUnsentPrompt)

@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.25-6
+
+- **New agent:** the form asks for a model where the server has no default one. It offered "Default" before, and the server then refused the agent.
+
 ## 0.9.25-5
 
 - **Select any part of a message:** drag across paragraphs, lists and code on the Mac, or hold a word and move the handles on the phone, and copy exactly that. Only a table is still selected cell by cell. Long conversations also open in half the time and scroll more smoothly.

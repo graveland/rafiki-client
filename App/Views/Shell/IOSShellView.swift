@@ -65,6 +65,7 @@
             }
             // What is open belongs to the server it was read from.
             .onChange(of: model.servers.activeID) { _, _ in pushed = alertPath }
+            .onChange(of: model.openAgent, initial: true) { _, _ in model.leaveGoneAgent() }
             // A notification can open a question while a sheet covers its place.
             .onChange(of: model.shownQuestionID) { _, id in if id != nil { shellSheet = nil } }
             .onChange(of: model.placesOpenedFromAlerts) { _, _ in

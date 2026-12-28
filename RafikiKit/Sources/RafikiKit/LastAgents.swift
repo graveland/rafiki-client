@@ -4,6 +4,7 @@ import Foundation
 @MainActor
 public final class LastAgents {
     private let defaults: UserDefaults
+    private var openWhileAway: String?
 
     public init(defaults: UserDefaults) { self.defaults = defaults }
 
@@ -21,6 +22,19 @@ public final class LastAgents {
     ) -> String? {
         if let last = defaults.string(forKey: Self.key(server)), tree.agent(last) != nil { return last }
         return isCurrent ? rows.first?.id : nil
+    }
+
+    /// Whether the open agent was closed while this app was not connected: a `tree` that is not
+    /// current held it, and the current one does not. One that is closed while the app watches
+    /// stays open, because someone may be reading it. Call this at every change.
+    public func isGone(_ agent: String?, from tree: AgentTree, isCurrent: Bool) -> Bool {
+        let isListed = agent.map { tree.agent($0) != nil } ?? false
+        guard isCurrent else {
+            if isListed { openWhileAway = agent }
+            return false
+        }
+        defer { openWhileAway = nil }
+        return !isListed && agent != nil && agent == openWhileAway
     }
 
     private static func key(_ server: UUID) -> String { "lastAgent.\(server.uuidString)" }

@@ -574,6 +574,28 @@ final class AppModel {
         }
     }
 
+    /// What decides whether the open agent still exists.
+    struct OpenAgent: Equatable {
+        let id: String?
+        let isListed, isCurrent: Bool
+    }
+
+    var openAgent: OpenAgent {
+        OpenAgent(
+            id: selectedAgentID, isListed: selectedAgent != nil,
+            isCurrent: session?.agents.state == .live)
+    }
+
+    /// Leaves an agent that was closed while the app was away. The server refuses its conversation.
+    func leaveGoneAgent() {
+        guard let session, session.server.id == servers.activeID else { return }
+        if lastAgents.isGone(
+            selectedAgentID, from: session.agents.tree, isCurrent: session.agents.state == .live)
+        {
+            setSelectedAgent(nil)
+        }
+    }
+
     #if os(macOS)
         /// The agent to open while none is: the last one of this server, else the first pinned one,
         /// else the first of the list.

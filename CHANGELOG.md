@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.25-4
+
+- When the agent you had open was closed while the app was not connected, the app returns to the list, on the Mac to another agent. It showed an old conversation with an error before.
+
 ## 0.9.25-3
 
 - **Privacy policy:** About links to it. It says what the app sends, to whom, and what the push relay keeps.

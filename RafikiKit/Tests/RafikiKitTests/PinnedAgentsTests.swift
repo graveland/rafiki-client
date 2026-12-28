@@ -53,6 +53,24 @@ import Testing
         #expect(choice() == "c")
     }
 
+    @Test func onlyAnAgentClosedWhileTheAppWasAwayIsGone() {
+        let last = LastAgents(defaults: defaults())
+        let after = tree([("b", "")])
+        // Closed while away.
+        #expect(!last.isGone("a", from: family, isCurrent: false))
+        #expect(!last.isGone("a", from: after, isCurrent: false))
+        #expect(last.isGone("a", from: after, isCurrent: true))
+        #expect(!last.isGone("a", from: after, isCurrent: true))
+        // Closed while the app watches.
+        #expect(!last.isGone("a", from: family, isCurrent: false))
+        #expect(!last.isGone("a", from: family, isCurrent: true))
+        #expect(!last.isGone("a", from: after, isCurrent: true))
+        // A new one that the list does not have yet, and none.
+        #expect(!last.isGone("b", from: family, isCurrent: false))
+        #expect(!last.isGone("new", from: after, isCurrent: true))
+        #expect(!last.isGone(nil, from: after, isCurrent: true))
+    }
+
     @Test func aPinnedSubagentStandsAlone() {
         let (pinned, rest) = family.rows(expanded: nil, pinned: ["a2", "a"])
         #expect(pinned.map(\.id) == ["a2", "a", "a1"])

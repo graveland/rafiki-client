@@ -47,6 +47,7 @@
                     }
                 }
             }
+            .onChange(of: model.openAgent, initial: true) { _, _ in model.leaveGoneAgent() }
             .onChange(of: model.agentToOpen, initial: true) { _, agent in
                 if let agent { model.selectAgent(agent) }
             }

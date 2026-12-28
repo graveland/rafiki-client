@@ -562,6 +562,52 @@ import Testing
         #expect(QuestionDraft.banner(old: 3, new: 3) == "Question changed")
     }
 
+    // MARK: - A question that changes while it is open
+
+    @Test func anUntouchedDraftFollowsTheNewQuestion() {
+        let old = question(rev: 1, recommended: "a", options: [option("a", "First")])
+        let new = question(
+            rev: 2, recommended: "c", options: [option("b", "Second"), option("c", "Third")])
+        var draft = QuestionDraft(question: old)
+        #expect(draft.follow(new, shown: old) == .question)
+        #expect(draft.rev == 2)
+        #expect(draft.unavailableKey == nil)
+        #expect(draft.payload(reply: "") == QuestionAnswerBody(key: "c", text: nil))
+    }
+
+    @Test func aPickOrACommentNeverBecomesAnotherAnswer() {
+        let old = question(rev: 1, recommended: "a", options: [option("a", "First")])
+        let new = question(rev: 2, recommended: "b", options: [option("b", "Second")])
+        var picked = QuestionDraft(question: old)
+        picked.choose(.option("a"))
+        var commented = QuestionDraft(question: old)
+        commented.comment = "because of the first"
+        for var draft in [picked, commented] {
+            #expect(draft.follow(new, shown: old) == .question)
+            #expect(draft.rev == 2)
+            #expect(draft.unavailableKey == "a")
+            #expect(draft.payload(reply: "") == nil)
+        }
+    }
+
+    @Test func aReplyMovesTheRevisionAndKeepsTheAnswer() {
+        let options = [option("a", "First"), option("b", "Second")]
+        let mine = event(seq: 2, authorKind: "operator", kind: "reply")
+        let theirs = event(seq: 3, authorKind: "asker", kind: "reply", rev: 2)
+        let old = question(rev: 1, recommended: "a", options: options)
+        let replied = question(rev: 2, recommended: "a", options: options, events: [mine])
+        let answered = question(rev: 3, recommended: "a", options: options, events: [mine, theirs])
+        var draft = QuestionDraft(question: old)
+        draft.choose(.option("b"))
+        #expect(draft.follow(replied, shown: old) == .own)
+        #expect(draft.follow(answered, shown: replied) == .thread)
+        #expect(draft.rev == 3)
+        #expect(draft.payload(reply: "") == QuestionAnswerBody(key: "b", text: nil))
+        #expect(draft.follow(answered, shown: replied) == nil)
+        #expect(draft.follow(old, shown: answered) == nil)
+        #expect(draft.rev == 3)
+    }
+
     // MARK: - Round accept
 
     @Test func roundAcceptTakesTheExactRevisionsOfTheRound() {

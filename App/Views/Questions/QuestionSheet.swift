@@ -30,7 +30,7 @@ struct QuestionSheet: View {
     @State private var errorText: String?
     @State private var uncertain = false
     @State private var inFlight = false
-    /// When the sheet last changed page by itself.
+    /// When the sheet last changed page or its question by itself.
     @State private var movedAt = Date.distantPast
     @State private var pendingDiscard: QuestionSheetDiscard?
     @State private var formScrolledOut = false
@@ -139,6 +139,9 @@ struct QuestionSheet: View {
             .onChange(of: pageKeys, initial: true) { old, new in
                 syncPages(from: old, to: new)
             }
+            .onChange(of: pages.map(\.rev)) { _, _ in
+                syncPages(from: pageKeys, to: pageKeys)
+            }
             .onChange(of: inFlight) { _, inFlight in
                 if !inFlight { syncPages(from: pageKeys, to: pageKeys) }
             }
@@ -161,10 +164,17 @@ struct QuestionSheet: View {
         }
         for question in pages {
             guard let key = QuestionDisplay.key(of: question) else { continue }
-            known[key] = question
-            if drafts[key] == nil {
+            if var draft = drafts[key] {
+                // An action on its way reports by itself that the question changed under it.
+                if inFlight { continue }
+                if let news = draft.follow(question, shown: known[key]) {
+                    drafts[key] = draft
+                    if key == currentID { show(news) }
+                }
+            } else {
                 drafts[key] = QuestionDraft(question: question)
             }
+            known[key] = question
         }
         if let item = closed, new.contains(item.id) {
             closed = nil
@@ -186,6 +196,14 @@ struct QuestionSheet: View {
         if pages.indices.contains(index), let key = QuestionDisplay.key(of: pages[index]) {
             currentID = key
         }
+    }
+
+    /// Says that the question on the screen changed. An answer pressed at that moment was meant
+    /// for what stood there before.
+    private func show(_ news: QuestionNews) {
+        guard news != .own else { return }
+        movedAt = .now
+        if news == .question { showBriefly("The question changed while it was open.") }
     }
 
     private func leaveClosedPage(before: [Rafiki_V1_Question]) {
@@ -221,7 +239,7 @@ struct QuestionSheet: View {
         }
     }
 
-    /// Whether an answer pressed now may be meant for the page that was just replaced.
+    /// Whether an answer pressed now may be meant for what was just replaced.
     private var justMoved: Bool {
         Date.now.timeIntervalSince(movedAt) < 0.7
     }

@@ -355,6 +355,8 @@ public struct QuestionDraft: Equatable, Sendable {
     public var comment: String
     /// The text of the Other row, which is itself the answer.
     public var otherText: String
+    /// Whether the operator picked the row, rather than the form preselecting it.
+    private var isPicked = false
 
     public init(question: Rafiki_V1_Question) {
         rev = question.rev
@@ -389,6 +391,25 @@ public struct QuestionDraft: Equatable, Sendable {
     public mutating func choose(_ selection: QuestionAnswerForm.Selection?) {
         self.selection = selection
         unavailableKey = nil
+        isPicked = true
+    }
+
+    /// Moves the draft to the revision the form now shows, so that the answer is sent at the
+    /// revision the operator reads. A row only the form preselected follows the new
+    /// recommendation; a pick or a typed text is kept as `apply(stale:)` keeps it. Returns what
+    /// is new since `shown`, or nil when the draft is at that revision already.
+    public mutating func follow(
+        _ question: Rafiki_V1_Question, shown: Rafiki_V1_Question?
+    ) -> QuestionNews? {
+        guard question.rev > rev else { return nil }
+        let hasInput =
+            isPicked || QuestionTypedText.hasText(comment) || QuestionTypedText.hasText(otherText)
+        if hasInput {
+            apply(stale: question)
+        } else {
+            self = QuestionDraft(question: question)
+        }
+        return QuestionNews(from: shown, to: question)
     }
 
     /// Fold a newer revision in after a stale refusal: the comment and the
@@ -410,6 +431,32 @@ public struct QuestionDraft: Equatable, Sendable {
     /// states the change without pretending the question moved twice.
     public static func banner(old: Int64, new: Int64) -> String {
         old == new ? "Question changed" : "Question changed (rev \(old) → \(new))"
+    }
+}
+
+/// What a newer revision of a question on the screen brings.
+public enum QuestionNews: Equatable, Sendable {
+    /// Another title, text or choice of answers.
+    case question
+    /// An entry in the thread that the operator did not write.
+    case thread
+    /// Only what the operator did.
+    case own
+
+    public init(from old: Rafiki_V1_Question?, to new: Rafiki_V1_Question) {
+        guard let old else {
+            self = .question
+            return
+        }
+        if old.title != new.title || old.body != new.body || old.options != new.options
+            || old.recommended != new.recommended || old.reason != new.reason
+        {
+            self = .question
+            return
+        }
+        let seen = Set(old.events.map(\.seq))
+        let isOwn = new.events.allSatisfy { seen.contains($0.seq) || $0.authorKind == "operator" }
+        self = isOwn ? .own : .thread
     }
 }
 

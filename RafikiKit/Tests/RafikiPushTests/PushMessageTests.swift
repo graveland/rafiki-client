@@ -98,6 +98,23 @@ private func permit(
         #expect(PushNotifications.mark(of: ["permit": "x"]) == nil)
     }
 
+    @Test func aProposalOpensItsMemory() throws {
+        func filled(_ json: String) throws -> UNMutableNotificationContent {
+            let message = try JSONDecoder().decode(PushMessage.self, from: Data(json.utf8))
+            let content = UNMutableNotificationContent()
+            PushNotifications.fill(content, with: message, permit: permit(), namesServer: false)
+            return content
+        }
+        let change = try filled(
+            #"{"kind":"memory","id":"m1","also":["m2"],"agent":"a","title":"user.x","body":"Be **terse**."}"#)
+        #expect(change.subtitle == "Wants to change an instruction")
+        #expect(change.body == "user.x\nBe terse.\nAnd one more proposal.")
+        #expect(PushNotifications.target(change.userInfo) == .init(server: server, place: .proposal("m1")))
+        #expect(PushNotifications.records(change.userInfo) == ["m1", "m2"])
+        let deletion = try filled(#"{"kind":"memory","id":"m1","title":"user.x"}"#)
+        #expect(deletion.subtitle == "Wants to delete an instruction" && deletion.body == "user.x")
+    }
+
     @Test func aNoticeOpensItsAgentAndIsNoQuestionThatCloses() throws {
         let message = try JSONDecoder().decode(
             PushMessage.self,

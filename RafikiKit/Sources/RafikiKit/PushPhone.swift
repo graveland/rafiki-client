@@ -52,6 +52,8 @@ public final class PushPhone {
     public private(set) var showsNumber: Bool
     /// Whether agents may notify this phone without a question. One choice for the phone.
     public private(set) var takesNotices: Bool
+    /// Whether the phone hears of proposed changes of instructions.
+    public private(set) var takesProposals: Bool
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let permits: any PushPermitStore
@@ -68,6 +70,7 @@ public final class PushPhone {
     private static let revokesKey = "pushRevokes"
     private static let numberKey = "pushHidesNumber"
     private static let noticesKey = "pushSkipsNotices"
+    private static let proposalsKey = "pushSkipsProposals"
     /// The least time between two checks that nobody asked for.
     private static let refreshInterval = Duration.seconds(600)
 
@@ -84,6 +87,7 @@ public final class PushPhone {
         self.codeWait = codeWait
         self.showsNumber = !defaults.bool(forKey: Self.numberKey)
         self.takesNotices = !defaults.bool(forKey: Self.noticesKey)
+        self.takesProposals = !defaults.bool(forKey: Self.proposalsKey)
         for server in entries.keys { states[server] = .on }
     }
 
@@ -152,6 +156,12 @@ public final class PushPhone {
     public func setTakesNotices(_ takes: Bool, servers: [Server]) async {
         takesNotices = takes
         defaults.set(!takes, forKey: Self.noticesKey)
+        await refresh(servers, force: true)
+    }
+
+    public func setTakesProposals(_ takes: Bool, servers: [Server]) async {
+        takesProposals = takes
+        defaults.set(!takes, forKey: Self.proposalsKey)
         await refresh(servers, force: true)
     }
 
@@ -263,6 +273,7 @@ public final class PushPhone {
                 switch PushMessage.Kind(rawValue: $0) {
                 case .question: true
                 case .notice: takesNotices
+                case .memory: takesProposals
                 default: false
                 }
             }

@@ -65,8 +65,21 @@ struct MemoryReviewView: View {
             .listStyle(.plain)
             .overlay { emptyState }
             .refreshable { await review.load() }
+            .onChange(of: review.items, initial: true) { openWanted() }
+            .onChange(of: model.wantedProposal) { openWanted() }
+            .onDisappear { model.wantedProposal = nil }
             .navigationTitle("Memory approvals")
             .navigationBarTitleDisplayMode(.inline)
+        }
+
+        /// Opens the proposal of a tapped notification once it is read. The list stays when it was
+        /// decided meanwhile.
+        private func openWanted() {
+            guard let wanted = model.wantedProposal,
+                let item = review.items.first(where: { $0.id == wanted })
+            else { return }
+            model.wantedProposal = nil
+            onOpen(item)
         }
     #endif
 

@@ -162,8 +162,10 @@ final class AppModel {
     private(set) var isOpeningSession = false
     var selectedAgentID: String?
     #if os(iOS)
-        /// Rises when a notification opens an agent, which can be the one already selected.
-        private(set) var agentsOpenedFromAlerts = 0
+        /// Rises when a notification opens an agent or a proposal, which can be the one that is open.
+        private(set) var placesOpenedFromAlerts = 0
+        /// The memory whose proposal a notification opens, until it is on the screen.
+        var wantedProposal: String?
     #endif
     var shownQuestion: ShownQuestion?
     private(set) var pendingQuestionReplacement: String?
@@ -438,8 +440,29 @@ final class AppModel {
             await switchServer(to: server)
             leaveForms()
             if !shownQuestionHasTypedText { closeQuestion() }
+            wantedProposal = nil
             selectAgent(id)
-            agentsOpenedFromAlerts += 1
+            placesOpenedFromAlerts += 1
+        }
+
+        /// Opens the proposed change of a memory on any saved server, as `openAgent` does.
+        func openProposal(_ id: String, on server: UUID) async {
+            guard servers.servers.contains(where: { $0.id == server }) else { return }
+            start()
+            await switchServer(to: server)
+            leaveForms()
+            if !shownQuestionHasTypedText { closeQuestion() }
+            wantedProposal = id
+            selectAgent(nil)
+            placesOpenedFromAlerts += 1
+        }
+
+        /// The proposals that wait on the open server, or nil when not all of them are known.
+        var waitingProposals: (server: UUID, ids: Set<String>, readAt: Date)? {
+            guard let session, let readAt = session.memory.readAt, !session.memory.hasMore else {
+                return nil
+            }
+            return (session.server.id, Set(session.memory.items.map(\.id)), readAt)
         }
 
         /// The questions that await an answer on a server, or nil when that is not known.

@@ -23,6 +23,8 @@ public final class MemoryReview {
     public private(set) var isLoading = false
     /// Whether a list was read at all, so that an empty one means there is nothing to review.
     public private(set) var isLoaded = false
+    /// When the reading of the list began. It says nothing of a later proposal.
+    public private(set) var readAt: Date?
     public private(set) var error: String?
     public private(set) var isDeciding = false
 
@@ -161,6 +163,7 @@ public final class MemoryReview {
         let mine = generation
         isLoading = true
         defer { if mine == generation { isLoading = false } }
+        let began = Date()
         do {
             let page = try await MemoryCalls.pending(client, after: more ? cursor : "")
             guard mine == generation else { return }
@@ -168,6 +171,7 @@ public final class MemoryReview {
             cursor = page.nextPageToken
             hasMore = !cursor.isEmpty
             isLoaded = true
+            if !more { readAt = began }
             error = nil
         } catch {
             guard mine == generation, !(error is CancellationError), !Task.isCancelled else { return }

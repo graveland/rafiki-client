@@ -64,12 +64,12 @@
                 }
             }
             // What is open belongs to the server it was read from.
-            .onChange(of: model.servers.activeID) { _, _ in pushed = [] }
+            .onChange(of: model.servers.activeID) { _, _ in pushed = alertPath }
             // A notification can open a question while a sheet covers its place.
             .onChange(of: model.shownQuestionID) { _, id in if id != nil { shellSheet = nil } }
-            .onChange(of: model.agentsOpenedFromAlerts) { _, _ in
+            .onChange(of: model.placesOpenedFromAlerts) { _, _ in
                 shellSheet = nil
-                pushed = []
+                pushed = alertPath
             }
             .sheet(item: $model.shownQuestion) { item in
                 QuestionSheetHost(
@@ -87,6 +87,9 @@
                 shellSheetView(sheet)
             }
         }
+
+        /// The list of proposals when a notification wants one of them, which that list then opens.
+        private var alertPath: [Route] { model.wantedProposal == nil ? [] : [.approvals] }
 
         private var path: Binding<[Route]> {
             Binding(

@@ -78,6 +78,9 @@ is an action and what should happen.
 - Ask an agent to call `notify_operator`. The Mac posts its message, a click opens the agent, and
   the phone stays silent. With nobody at the Mac it arrives on the phone, and a tap opens the agent,
   also over an open sheet. With "Messages from agents" off nothing arrives, and questions still do.
+- Let an agent propose a change of an instruction with the phone app closed. A tap opens the
+  proposal. While it waits its notification stays when the app is opened, and once it is approved in
+  the app or on the Mac it goes away.
 - Press Command-Shift-R in another app: Rafiki comes forward with the cursor in the message
   box, also from hidden, minimized and closed. A second press hides it and the other app has
   the keyboard again. The quick prompt still opens while Rafiki is hidden.

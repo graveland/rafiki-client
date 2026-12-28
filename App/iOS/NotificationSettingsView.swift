@@ -40,8 +40,21 @@
                                         await phone.setTakesNotices(takes, servers: model.pushServers)
                                     }
                                 }))
+                        Toggle(
+                            "Memory approvals",
+                            isOn: Binding(
+                                get: { phone.takesProposals },
+                                set: { takes in
+                                    Task {
+                                        await phone.setTakesProposals(takes, servers: model.pushServers)
+                                    }
+                                }))
                     } footer: {
-                        Text("What an agent tells you without a question. Questions always come.")
+                        Text(
+                            """
+                            What an agent tells you without a question, and the changes it wants in your \
+                            standing instructions. Questions always come.
+                            """)
                     }
                     Section {
                         Toggle(

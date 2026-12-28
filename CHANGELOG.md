@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.25-1
+
+- **Memory approvals on the phone:** a change that an agent proposes to your standing instructions arrives as a notification, and a tap opens it. You can turn these off under Notifications. This needs a server with rafiki 0.9.25.
+
 ## 0.9.24-1
 
 - **Messages from agents:** an agent can tell you something that needs no answer, for example that a build is out. It arrives as a notification on the Mac, or on the phone when nobody is at the Mac, and a tap opens the agent. You can turn these off under Notifications on the phone and in the settings on the Mac. This needs a server with rafiki 0.9.24.

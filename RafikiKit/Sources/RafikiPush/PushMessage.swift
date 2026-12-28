@@ -9,6 +9,9 @@ public struct PushMessage: Decodable, Equatable, Sendable {
         case question
         /// Something an agent tells, which needs no answer.
         case notice
+        /// A change of a standing instruction that waits for approval. `title` is the name of the
+        /// memory, and `body` its new text, which is empty when it is to be deleted.
+        case memory
         case test
         /// Shows nothing: `closed` no longer wait.
         case closed
@@ -89,12 +92,19 @@ public struct PushText: Equatable, Sendable {
     public init(_ message: PushMessage, server: String?) {
         let agent = message.agent.isEmpty ? "Rafiki" : message.agent
         title = server.map { "\(agent) · \($0)" } ?? agent
-        subtitle = message.title
         var lines = [Self.plain(message.body)]
+        let isProposal = message.kind == .memory
+        if isProposal {
+            subtitle = "Wants to \(message.body.isEmpty ? "delete" : "change") an instruction"
+            lines.insert(message.title, at: 0)
+        } else {
+            subtitle = message.title
+        }
+        let thing = isProposal ? "proposal" : "question"
         switch message.also.count {
         case 0: break
-        case 1: lines.append("And one more question.")
-        default: lines.append("And \(message.also.count) more questions.")
+        case 1: lines.append("And one more \(thing).")
+        default: lines.append("And \(message.also.count) more \(thing)s.")
         }
         body = lines.filter { !$0.isEmpty }.joined(separator: "\n")
     }

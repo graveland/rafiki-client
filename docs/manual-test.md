@@ -76,6 +76,8 @@ is an action and what should happen.
 - On a phone turn on notifications for a server and send a test. With the app closed, a question
   arrives with its text and a tap opens it, also one of a server that is not open. Answer one on the
   Mac within 45 seconds of input there: the phone stays silent. Sign out: nothing arrives any more.
+- Reply to a question without answering it. When the agent replies, the notification shows its reply
+  under the title of the question, on the Mac and on the phone.
 - Ask an agent to call `notify_operator`. The Mac posts its message, a click opens the agent, and
   the phone stays silent. With nobody at the Mac it arrives on the phone, and a tap opens the agent,
   also over an open sheet. With "Messages from agents" off nothing arrives, and questions still do.

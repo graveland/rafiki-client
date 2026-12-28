@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.25-2
+
+- **Questions:** when an agent answers your reply, the notification on the Mac shows what it wrote. It showed only the title of the question before. The phone does the same with a newer server than rafiki 0.9.25.
+
 ## 0.9.25-1
 
 - **For you:** one list of what waits for you: questions, memory approvals, and the results that agents recorded when they finished. It replaces the list of questions, in the menu on the phone and in the server list on the Mac. A result leaves the list when you open its agent or dismiss it, on all your devices. This needs a server with rafiki 0.9.25, also for the next points.

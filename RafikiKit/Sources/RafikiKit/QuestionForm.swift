@@ -10,6 +10,21 @@ extension Rafiki_V1_Question {
     public var awaitingOperator: Bool {
         state == "open" && turn == "operator"
     }
+
+    /// What the agent wrote since the operator last replied, or nil when it did not. A notification
+    /// says this and not the question again. rafiki's `replySQL` (`pkg/pushdb/outbox.go`) has the
+    /// same rule for phones.
+    public var newReply: String? {
+        guard
+            let last = events.filter({ $0.authorKind == "operator" && $0.kind == "reply" })
+                .map(\.seq).max()
+        else { return nil }
+        let replies = events.filter {
+            $0.authorKind == "asker" && $0.kind == "reply" && $0.seq > last
+        }
+        guard !replies.isEmpty else { return nil }
+        return replies.sorted { $0.seq < $1.seq }.map(\.text).joined(separator: "\n")
+    }
 }
 
 /// Which folded questions deserve an automatic pop-up.

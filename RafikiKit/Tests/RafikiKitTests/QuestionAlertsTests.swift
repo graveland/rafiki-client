@@ -31,6 +31,30 @@ import Testing
         }
     }
 
+    @Test func aReplyIsNewOnlyAfterTheOperatorWrote() {
+        var value = question(id: "q1")
+        func add(_ author: String, _ kind: String, _ text: String) {
+            value.events.append(
+                .with {
+                    $0.seq = Int64(value.events.count + 1)
+                    $0.authorKind = author
+                    $0.kind = kind
+                    $0.text = text
+                })
+        }
+        add("asker", "create", "")
+        add("asker", "reply", "an addition")
+        #expect(value.newReply == nil)
+        add("operator", "reply", "how long?")
+        #expect(value.newReply == nil)
+        add("asker", "reply", "4 minutes")
+        add("asker", "reply", "with a lock")
+        #expect(value.newReply == "4 minutes\nwith a lock")
+        add("operator", "reply", "and without?")
+        add("asker", "edit", "")
+        #expect(value.newReply == nil)
+    }
+
     @Test func aPopupOpensForTheOldestFreshQuestion() {
         var planner = QuestionAlertPlanner()
         let first = question(id: "q1")

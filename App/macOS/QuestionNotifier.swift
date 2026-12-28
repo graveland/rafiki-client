@@ -1,6 +1,8 @@
 #if os(macOS)
     import Foundation
     import os
+    import RafikiKit
+    import RafikiPush
     import RafikiSDK
     import UserNotifications
 
@@ -46,8 +48,8 @@
             }
         }
 
-        /// Posts one question: the asker as the title, the question's title as the
-        /// body, and the id as the identifier. It asks for notification permission
+        /// Posts one question: the asker as the title, the question's title and
+        /// the agent's new reply as the body, and the id as the identifier. It asks for notification permission
         /// the first time there is something to post. A question already on screen
         /// is not posted.
         func post(_ question: Rafiki_V1_Question) {
@@ -56,7 +58,8 @@
             guard onScreenQuestion() != id else { return }
             post(
                 id: id, title: QuestionDisplay.askedByName(question),
-                body: QuestionDisplay.title(question))
+                body: [QuestionDisplay.title(question), PushText.plain(question.newReply ?? "")]
+                    .filter { !$0.isEmpty }.joined(separator: "\n"))
         }
 
         /// Posts anything else under an identifier that a click carries back. `posted` is called

@@ -29,6 +29,7 @@ Lookup table. Every rule here holds today; no rule tells the history of how it c
 | How does a person learn that a phone gets nothing any more? | The phone repairs itself when the app opens on it, and until then only another device can say it: `LostPhones` asks the server every five minutes, on the Mac only, and `ForYouView` shows the result. |
 | How does a server know that somebody is at the Mac? | `PresenceReport.swift` says so every minute while there is input; phones then wait 45 seconds for an answer on the Mac. |
 | Which agent is open? | On the Mac always one, if the list has any: whenever none is selected, `LastAgents.swift` picks the one last open on that server, else the first pinned, else the first of the list. |
+| How is a message drawn? | `ChatDocument` turns its markdown into texts with tables between them, and each text is one native text view (`ChatTextView.swift`), because a selection cannot leave the view it starts in. `ChatTextStyle` gives the fonts and spaces, `ChatLayoutManager` draws code boxes, quote bars and rules, `ChatCopy` says what a copy contains. MarkdownUI draws the tables and the questions only. |
 | How does the transcript scroll? | A plain `VStack` over a bounded window of rows (`TranscriptWindow.swift`), never a lazy stack: that guesses the heights of rows of very different sizes and can stop on an empty screen. |
 | Text and buttons? | System text styles, never fixed font sizes. Every icon-only button has an accessibility label. |
 

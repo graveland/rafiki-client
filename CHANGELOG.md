@@ -3,6 +3,11 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.25-5
+
+- **Select any part of a message:** drag across paragraphs, lists and code on the Mac, or hold a word and move the handles on the phone, and copy exactly that. Only a table is still selected cell by cell. Long conversations also open in half the time and scroll more smoothly.
+- **Questions:** an answer goes through the first time when the question changed while it was open, also after your own reply. The first try was refused before. A line says when the question itself changed.
+
 ## 0.9.25-4
 
 - When the agent you had open was closed while the app was not connected, the app returns to the list, on the Mac to another agent. It showed an old conversation with an error before.

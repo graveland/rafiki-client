@@ -19,6 +19,8 @@ let package = Package(
         // The SDK's own pins, repeated because this package names their types.
         .package(url: "https://github.com/connectrpc/connect-swift.git", exact: "1.2.3"),
         .package(url: "https://github.com/apple/swift-protobuf.git", exact: "1.44.0"),
+        // The parser of MarkdownUI, at the version the app resolves for it.
+        .package(url: "https://github.com/swiftlang/swift-cmark", exact: "0.9.0"),
     ],
     targets: [
         .target(
@@ -28,6 +30,8 @@ let package = Package(
                 .product(name: "RafikiSDK", package: "rafiki"),
                 .product(name: "Connect", package: "connect-swift"),
                 .product(name: "SwiftProtobuf", package: "swift-protobuf"),
+                .product(name: "cmark-gfm", package: "swift-cmark"),
+                .product(name: "cmark-gfm-extensions", package: "swift-cmark"),
             ]
         ),
         // Apart from RafikiKit, because the notification extension may use little memory.

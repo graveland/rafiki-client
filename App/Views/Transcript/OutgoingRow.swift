@@ -16,8 +16,7 @@ struct OutgoingRow: View {
                 VStack(alignment: .trailing, spacing: 6) {
                     ContentImages(images: message.images.map(\.data))
                     if !message.text.isEmpty {
-                        Text(message.text)
-                            .textSelection(.enabled)
+                        ChatPlainText(text: message.text, look: .message)
                     }
                 }
             }

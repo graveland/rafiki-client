@@ -50,8 +50,7 @@ struct UserBlockRow: View {
             VStack(alignment: .trailing, spacing: 6) {
                 ContentImages(images: block.images)
                 if !block.text.isEmpty {
-                    Text(block.text)
-                        .textSelection(.enabled)
+                    ChatPlainText(text: block.text, look: .ownMessage)
                 }
             }
         }
@@ -166,10 +165,7 @@ struct ThinkingBox: View {
             .buttonStyle(.plain)
             .accessibilityValue(isOpen ? "Expanded" : "Collapsed")
             if isOpen {
-                Text(text)
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(.secondary)
-                    .textSelection(.enabled)
+                ChatPlainText(text: text, look: .thinking)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.bottom, 8)
             }
@@ -373,9 +369,7 @@ private struct ToolDetailBox: View {
                 .fontWeight(.semibold)
                 .foregroundStyle(.secondary)
             ScrollView {
-                Text(text)
-                    .font(.system(.caption, design: .monospaced))
-                    .textSelection(.enabled)
+                ChatPlainText(text: text, look: .tool)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(8)
             }

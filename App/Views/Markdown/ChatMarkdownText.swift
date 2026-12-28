@@ -56,11 +56,27 @@ struct ChatInlineImageProvider: InlineImageProvider {
     }
 }
 
+/// A message as its texts and tables, one below the other.
 private struct MarkdownSurface: View {
-    let content: MarkdownContent
+    let document: ChatDocument
 
     var body: some View {
-        Markdown(content)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(document.pieces.enumerated()), id: \.offset) { _, piece in
+                switch piece {
+                case .text(let blocks): ChatBlocksText(blocks: blocks)
+                case .table(let markdown): ChatTable(markdown: markdown)
+                }
+            }
+        }
+    }
+}
+
+private struct ChatTable: View {
+    let markdown: String
+
+    var body: some View {
+        Markdown(markdown)
             .markdownTheme(.chat)
             .markdownImageProvider(ChatImageProvider())
             .markdownInlineImageProvider(ChatInlineImageProvider())
@@ -76,7 +92,7 @@ struct ChatMarkdownText: View {
     let source: String
 
     var body: some View {
-        MarkdownSurface(content: MarkdownCache.shared.content(forKey: key, source: source))
+        MarkdownSurface(document: MarkdownCache.shared.content(forKey: key, source: source))
     }
 }
 
@@ -84,12 +100,12 @@ struct ChatMarkdownText: View {
 struct ChatStreamingMarkdown: View {
     let key: String
     let source: String
-    @State private var content = MarkdownContent("")
+    @State private var document = ChatDocument()
 
     var body: some View {
-        MarkdownSurface(content: content)
+        MarkdownSurface(document: document)
             .task(id: source) {
-                content = await MarkdownCache.shared.partial(forKey: key, source: source)
+                document = await MarkdownCache.shared.partial(forKey: key, source: source)
             }
     }
 }

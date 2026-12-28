@@ -2,7 +2,7 @@
     import RafikiKit
     import SwiftUI
 
-    /// The first macOS column: each saved server with its agents and questions.
+    /// The first macOS column: each saved server with its agents and what waits for the person.
     struct ServerSidebarView: View {
         @Bindable var model: AppModel
         /// macOS keeps the toolbar buttons of a hidden column.
@@ -17,8 +17,8 @@
                         Label("Agents", systemImage: "person.3")
                             .tag(AppModel.SidebarItem.agents(server.id))
                             .contextMenu { actions(for: server) }
-                        QuestionsSidebarRow(count: model.questionCount(for: server.id))
-                            .tag(AppModel.SidebarItem.questions(server.id))
+                        ForYouSidebarRow(count: model.forYouCount(for: server.id))
+                            .tag(AppModel.SidebarItem.forYou(server.id))
                             .contextMenu { actions(for: server) }
                     } header: {
                         ServerRowView(server: server, isActive: isActive)
@@ -55,14 +55,14 @@
         }
     }
 
-    /// A server's Questions entry, with the count awaiting an answer. The count is nil when the
+    /// A server's For you entry, with how much waits there. The count is nil when the
     /// server could not be asked.
-    struct QuestionsSidebarRow: View {
+    struct ForYouSidebarRow: View {
         let count: Int?
 
         var body: some View {
             HStack(spacing: 6) {
-                Label("Questions", systemImage: "questionmark.bubble")
+                Label("For you", systemImage: "tray")
                 Spacer(minLength: 4)
                 if let count, count > 0 {
                     Text("\(count)")
@@ -72,8 +72,8 @@
                 }
             }
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("Questions")
-            .accessibilityValue(count.map { "\($0) awaiting answer" } ?? "")
+            .accessibilityLabel("For you")
+            .accessibilityValue(count.map { "\($0) waiting" } ?? "")
         }
     }
 #endif

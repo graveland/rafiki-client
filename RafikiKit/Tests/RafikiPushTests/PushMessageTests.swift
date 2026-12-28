@@ -115,7 +115,7 @@ private func permit(
         #expect(deletion.subtitle == "Wants to delete an instruction" && deletion.body == "user.x")
     }
 
-    @Test func aNoticeOpensItsAgentAndIsNoQuestionThatCloses() throws {
+    @Test func aNoticeOpensItsAgent() throws {
         let message = try JSONDecoder().decode(
             PushMessage.self,
             from: Data(
@@ -124,7 +124,7 @@ private func permit(
         PushNotifications.fill(content, with: message, permit: permit(), namesServer: false)
         #expect(content.title == "builder" && content.subtitle == "Out" && content.body.isEmpty)
         #expect(PushNotifications.target(content.userInfo) == .init(server: server, place: .agent("c_1")))
-        #expect(PushNotifications.records(content.userInfo).isEmpty)
+        #expect(PushNotifications.records(content.userInfo) == ["n_1"])
     }
 
     @Test func showsMarkdownWithoutItsMarks() {

@@ -5,6 +5,8 @@ import RafikiSDK
 
 #if os(macOS)
     import AppKit
+#else
+    import UIKit
 #endif
 
 /// A question presented in a sheet. Its identity is the question on the active
@@ -187,11 +189,11 @@ final class AppModel {
         /// What the first column has selected.
         enum SidebarItem: Hashable {
             case agents(UUID)
-            case questions(UUID)
+            case forYou(UUID)
 
             var serverID: UUID {
                 switch self {
-                case .agents(let id), .questions(let id): return id
+                case .agents(let id), .forYou(let id): return id
                 }
             }
         }
@@ -457,12 +459,38 @@ final class AppModel {
             placesOpenedFromAlerts += 1
         }
 
+        /// The notices that are open on the open server, or nil when that is not known.
+        var openNotices: (server: UUID, ids: Set<String>)? {
+            guard let session, session.notices.isLive else { return nil }
+            return (session.server.id, Set(session.notices.open.map(\.id)))
+        }
+
         /// The proposals that wait on the open server, or nil when not all of them are known.
         var waitingProposals: (server: UUID, ids: Set<String>, readAt: Date)? {
             guard let session, let readAt = session.memory.readAt, !session.memory.hasMore else {
                 return nil
             }
             return (session.server.id, Set(session.memory.items.map(\.id)), readAt)
+        }
+
+        /// The number that a server has for this phone, or nil when that is not known: it counts
+        /// proposals and results when the phone is told of them, and of the servers that are not open
+        /// only the questions are known here.
+        func phoneNumber(on id: UUID, _ phone: PushPhone) -> Int? {
+            let others = phone.takes(.memory) || phone.takes(.result)
+            guard let session, session.server.id == id else {
+                return others ? nil : otherQuestions.waiting(on: id)?.count
+            }
+            guard var count = session.questions.waitingIDs?.count else { return nil }
+            if phone.takes(.memory) {
+                guard session.memory.isLoaded, !session.memory.hasMore else { return nil }
+                count += session.memory.items.count
+            }
+            if phone.takes(.result) {
+                guard session.notices.isLive else { return nil }
+                count += session.notices.results.count
+            }
+            return count
         }
 
         /// The questions that await an answer on a server, or nil when that is not known.
@@ -526,6 +554,7 @@ final class AppModel {
     func resumeActive() {
         session?.resume()
         otherQuestions.resume()
+        seeOpenAgent()
     }
 
     func activate(_ id: UUID) {
@@ -579,16 +608,24 @@ final class AppModel {
         session?.questions.openCount ?? 0
     }
 
-    /// The questions that await an answer on one server, or nil when that is not known.
-    func questionCount(for serverID: UUID) -> Int? {
-        if let session, session.server.id == serverID { return session.questions.openCount }
+    /// How much waits for the person on the open server: the length of `ForYouView` without the
+    /// questions that wait for the agent.
+    var forYouCount: Int {
+        guard let session else { return 0 }
+        return openQuestionCount + session.memory.items.count + session.notices.results.count
+    }
+
+    /// The same for any server, or nil when that is not known. Of the servers that are not open only
+    /// the questions are.
+    func forYouCount(for serverID: UUID) -> Int? {
+        if let session, session.server.id == serverID { return forYouCount }
         return otherQuestions.count(for: serverID)
     }
 
     /// The questions that await an answer on the servers that are not open.
     var otherServersQuestionCount: Int {
         servers.servers.filter { $0.id != servers.activeID }
-            .reduce(0) { $0 + (questionCount(for: $1.id) ?? 0) }
+            .reduce(0) { $0 + (forYouCount(for: $1.id) ?? 0) }
     }
 
     func showNextQuestion() {
@@ -661,6 +698,23 @@ final class AppModel {
         #if os(macOS)
             mac.agentSelected(id)
         #endif
+        seeOpenAgent()
+    }
+
+    /// Whether the person has the conversation of this agent before them.
+    func isOnScreen(agent id: String) -> Bool {
+        guard selectedAgentID == id, shownQuestion == nil else { return false }
+        #if os(macOS)
+            return mac.showsMainWindow
+        #else
+            return UIApplication.shared.applicationState == .active
+        #endif
+    }
+
+    /// The conversation says what the notices of its agent say, so they need not wait any more.
+    func seeOpenAgent() {
+        guard let id = selectedAgentID, isOnScreen(agent: id) else { return }
+        session?.notices.see(agent: id)
     }
 
     func showQuestion(_ id: String, asker: String? = nil) {
@@ -1321,6 +1375,8 @@ final class AppModel {
             ensureComposer(for: selectedAgentID)
             #if os(macOS)
                 mac.sessionOpened(opened)
+            #else
+                opened.notices.onChange = { [weak self] in self?.seeOpenAgent() }
             #endif
             opened.resume()
         } catch {

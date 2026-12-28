@@ -50,10 +50,8 @@ public final class PushPhone {
     public private(set) var states: [UUID: State] = [:]
     /// Whether the icon shows how many questions wait. One choice for the phone.
     public private(set) var showsNumber: Bool
-    /// Whether agents may notify this phone without a question. One choice for the phone.
-    public private(set) var takesNotices: Bool
-    /// Whether the phone hears of proposed changes of instructions.
-    public private(set) var takesProposals: Bool
+    /// What the person does not want to be told of on this phone, on any server.
+    private var skipped: Set<PushMessage.Kind>
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let permits: any PushPermitStore
@@ -69,8 +67,11 @@ public final class PushPhone {
     private static let phoneKey = "pushPhoneKey"
     private static let revokesKey = "pushRevokes"
     private static let numberKey = "pushHidesNumber"
+    private static let skippedKey = "pushSkips"
+    /// Where the choice for notices was before there were others.
     private static let noticesKey = "pushSkipsNotices"
-    private static let proposalsKey = "pushSkipsProposals"
+    /// The kinds the person can turn off. Questions always come.
+    public static let choices: [PushMessage.Kind] = [.result, .trouble, .notice, .memory]
     /// The least time between two checks that nobody asked for.
     private static let refreshInterval = Duration.seconds(600)
 
@@ -86,8 +87,9 @@ public final class PushPhone {
         self.defaults = defaults
         self.codeWait = codeWait
         self.showsNumber = !defaults.bool(forKey: Self.numberKey)
-        self.takesNotices = !defaults.bool(forKey: Self.noticesKey)
-        self.takesProposals = !defaults.bool(forKey: Self.proposalsKey)
+        let skipped = defaults.stringArray(forKey: Self.skippedKey) ?? []
+        self.skipped = Set(skipped.compactMap(PushMessage.Kind.init(rawValue:)))
+        if defaults.bool(forKey: Self.noticesKey) { self.skipped.insert(.notice) }
         for server in entries.keys { states[server] = .on }
     }
 
@@ -153,15 +155,13 @@ public final class PushPhone {
         if !shows { system.clearNumber() }
     }
 
-    public func setTakesNotices(_ takes: Bool, servers: [Server]) async {
-        takesNotices = takes
-        defaults.set(!takes, forKey: Self.noticesKey)
-        await refresh(servers, force: true)
-    }
+    /// Whether this phone is told of one of `choices`.
+    public func takes(_ kind: PushMessage.Kind) -> Bool { !skipped.contains(kind) }
 
-    public func setTakesProposals(_ takes: Bool, servers: [Server]) async {
-        takesProposals = takes
-        defaults.set(!takes, forKey: Self.proposalsKey)
+    public func setTakes(_ kind: PushMessage.Kind, _ takes: Bool, servers: [Server]) async {
+        if takes { skipped.remove(kind) } else { skipped.insert(kind) }
+        defaults.set(skipped.map(\.rawValue).sorted(), forKey: Self.skippedKey)
+        defaults.removeObject(forKey: Self.noticesKey)
         await refresh(servers, force: true)
     }
 
@@ -272,9 +272,8 @@ public final class PushPhone {
             $0.kinds = setup.kinds.filter {
                 switch PushMessage.Kind(rawValue: $0) {
                 case .question: true
-                case .notice: takesNotices
-                case .memory: takesProposals
-                default: false
+                case let kind?: Self.choices.contains(kind) && takes(kind)
+                case nil: false
                 }
             }
             $0.badge = showsNumber

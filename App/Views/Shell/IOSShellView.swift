@@ -3,8 +3,8 @@
     import RafikiSDK
     import SwiftUI
 
-    /// The iOS shell: the agent list with the open conversation above it. Questions have no place
-    /// of their own: a badge shows while some await an answer, and the toolbar menu lists them.
+    /// The iOS shell: the agent list with the open conversation above it. What waits for the person
+    /// has no place of its own: a badge shows how much it is, and the toolbar menu lists it.
     struct IOSShellView: View {
         @Bindable var model: AppModel
         /// What is open below the agent, if one is.
@@ -14,7 +14,7 @@
         /// Everything the list leads to is in one path: a destination that is presented beside the
         /// path hides what is pushed onto it.
         private enum Route: Hashable {
-            case questions
+            case forYou
             case search
             case conversation(ConversationTarget)
             case approvals
@@ -52,7 +52,7 @@
                 .toolbar { listItems }
                 .navigationDestination(for: Route.self) { route in
                     switch route {
-                    case .questions: shellContent { questionsContent }
+                    case .forYou: shellContent { forYouContent }
                     case .search: shellContent { searchContent }
                     case .conversation(let target): shellContent { conversationContent(target) }
                     case .approvals: shellContent { approvalsContent }
@@ -124,7 +124,7 @@
                     Divider()
                     Button("Search") { pushed = [.search] }
                         .disabled(model.session == nil)
-                    Button("Questions") { pushed = [.questions] }
+                    Button("For you") { pushed = [.forYou] }
                         .disabled(model.session == nil)
                     // Editing text of this length needs the room of an iPad.
                     if UIDevice.current.userInterfaceIdiom == .pad {
@@ -149,13 +149,17 @@
             }
         }
 
-        /// Opens the question that has waited longest.
+        /// Opens the question that has waited longest, or the list when only other things wait.
         @ToolbarContentBuilder private var questionsItem: some ToolbarContent {
-            if model.openQuestionCount > 0 {
+            if model.forYouCount > 0 {
                 let badge = Button {
-                    model.showNextQuestion()
+                    if model.openQuestionCount > 0 {
+                        model.showNextQuestion()
+                    } else {
+                        pushed = [.forYou]
+                    }
                 } label: {
-                    CountBadge(count: model.openQuestionCount)
+                    CountBadge(count: model.forYouCount)
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
@@ -236,16 +240,22 @@
             }
         }
 
-        @ViewBuilder private var questionsContent: some View {
+        @ViewBuilder private var forYouContent: some View {
             if let session = model.session {
-                QuestionQueueView(
-                    store: session.questions, isOnline: session.isOnline,
-                    onOpen: { id in model.showQuestion(id) }
+                ForYouView(
+                    session: session,
+                    onOpenQuestion: { model.showQuestion($0) },
+                    onOpenProposal: { id in
+                        if let item = session.memory.items.first(where: { $0.id == id }) {
+                            pushed.append(.proposal(item))
+                        }
+                    },
+                    onOpenAgent: { model.selectAgent($0) }
                 )
                 .id(session.server.id)
             } else {
-                ContentUnavailableView("No questions", systemImage: "questionmark.circle")
-                    .navigationTitle("Questions")
+                ContentUnavailableView("No server is open", systemImage: "server.rack")
+                    .navigationTitle("For you")
             }
         }
 

@@ -38,8 +38,8 @@
                     model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.agents)
                 }
                 .keyboardShortcut("1", modifiers: [.command, .option])
-                Button("Questions") {
-                    model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.questions)
+                Button("For you") {
+                    model.sidebar = model.servers.activeID.map(AppModel.SidebarItem.forYou)
                 }
                 .keyboardShortcut("2", modifiers: [.command, .option])
                 Button("Search conversations") {

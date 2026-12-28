@@ -2,7 +2,7 @@
     import RafikiKit
     import SwiftUI
 
-    /// The macOS three column shell: servers, their agents or questions, transcript. The servers
+    /// The macOS three column shell: servers, their agents or what waits for the person, transcript. The servers
     /// start hidden; the toolbar button shows them.
     struct MacShellView: View {
         @Bindable var model: AppModel
@@ -11,8 +11,8 @@
 
         private var selectedServerID: UUID? { model.sidebar?.serverID }
 
-        private var showsQuestions: Bool {
-            if case .questions = model.sidebar { return true }
+        private var showsForYou: Bool {
+            if case .forYou = model.sidebar { return true }
             return false
         }
 
@@ -95,16 +95,18 @@
                 {
                     ProgressView()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if showsQuestions {
+                } else if showsForYou {
                     if let session = model.session {
-                        QuestionQueueView(
-                            store: session.questions, isOnline: session.isOnline,
-                            onOpen: { id in model.showQuestion(id) }
+                        ForYouView(
+                            session: session,
+                            onOpenQuestion: { model.showQuestion($0) },
+                            onOpenProposal: { _ in model.mac.openApprovals() },
+                            onOpenAgent: { model.selectAgent($0) }
                         )
                         .id(session.server.id)
                     } else {
                         ContentUnavailableView(
-                            "No questions", systemImage: "questionmark.circle")
+                            "No server is open", systemImage: "server.rack")
                     }
                 } else {
                     AgentListView(model: model)
@@ -161,11 +163,11 @@
             } else if selectedServerID != nil, model.session?.server.id != selectedServerID {
                 ProgressView()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if showsQuestions {
+            } else if showsForYou {
                 ContentUnavailableView {
-                    Label("Questions", systemImage: "questionmark.bubble")
+                    Label("For you", systemImage: "tray")
                 } description: {
-                    Text("Choose a question from the queue.")
+                    Text("Choose what to open from the list.")
                 }
             } else {
                 ContentUnavailableView {

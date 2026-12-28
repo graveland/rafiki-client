@@ -21,6 +21,7 @@ public final class ServerSession {
     public let questions: QuestionStore
     public let actions: AgentActions
     public let memory: MemoryReview
+    public let notices: NoticeStore
     public let memories: MemoryBrowser
     public private(set) var problem: SessionProblem?
     /// The age of what is drawn from the cache. Nil while live.
@@ -83,6 +84,7 @@ public final class ServerSession {
         self.questions = questions
         self.actions = AgentActions(client: client, agents: agents)
         self.memory = MemoryReview(client: client)
+        self.notices = NoticeStore(client: client)
         self.memories = MemoryBrowser(client: client)
         self.problem = nil
         self.cachedAt = dates.min()
@@ -125,6 +127,7 @@ public final class ServerSession {
         agents.stop()
         questions.stop()
         memory.stop()
+        notices.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }
@@ -152,6 +155,7 @@ public final class ServerSession {
         agents.stop()
         questions.stop()
         memory.stop()
+        notices.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }
@@ -229,6 +233,7 @@ public final class ServerSession {
         agents.start()
         questions.start()
         memory.start()
+        notices.start()
         for transcript in transcripts.values {
             transcript.start()
         }
@@ -264,6 +269,7 @@ public final class ServerSession {
         agents.stop()
         questions.stop()
         memory.stop()
+        notices.stop()
         for transcript in transcripts.values {
             transcript.stop()
         }

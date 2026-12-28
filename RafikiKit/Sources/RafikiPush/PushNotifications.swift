@@ -11,7 +11,7 @@ public enum PushNotifications {
     private static let serverKey = "rafikiServer"
     private static let agentKey = "rafikiAgent"
     private static let kindKey = "rafikiKind"
-    /// The questions or proposals the notification stands for. It goes away when none of them waits.
+    /// The records the notification stands for. It goes away when none of them is open.
     private static let recordsKey = "rafikiRecords"
 
     /// The code with which the relay checks that this phone holds its push token.
@@ -51,8 +51,7 @@ public enum PushNotifications {
         content.userInfo[serverKey] = permit.server.uuidString
         content.userInfo[agentKey] = message.agentID
         content.userInfo[kindKey] = message.kindName
-        let waits = message.kind == .question || message.kind == .memory
-        content.userInfo[recordsKey] = waits ? [message.id] + message.also : []
+        content.userInfo[recordsKey] = message.id.isEmpty ? [] : [message.id] + message.also
     }
 
     /// What a tap on a notification opens.
@@ -74,9 +73,11 @@ public enum PushNotifications {
 
     public static func target(_ userInfo: [AnyHashable: Any]) -> Target? {
         guard let server = server(userInfo) else { return nil }
-        if let record = records(userInfo).first {
-            return Target(
-                server: server, place: kind(userInfo) == .memory ? .proposal(record) : .question(record))
+        let record = records(userInfo).first
+        switch kind(userInfo) {
+        case .question: if let record { return Target(server: server, place: .question(record)) }
+        case .memory: if let record { return Target(server: server, place: .proposal(record)) }
+        default: break
         }
         guard let agent = userInfo[agentKey] as? String, !agent.isEmpty else { return nil }
         return Target(server: server, place: .agent(agent))
@@ -97,17 +98,17 @@ public enum PushNotifications {
     }
 
     /// Takes away the notifications of `server` of which no record waits any more. One that stands
-    /// for several records stays as long as one of them waits. With `kind`, only those about it,
+    /// for several records stays as long as one of them waits. With `kinds`, only those about them,
     /// and with `before`, only those that arrived earlier.
     public static func remove(
-        server: UUID, kind: PushMessage.Kind? = nil, before: Date = .distantFuture,
+        server: UUID, kinds: Set<PushMessage.Kind>? = nil, before: Date = .distantFuture,
         where isClosed: @escaping @Sendable (String) -> Bool
     ) async {
         let center = UNUserNotificationCenter.current()
         let gone = await center.deliveredNotifications().filter { notification in
             let info = notification.request.content.userInfo
             let records = records(info)
-            guard kind == nil || kind == self.kind(info), notification.date < before else {
+            guard kinds?.contains(kind(info)) != false, notification.date < before else {
                 return false
             }
             return self.server(info) == server && !records.isEmpty && records.allSatisfy(isClosed)

@@ -145,18 +145,19 @@
             }
         }
 
-        /// Corrects the number and takes away the notifications of questions that were answered and
-        /// proposals that were decided while the app is open. In the background the server tells it,
-        /// which iOS allows only a few times an hour.
+        /// Corrects the number and takes away the notifications of what no longer waits, while the
+        /// app is open. In the background the server tells it, which iOS allows only a few times an
+        /// hour.
         private func watchQuestions() {
             guard let model else { return }
-            let (waiting, number, proposals) = withObservationTracking {
+            let (waiting, number, proposals, notices) = withObservationTracking {
                 (
                     model.servers.servers.compactMap { server in
                         model.waitingQuestions(on: server.id).map { (server.id, $0) }
                     },
-                    phone?.number { model.waitingQuestions(on: $0)?.count },
-                    model.waitingProposals
+                    phone.flatMap { phone in phone.number { model.phoneNumber(on: $0, phone) } },
+                    model.waitingProposals,
+                    model.openNotices
                 )
             } onChange: { [weak self] in
                 Task { @MainActor [weak self] in self?.watchQuestions() }
@@ -165,17 +166,23 @@
             if let (server, ids, readAt) = proposals {
                 Task {
                     // The list may be older than a proposal that came while the app was closed.
-                    await PushNotifications.remove(server: server, kind: .memory, before: readAt) {
+                    await PushNotifications.remove(server: server, kinds: [.memory], before: readAt) {
                         !ids.contains($0)
                     }
                 }
             }
-            guard !waiting.isEmpty else { return }
+            if let (server, ids) = notices {
+                Task {
+                    await PushNotifications.remove(server: server, kinds: [.notice, .trouble, .result]) {
+                        !ids.contains($0)
+                    }
+                }
+            }
             // Apple does not keep a number for a phone that is off.
             if let number { UNUserNotificationCenter.current().setBadgeCount(number) }
             Task {
                 for (server, ids) in waiting {
-                    await PushNotifications.remove(server: server, kind: .question) { !ids.contains($0) }
+                    await PushNotifications.remove(server: server, kinds: [.question]) { !ids.contains($0) }
                 }
             }
         }
@@ -216,6 +223,11 @@
             }
             if let target, let model, let shown = model.shownQuestionID,
                 target == .init(server: model.servers.activeID ?? target.server, place: .question(shown))
+            {
+                return .badge
+            }
+            if case .agent(let id) = target?.place, target?.server == model?.servers.activeID,
+                model?.isOnScreen(agent: id) == true
             {
                 return .badge
             }

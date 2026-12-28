@@ -70,7 +70,7 @@
                     Text(server.displayName)
                         .lineLimit(1)
                     Spacer(minLength: 16)
-                    if let count = model.questionCount(for: server.id), count > 0 {
+                    if let count = model.forYouCount(for: server.id), count > 0 {
                         CountBadge(count: count)
                     }
                 }

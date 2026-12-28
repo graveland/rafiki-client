@@ -33,15 +33,25 @@
                     Text("They work from any app. Press one again to hide what it opened.")
                         .foregroundStyle(.secondary)
                 }
-                Section("Questions") {
-                    Toggle("Notifications", isOn: $alerts.notifications)
-                    Toggle("Popup", isOn: $alerts.popup)
+                Section {
+                    Toggle("Questions", isOn: $alerts.notifications)
+                    Toggle("Results", isOn: $alerts.resultNotifications)
+                    Toggle("Trouble", isOn: $alerts.troubleNotifications)
+                    Toggle("Messages from agents", isOn: $alerts.noticeNotifications)
+                    Toggle("Memory approvals", isOn: $alerts.memoryNotifications)
+                } header: {
+                    Text("Notifications")
+                } footer: {
+                    Text(
+                        """
+                        A result is what an agent records when it finished. Trouble is an agent that failed \
+                        or used up its budget.
+                        """
+                    )
+                    .foregroundStyle(.secondary)
                 }
-                Section("Messages from agents") {
-                    Toggle("Notifications", isOn: $alerts.noticeNotifications)
-                }
-                Section("Memory approvals") {
-                    Toggle("Notifications", isOn: $alerts.memoryNotifications)
+                Section("Popup") {
+                    Toggle("Questions", isOn: $alerts.popup)
                 }
                 Section("Updates") {
                     Toggle(
@@ -52,7 +62,7 @@
                 }
             }
             .formStyle(.grouped)
-            .frame(width: 480, height: 610)
+            .frame(width: 480, height: 660)
             .background(WindowCloseReader { hotkey.cancelRecording() })
             .onDisappear { hotkey.cancelRecording() }
         }

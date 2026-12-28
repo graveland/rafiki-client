@@ -1,5 +1,6 @@
 #if os(iOS)
     import RafikiKit
+    import RafikiPush
     import SwiftUI
 
     /// Which servers may send notifications to this phone.
@@ -13,6 +14,16 @@
 
         private static let guide = URL(
             string: "https://github.com/graveland/rafiki-relay#what-the-relay-sees")!
+
+        private static func title(_ kind: PushMessage.Kind) -> String {
+            switch kind {
+            case .result: "Results"
+            case .trouble: "Trouble"
+            case .notice: "Messages from agents"
+            case .memory: "Memory approvals"
+            case .question, .test, .closed: ""
+            }
+        }
 
         var body: some View {
             NavigationStack {
@@ -31,29 +42,24 @@
                         ServerNotificationsSection(model: model, phone: phone, server: server)
                     }
                     Section {
-                        Toggle(
-                            "Messages from agents",
-                            isOn: Binding(
-                                get: { phone.takesNotices },
-                                set: { takes in
-                                    Task {
-                                        await phone.setTakesNotices(takes, servers: model.pushServers)
-                                    }
-                                }))
-                        Toggle(
-                            "Memory approvals",
-                            isOn: Binding(
-                                get: { phone.takesProposals },
-                                set: { takes in
-                                    Task {
-                                        await phone.setTakesProposals(takes, servers: model.pushServers)
-                                    }
-                                }))
+                        ForEach(PushPhone.choices, id: \.self) { kind in
+                            Toggle(
+                                Self.title(kind),
+                                isOn: Binding(
+                                    get: { phone.takes(kind) },
+                                    set: { takes in
+                                        Task {
+                                            await phone.setTakes(kind, takes, servers: model.pushServers)
+                                        }
+                                    }))
+                        }
+                    } header: {
+                        Text("Also tell me about")
                     } footer: {
                         Text(
                             """
-                            What an agent tells you without a question, and the changes it wants in your \
-                            standing instructions. Questions always come.
+                            A result is what an agent records when it finished. Trouble is an agent that \
+                            failed or used up its budget. Questions always come.
                             """)
                     }
                     Section {
@@ -66,7 +72,7 @@
                                 }))
                     } footer: {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("How many questions wait for you, on all servers that notify this phone.")
+                            Text("How much waits for you, on all servers that notify this phone.")
                             Text(
                                 """
                                 Notifications go through a relay and Apple. Both see that a server sent \
@@ -146,7 +152,7 @@
                 } else if login == nil {
                     Text("Sign in to this server first.")
                 } else if state == .off {
-                    Text("Tells you on this phone when an agent has a question for you.")
+                    Text("Tells you on this phone when an agent needs you.")
                 }
             }
         }

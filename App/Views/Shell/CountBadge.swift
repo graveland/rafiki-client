@@ -13,6 +13,6 @@ struct CountBadge: View {
             .frame(minWidth: 26, minHeight: 26)
             .background(Color.red, in: Capsule())
             .fixedSize()
-            .accessibilityLabel(count == 1 ? "1 question" : "\(count) questions")
+            .accessibilityLabel(count == 1 ? "1 thing waits for you" : "\(count) things wait for you")
     }
 }

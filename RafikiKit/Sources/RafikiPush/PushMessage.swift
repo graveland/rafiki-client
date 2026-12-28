@@ -12,6 +12,10 @@ public struct PushMessage: Decodable, Equatable, Sendable {
         /// A change of a standing instruction that waits for approval. `title` is the name of the
         /// memory, and `body` its new text, which is empty when it is to be deleted.
         case memory
+        /// An agent failed or used up its budget.
+        case trouble
+        /// What an agent recorded when it finished.
+        case result
         case test
         /// Shows nothing: `closed` no longer wait.
         case closed

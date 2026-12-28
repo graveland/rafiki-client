@@ -53,8 +53,9 @@ is an action and what should happen.
 - The ring beside Send shows how full the agent's context window is, orange from the level where
   rafiki warns the agent and red from 90%. A click gives the numbers with Compact and Clear, and
   an agent past its warning level shows the percentage in the list.
-- On the phone, a badge over the agent list counts the questions that await an answer and opens
-  the one that has waited longest. "Questions" in the menu lists them all.
+- On the phone, a badge over the agent list counts what waits for you: questions, memory approvals
+  and results. It opens the question that has waited longest, or without one the list, which is also
+  "For you" in the menu.
 - Click the Claude usage gauges: the popover says when each limit resets.
 - Change the model in Edit: a Claude agent restarts on another `claude-` model and stays the
   same agent; any other change puts a new agent in its place, with its name, pin, subagents
@@ -78,6 +79,12 @@ is an action and what should happen.
 - Ask an agent to call `notify_operator`. The Mac posts its message, a click opens the agent, and
   the phone stays silent. With nobody at the Mac it arrives on the phone, and a tap opens the agent,
   also over an open sheet. With "Messages from agents" off nothing arrives, and questions still do.
+- Let an agent record a result (`agent_result`) with nobody at the Mac. It arrives on the phone, a tap
+  opens the agent, and the result leaves "For you" on the phone and the Mac. Dismiss another one with
+  a swipe: the number on the icon goes down. While the conversation of an agent is open its result
+  shows no notification and does not wait in the list.
+- Let an agent fail, for example with a model that does not exist. The notification about it goes away
+  when the agent works again.
 - Let an agent propose a change of an instruction with the phone app closed. A tap opens the
   proposal. While it waits its notification stays when the app is opened, and once it is approved in
   the app or on the Mac it goes away.

@@ -43,9 +43,10 @@
         @ObservationIgnored private var wakeObserver: NSObjectProtocol?
         @ObservationIgnored private var activation: Task<Void, Never>?
         @ObservationIgnored private var presence: PresenceReport?
-        @ObservationIgnored private var notices: NoticeWatch?
         /// The notifications of notices that may still be shown.
         @ObservationIgnored private var postedNotices: Set<String> = []
+        /// Messages that are seen because their notification was shown, which has to stay.
+        @ObservationIgnored private var shownNotices: Set<String> = []
 
         init(defaults: UserDefaults) {
             self.defaults = defaults
@@ -165,11 +166,15 @@
         func sessionOpened(_ opened: ServerSession) {
             session = opened
             quickPrompt.client = opened.client
-            presence = PresenceReport(client: opened.client) { [weak self] in self?.isPersonHere ?? false }
+            presence = PresenceReport(client: opened.client) { [weak self] in
+                // Also the moment to find that the person came back to an open conversation.
+                self?.owner?.seeOpenAgent()
+                return self?.isPersonHere ?? false
+            }
             presence?.start()
-            let watch = NoticeWatch(client: opened.client) { [weak self] in self?.noticeArrived($0) }
-            notices = watch
-            watch.start()
+            opened.notices.onNew = { [weak self] in self?.noticeArrived($0) }
+            opened.notices.onClosed = { [weak self] in self?.noticeClosed($0) }
+            opened.notices.onChange = { [weak self] in self?.owner?.seeOpenAgent() }
             opened.questions.onNewlyActionable = { [weak self] questions in
                 self?.newlyActionable(questions)
             }
@@ -188,7 +193,6 @@
         func sessionClosed(replacing: Bool) {
             session = nil
             presence = nil
-            notices = nil
             quickPrompt.client = nil
             guard !replacing else { return }
             quickPrompt.clear()
@@ -250,7 +254,14 @@
         private static let noticePrefix = "notice:"
 
         private func noticeArrived(_ notice: Rafiki_V1_Notice) {
-            guard alerts.noticeNotifications else { return }
+            let kind = PushMessage.Kind(rawValue: notice.kind) ?? .notice
+            let wanted =
+                switch kind {
+                case .result: alerts.resultNotifications
+                case .trouble: alerts.troubleNotifications
+                default: alerts.noticeNotifications
+                }
+            guard wanted, owner?.isOnScreen(agent: notice.agentID) != true else { return }
             // The name of the agent as it is now, and in the ID what a click opens.
             let agent = session?.agents.tree.agent(notice.agentID)?.title ?? notice.agentName
             let id = "\(Self.noticePrefix)\(notice.id):\(notice.agentID)"
@@ -258,9 +269,31 @@
             let body = [notice.title, PushText.plain(notice.body)].filter { !$0.isEmpty }
             notifier.post(
                 id: id, title: agent.isEmpty ? "Rafiki" : agent, body: body.joined(separator: "\n")
-            ) { [weak self, weak notices] in
-                if self?.isPersonAtMac == true { notices?.saw(notice) }
+            ) { [weak self] in
+                // A message is said once it was shown. A result stays in the list, and trouble lasts.
+                guard let self, kind == .notice, isPersonAtMac else { return }
+                shownNotices.insert(notice.id)
+                session?.notices.see([notice])
             }
+        }
+
+        private func noticeClosed(_ id: String) {
+            // Its notification has just appeared.
+            if shownNotices.remove(id) != nil { return }
+            let gone = postedNotices.filter { $0.hasPrefix("\(Self.noticePrefix)\(id):") }
+            notifier.withdraw(ids: Array(gone))
+            postedNotices.subtract(gone)
+        }
+
+        /// Whether the conversation in the main window is before the person.
+        var showsMainWindow: Bool {
+            NSApp.isActive && mainWindow?.isVisible == true && isPersonAtMac
+        }
+
+        func openApprovals() {
+            NSApp.activate(ignoringOtherApps: true)
+            owner?.librarySection = .approvals
+            libraryOpener?()
         }
 
         // MARK: - Questions
@@ -310,9 +343,7 @@
         private func openNotification(_ id: String) {
             guard let owner else { return }
             if id.hasPrefix(Self.proposalPrefix) {
-                NSApp.activate(ignoringOtherApps: true)
-                owner.librarySection = .approvals
-                libraryOpener?()
+                openApprovals()
                 return
             }
             if id.hasPrefix(Self.noticePrefix), let agent = id.split(separator: ":").last {

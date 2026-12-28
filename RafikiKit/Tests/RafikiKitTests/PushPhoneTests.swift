@@ -164,7 +164,7 @@ private struct Fixture {
                         $0.off = off
                         $0.serverKey = Data(repeating: key, count: 32)
                         $0.relays = [relay]
-                        $0.kinds = ["question", "notice", "memory", "later"]
+                        $0.kinds = ["question", "notice", "memory", "trouble", "result", "later"]
                     })
             case "PutPushDevice":
                 return try .unary(
@@ -199,7 +199,9 @@ private struct Fixture {
         let put = try #require(daemon.requests.last { $0.method == "PutPushDevice" })
             .message(Rafiki_V1_PutPushDeviceRequest.self)
         let permit = try #require(try f.permits.permits().first)
-        #expect(put.permit == permit.permit && put.kinds == ["question", "notice", "memory"] && put.badge)
+        #expect(
+            put.permit == permit.permit && put.kinds == ["question", "notice", "memory", "trouble", "result"]
+                && put.badge)
         #expect(put.installID == "install" && put.name == "Phone" && put.relay == "https://\(f.host)")
         let key = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: permit.messageKey)
         #expect(put.messageKey == key.publicKey.rawRepresentation)
@@ -210,11 +212,11 @@ private struct Fixture {
         await f.phone.setShowsNumber(false, servers: [server])
         #expect(f.phone.number { _ in 3 } == nil && f.world.clears == 1)
         await f.phone.setShowsNumber(true, servers: [server])
-        await f.phone.setTakesNotices(false, servers: [server])
-        await f.phone.setTakesProposals(false, servers: [server])
+        await f.phone.setTakes(.notice, false, servers: [server])
+        await f.phone.setTakes(.trouble, false, servers: [server])
         let last = try #require(daemon.requests.last { $0.method == "PutPushDevice" })
             .message(Rafiki_V1_PutPushDeviceRequest.self)
-        #expect(last.kinds == ["question"] && last.badge)
+        #expect(last.kinds == ["question", "memory", "result"] && last.badge)
 
         await f.phone.turnOff(server)
         #expect(f.phone.state(of: server.profile.id) == .off && !f.phone.isOn(server.profile.id))

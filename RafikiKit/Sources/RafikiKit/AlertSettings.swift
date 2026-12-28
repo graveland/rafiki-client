@@ -1,8 +1,9 @@
 import Foundation
 import Observation
 
-/// The alerts of this Mac: two for a new question, one for a change that an agent proposes to
-/// the standing instructions, one for what an agent tells without a question. All are on by default and kept in UserDefaults.
+/// The alerts of this Mac: two for a new question, and one each for a change that an agent proposes
+/// to the standing instructions, for what an agent tells without a question, for its results and for
+/// its trouble. All are on by default and kept in UserDefaults.
 @MainActor @Observable
 public final class AlertSettings {
     public var notifications: Bool {
@@ -32,12 +33,28 @@ public final class AlertSettings {
         }
     }
 
+    public var resultNotifications: Bool {
+        didSet {
+            guard resultNotifications != oldValue else { return }
+            defaults.set(resultNotifications, forKey: Self.resultNotificationsKey)
+        }
+    }
+
+    public var troubleNotifications: Bool {
+        didSet {
+            guard troubleNotifications != oldValue else { return }
+            defaults.set(troubleNotifications, forKey: Self.troubleNotificationsKey)
+        }
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
 
     public static let notificationsKey = "alertNotifications"
     public static let popupKey = "alertPopup"
     public static let memoryNotificationsKey = "alertMemoryNotifications"
     public static let noticeNotificationsKey = "alertNoticeNotifications"
+    public static let resultNotificationsKey = "alertResultNotifications"
+    public static let troubleNotificationsKey = "alertTroubleNotifications"
 
     public init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -45,6 +62,8 @@ public final class AlertSettings {
         self.popup = Self.stored(Self.popupKey, in: defaults) ?? true
         self.memoryNotifications = Self.stored(Self.memoryNotificationsKey, in: defaults) ?? true
         self.noticeNotifications = Self.stored(Self.noticeNotificationsKey, in: defaults) ?? true
+        self.resultNotifications = Self.stored(Self.resultNotificationsKey, in: defaults) ?? true
+        self.troubleNotifications = Self.stored(Self.troubleNotificationsKey, in: defaults) ?? true
     }
 
     private static func stored(_ key: String, in defaults: UserDefaults) -> Bool? {

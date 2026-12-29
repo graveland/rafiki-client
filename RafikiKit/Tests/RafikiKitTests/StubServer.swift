@@ -50,10 +50,12 @@ final class StubServer: @unchecked Sendable {
         }
 
         /// A Connect error body, with an optional `google.rpc.ErrorInfo` reason.
-        static func error(_ status: Int, code: String, reason: String? = nil) throws -> Answer {
+        static func error(
+            _ status: Int, code: String, message: String? = nil, reason: String? = nil
+        ) throws -> Answer {
             var answer = Answer(status: status)
             answer.headers["Content-Type"] = "application/json"
-            var object: [String: Any] = ["code": code, "message": code]
+            var object: [String: Any] = ["code": code, "message": message ?? code]
             if let reason {
                 let info = Google_Rpc_ErrorInfo.with { $0.reason = reason }
                 object["details"] = [

@@ -1147,13 +1147,20 @@ private func claudeAnswer(
         #expect(form.claudeSelection?.toolsToSend == nil)
     }
 
-    @Test func anOlderServerSaysTheRowNeedsANewerServer() async throws {
+    /// 0.9.27 lists tools for an existing agent only, and asks for its id.
+    @Test(arguments: [
+        (404, "unimplemented", "unknown method"),
+        (400, "invalid_argument", "child_id is required"),
+    ])
+    func anOlderServerSaysTheRowNeedsANewerServer(
+        status: Int, code: String, message: String
+    ) async throws {
         let fixture = TestDefaults()
         defer { fixture.remove() }
         let plain = lists(models: [model("anthropic/claude")], executors: [executor("e1")])
         let server = try await StubServer { request in
             switch request.method {
-            case "ListClaudeTools": return try .error(404, code: "unimplemented")
+            case "ListClaudeTools": return try .error(status, code: code, message: message)
             default: return try plain(request)
             }
         }

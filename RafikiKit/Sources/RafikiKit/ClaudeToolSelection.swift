@@ -778,10 +778,19 @@ enum ClaudeToolChoiceCalls {
             }
             return .choice(ClaudeToolChoice(response))
         } catch let rafiki as RafikiError {
-            if case .other(.unimplemented) = rafiki.kind { return .needsNewerServer }
-            return .failed
+            return isOlderServer(rafiki) ? .needsNewerServer : .failed
         } catch {
             return .failed
+        }
+    }
+
+    /// A server without the verb answers unimplemented. One that lists tools for an existing
+    /// agent only (0.9.27) ignores the planned spawn and asks for a child id.
+    private static func isOlderServer(_ error: RafikiError) -> Bool {
+        switch error.kind {
+        case .other(.unimplemented): true
+        case .other(.invalidArgument): error.message == "child_id is required"
+        default: false
         }
     }
 }

@@ -372,6 +372,42 @@ private struct Broken: LocalizedError {
         #expect(selection.serversToSend == nil && selection.toolsToSend == nil)
     }
 
+    @Test func aListingRefreshThenADiscardGoesBackToTheOriginalStoredChoice() {
+        let grown = ClaudeToolListing(
+            servers: listing.servers + [server("fresh", short: "fresh", tools: [tool("one")])],
+            builtins: listing.builtins + [tool("NewBuiltin")])
+        var selection = ClaudeToolSelection(
+            listing: listing, servers: ["claude_docs"], tools: ["Skill"])
+        selection.switchServer("claude_ai_Linear", chosen: true)
+        selection.switchBuiltin("Bash", chosen: true)
+        selection.updateListing(grown)
+        #expect(selection.serversToSend == ["claude_docs", "linear"])
+        #expect(selection.toolsToSend == ["Skill", "Bash"])
+        selection.reset()
+        #expect(selection.serversToSend == nil && selection.toolsToSend == nil)
+        #expect(selection.servers.first { $0.name == "claude_docs" }?.state == .on)
+        #expect(selection.servers.first { $0.name == "claude_ai_Linear" }?.state == .off)
+        #expect(selection.servers.first { $0.name == "fresh" }?.state == .off)
+        #expect(selection.builtins.first { $0.name == "Skill" }?.isChosen == true)
+        #expect(selection.builtins.first { $0.name == "Bash" }?.isChosen == false)
+        #expect(selection.builtins.first { $0.name == "NewBuiltin" }?.isChosen == false)
+    }
+
+    @Test func aListingRefreshThenADiscardRestoresAnAbsentStoredChoice() {
+        let grown = ClaudeToolListing(
+            servers: listing.servers + [server("fresh", short: "fresh", tools: [tool("one")])],
+            builtins: listing.builtins)
+        var selection = ClaudeToolSelection(listing: listing, servers: nil, tools: nil)
+        selection.switchServer("claude_ai_Linear", chosen: false)
+        selection.updateListing(grown)
+        #expect(selection.servers.first { $0.name == "claude_ai_Linear" }?.state == .off)
+        #expect(selection.serversToSend == ["claude_docs", "github"])
+        selection.reset()
+        #expect(selection.serversToSend == nil && selection.toolsToSend == nil)
+        #expect(selection.servers.first { $0.name == "claude_ai_Linear" }?.state == .on)
+        #expect(selection.servers.first { $0.name == "fresh" }?.state == .on)
+    }
+
     @Test func aBreakdownToolsGroupIsClaudesOwnWhenTheListingHasIt() {
         let own = ClaudeToolListing(
             servers: [server("claude_ai_Linear", short: "linear", tools: [tool("list")])],

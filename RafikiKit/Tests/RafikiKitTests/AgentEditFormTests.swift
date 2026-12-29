@@ -354,6 +354,20 @@ private func waitUntil(
         #expect(writes(server).isEmpty)
     }
 
+    @Test func aListingRefreshThenACloseDoesNotKeepTheAbandonedEdit() async throws {
+        let server = try await server(claudeChild { $0.claudeMcpServers.items = ["claude_docs"] })
+        let form = try await form(server, kind: "claude")
+        form.installClaudeListing(toolListing())
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(form.changesClaudeTools)
+        form.claudeSelection?.updateListing(toolListing())
+        #expect(form.changesClaudeTools)
+        form.discardClaudeTools()
+        #expect(!form.changesClaudeTools)
+        #expect(form.claudeSelection?.servers.first { $0.name == "claude_ai_Linear" }?.state == .off)
+        #expect(form.claudeServers == ["claude_docs"])
+    }
+
     @Test func aToggleWhileASaveIsInFlightIsNotMarkedSaved() async throws {
         let gate = DispatchSemaphore(value: 0)
         let sent = Mutex(false)

@@ -200,7 +200,8 @@ public struct ClaudeToolSelection: Equatable, Sendable {
 
     /// Takes a newer listing from the machine, keeping the choice and what the agent holds. A
     /// list that changed is sent as the exact choice, so a server or tool the new listing adds
-    /// is chosen only while nothing changed; an absent or `all` list chooses everything.
+    /// is chosen only while nothing changed; an absent or `all` list chooses everything. The
+    /// stored lists stay what the agent holds, so a reset goes back to them.
     public mutating func updateListing(_ listing: ClaudeToolListing) {
         let entries = serverEntries
         let tools = toolEntries
@@ -208,10 +209,14 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         let toolsChanged = tools != baselineTools
         let heldServers = baselineServers
         let heldTools = baselineTools
+        let keptServers = storedServers
+        let keptTools = storedTools
         self = ClaudeToolSelection(
             listing: listing,
             servers: serversChanged ? entries : storedServers,
             tools: toolsChanged ? tools : storedTools)
+        storedServers = keptServers
+        storedTools = keptTools
         if serversChanged { baselineServers = heldServers }
         if toolsChanged { baselineTools = heldTools }
     }

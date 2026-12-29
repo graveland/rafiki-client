@@ -1244,4 +1244,152 @@ private func claudeAnswer(
         let secondSpawn = try #require(try spawnRequests(server).last)
         #expect(!secondSpawn.hasClaudeMcpServers && !secondSpawn.hasClaudeTools)
     }
+
+    @Test func theRowReadsDefaultUntilTheAnswerForTheCurrentValuesLands() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let gate = DispatchSemaphore(value: 0)
+        let calls = Mutex(0)
+        let server = try await GatedServer { request in
+            switch request.method {
+            case "ListPresets": return try .unary(Rafiki_V1_ListPresetsResponse())
+            case "ListModels": return try .unary(Rafiki_V1_ListModelsResponse())
+            case "ListExecutors": return try .unary(Rafiki_V1_ListExecutorsResponse())
+            case "ListClaudeTools":
+                let n = calls.withLock { value in
+                    defer { value += 1 }
+                    return value
+                }
+                if n == 0 {
+                    return try .unary(claudeAnswer(servers: ["old"], source: "preset"))
+                }
+                if n == 1 {
+                    gate.wait()
+                    return try .unary(claudeAnswer(servers: ["new"]))
+                }
+                return try .error(500, code: "internal")
+            default: return .proxyError(500)
+            }
+        }
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        await form.load()
+        form.kind = "claude"
+        #expect(await waitUntil { form.claudeToolsSummary == "Preset: old, 4 built-in" })
+        form.cwd = "/new"
+        #expect(form.claudeChoice == nil && form.claudeToolsSummary == "Default")
+        #expect(form.claudeResetTitle == "Use default")
+        #expect(await waitUntil { calls.withLock { $0 } >= 2 })
+        #expect(form.claudeChoice == nil && form.claudeToolsSummary == "Default")
+        gate.signal()
+        #expect(await waitUntil { form.claudeToolsSummary == "Default: new, 4 built-in" })
+        form.cwd = "/fail"
+        #expect(await waitUntil { calls.withLock { $0 } >= 3 })
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(form.claudeChoice == nil && form.claudeToolsSummary == "Default")
+    }
+
+    @Test func aKeptChoiceSurvivesValueChangesAndLeavingClaude() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer(
+            presets: [preset("seat", kind: "claude")],
+            executors: [executor("e1"), executor("e2")]
+        ) { ask in
+            if ask.choiceOnly {
+                if ask.spawn.preset == "seat" {
+                    return try .unary(claudeAnswer(servers: ["linear"], source: "preset"))
+                }
+                return try .unary(claudeAnswer())
+            }
+            return try .unary(claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        #expect(await waitUntil { form.claudeChoice?.servers == ["claude_docs"] })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+
+        form.cwd = "/other"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+
+        form.executorID = "e2"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+
+        form.preset = "seat"
+        #expect(await waitUntil { form.claudeChoice?.source == "preset" })
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+        #expect(form.claudeResetTitle == "Use preset")
+
+        form.preset = nil
+        #expect(await waitUntil { form.claudeChoice?.source == "default" })
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+        form.kind = "fundi"
+        #expect(!form.showsClaudeToolsRow && form.claudeToolsSummary.isEmpty)
+        #expect(form.claudeListingTarget == nil)
+        form.kind = "claude"
+        #expect(form.showsClaudeToolsRow)
+        #expect(await waitUntil { form.claudeChoice?.source == "default" })
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+        if case .planned(let planned)? = form.claudeListingTarget {
+            #expect(planned.hasClaudeMcpServers)
+            #expect(planned.claudeMcpServers.items == ["claude_docs", "linear"])
+            #expect(!planned.hasClaudeTools)
+        } else {
+            Issue.record("expected a planned listing")
+        }
+        form.model = "anthropic/claude"
+        await form.submit()
+        let spawn = try #require(try spawnRequests(server).last)
+        #expect(spawn.hasClaudeMcpServers)
+        #expect(spawn.claudeMcpServers.items == ["claude_docs", "linear"])
+        #expect(!spawn.hasClaudeTools)
+    }
+
+    @Test func aKeptChoiceThatEqualsThePresetLosesItsPrefix() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer(presets: [preset("mine", kind: "claude")]) { ask in
+            if ask.choiceOnly {
+                if ask.spawn.preset == "mine" {
+                    return try .unary(
+                        claudeAnswer(servers: ["claude_docs", "linear"], source: "preset"))
+                }
+                return try .unary(claudeAnswer())
+            }
+            return try .unary(claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+        let row = Rafiki_V1_PresetRow.with {
+            $0.name = "mine"
+            $0.kind = "claude"
+            $0.claudeMcpServers.items = ["claude_docs", "linear"]
+            $0.claudeTools.items = defaultClaudeTools
+        }
+        form.adoptPreset(row)
+        #expect(await waitUntil { form.claudeChoice?.source == "preset" })
+        #expect(form.claudeToolsSummary == "Preset: claude_docs, linear, 4 built-in")
+        if case .planned(let planned)? = form.claudeListingTarget {
+            #expect(!planned.hasClaudeMcpServers && !planned.hasClaudeTools)
+        } else {
+            Issue.record("expected a planned listing")
+        }
+        form.model = "anthropic/claude"
+        await form.submit()
+        let spawn = try #require(try spawnRequests(server).last)
+        #expect(!spawn.hasClaudeMcpServers && !spawn.hasClaudeTools)
+    }
 }

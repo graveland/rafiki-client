@@ -469,6 +469,10 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         self = ClaudeToolSelection(listing: listing, servers: storedServers, tools: storedTools)
     }
 
+    /// The entries the daemon's baseline makes: what a list that did not change sends.
+    public var baselineServerEntries: [String] { baselineServers }
+    public var baselineToolEntries: [String] { baselineTools }
+
     /// Takes `servers` and `tools` as what the daemon chose for this agent, leaving the current
     /// choice as it is: a list that does not differ from them is not sent, and `reset` goes back
     /// to them.
@@ -518,12 +522,12 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         return tools.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ", ")
     }
 
-    /// The built-in part of a planned spawn's summary: "all built-in", "no built-in", or how many
+    /// The built-in part of a planned spawn's summary: "all built-in", "none built-in", or how many
     /// names it has, such as "4 built-in".
     public static func builtinSummary(_ tools: [String]?) -> String {
         guard let tools, !tools.contains("all") else { return "all built-in" }
         let names = Set(tools.filter { !$0.isEmpty })
-        guard !names.isEmpty else { return "no built-in" }
+        guard !names.isEmpty else { return "none built-in" }
         return "\(names.count) built-in"
     }
 

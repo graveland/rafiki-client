@@ -538,7 +538,7 @@ private struct Broken: LocalizedError {
                 == "claude_docs, 1 built-in")
         #expect(
             ClaudeToolSelection.plannedSummary(servers: [], tools: [], source: "default")
-                == "Default: none, no built-in")
+                == "Default: none, none built-in")
         #expect(
             ClaudeToolSelection.plannedSummary(servers: nil, tools: ["all"], source: "preset")
                 == "Preset: all, all built-in")
@@ -554,6 +554,8 @@ private struct Broken: LocalizedError {
         selection.setBaseline(servers: nil, tools: nil)
         #expect(selection.serversToSend == ["claude_docs"])
         #expect(selection.toolsToSend == ["Skill"])
+        #expect(selection.baselineServerEntries == ["claude_docs", "linear", "github"])
+        #expect(selection.baselineToolEntries == ["Skill", "WebSearch", "Bash"])
         #expect(selection.servers.map(\.state) == [.on, .off, .off])
 
         selection.reset()

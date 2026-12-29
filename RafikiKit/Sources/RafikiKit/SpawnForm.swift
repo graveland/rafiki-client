@@ -602,8 +602,9 @@ public final class SpawnForm: ModelChoosing {
         claudeChoiceTask?.cancel()
         claudeChoiceGeneration += 1
         let generation = claudeChoiceGeneration
+        claudeChoice = nil
+        claudeListing = nil
         guard showsClaudeToolsRow else {
-            claudeChoice = nil
             claudeNeedsNewerServer = false
             return
         }
@@ -632,6 +633,12 @@ public final class SpawnForm: ModelChoosing {
         claudeChoice = choice
         claudeNeedsNewerServer = false
         claudeSelection?.setBaseline(servers: choice.servers, tools: choice.tools)
+        if let kept = claudeKept, let selection = claudeSelection,
+            kept.servers == selection.baselineServerEntries,
+            kept.tools == selection.baselineToolEntries
+        {
+            claudeKept = nil
+        }
     }
 
     /// The choice a listing starts from: the operator's kept lists, else the daemon's.

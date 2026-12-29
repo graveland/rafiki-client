@@ -80,8 +80,9 @@ public struct PresetList: Equatable, Sendable {
     }
 }
 
-/// The rows a checklist of one preset list draws, and what a search offers to add. The rows are
-/// fixed for the checklist's life, so ticking or unticking a name never moves or drops a row.
+/// The rows a checklist of one preset list draws, and what a search offers to add. A row keeps
+/// its place once drawn, so ticking or unticking a name never moves or drops a row; a name the
+/// operator adds gets a new row at the end.
 public struct NameChecklist: Equatable, Sendable {
     /// One name as the checklist draws it.
     public struct Row: Identifiable, Equatable, Sendable {
@@ -96,7 +97,7 @@ public struct NameChecklist: Equatable, Sendable {
     }
 
     /// The names the server knows, then every stored name it does not know, each once.
-    public let rows: [Row]
+    public private(set) var rows: [Row]
 
     public init(known: [String], names: [String]) {
         var seen: Set<String> = []
@@ -108,6 +109,13 @@ public struct NameChecklist: Equatable, Sendable {
             rows.append(Row(name: name, isKnown: false))
         }
         self.rows = rows
+    }
+
+    /// Adds the row for a name the operator just added to the list, at the end, when it has no
+    /// row yet. The name is one the server does not know.
+    public mutating func include(_ name: String) {
+        guard !rows.contains(where: { $0.name == name }) else { return }
+        rows.append(Row(name: name, isKnown: false))
     }
 
     /// The rows a search leaves, matched by name without regard to case. An empty search keeps

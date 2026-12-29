@@ -119,6 +119,7 @@ struct NameChecklistView: View {
 
     private func add(_ name: String) {
         list.include(name)
+        checklist.include(name)
         search = ""
     }
 }

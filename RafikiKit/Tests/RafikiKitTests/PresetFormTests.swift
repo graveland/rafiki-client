@@ -969,6 +969,42 @@ private final class ClaudePresetDaemon: Sendable {
         #expect(checklist.matches("   ").count == 1)
     }
 
+    @Test func addingANameAppendsItsRowAndStopsOfferingIt() {
+        var checklist = NameChecklist(known: ["home", "work"], names: ["home"])
+        let before = checklist.rows.map(\.name)
+        #expect(before == ["home", "work"])
+        #expect(checklist.offeredName("aws-*") == "aws-*")
+
+        checklist.include("aws-*")
+        #expect(checklist.rows.map(\.name) == before + ["aws-*"])
+        #expect(checklist.rows.last?.isKnown == false)
+        #expect(checklist.rows.last?.note == "not known here")
+        #expect(checklist.offeredName("aws-*") == nil)
+        #expect(checklist.matches("").map(\.name) == before + ["aws-*"])
+
+        checklist.include("aws-*")
+        #expect(checklist.rows.map(\.name) == before + ["aws-*"])
+    }
+
+    @Test func tickingKeepsEveryRowInPlaceAlsoForANewlyAddedName() {
+        var list = only(["home"])
+        var checklist = NameChecklist(known: ["home", "work"], names: list.names)
+        let before = checklist.rows.map(\.name)
+
+        list.include("new")
+        checklist.include("new")
+        #expect(list.names == ["home", "new"])
+        #expect(checklist.rows.map(\.name) == before + ["new"])
+
+        list.toggle("new")
+        #expect(list.names == ["home"])
+        #expect(checklist.rows.map(\.name) == before + ["new"])
+
+        list.toggle("home")
+        #expect(list.names.isEmpty)
+        #expect(checklist.rows.map(\.name) == before + ["new"])
+    }
+
     @Test func theThreeSummaries() {
         var names = PresetList(nil)
         #expect(names.summary == "None yet")

@@ -7,16 +7,22 @@ import SwiftUI
 struct NameChecklistView: View {
     let title: String
     @Binding var list: PresetList
+    let known: [String]
     let onClose: () -> Void
     @State private var checklist: NameChecklist
     @State private var search = ""
 
-    init(title: String, list: Binding<PresetList>, known: [String], onClose: @escaping () -> Void) {
+    init(
+        title: String, list: Binding<PresetList>, known: [String], isComplete: Bool,
+        onClose: @escaping () -> Void
+    ) {
         self.title = title
         self._list = list
+        self.known = known
         self.onClose = onClose
         self._checklist = State(
-            initialValue: NameChecklist(known: known, names: list.wrappedValue.names))
+            initialValue: NameChecklist(
+                known: known, names: list.wrappedValue.names, isComplete: isComplete))
     }
 
     var body: some View {
@@ -29,6 +35,7 @@ struct NameChecklistView: View {
                         .padding(.vertical, 6)
                 }
             }
+            .onChange(of: known) { _, known in checklist.learn(known) }
             .navigationTitle(title)
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -36,6 +43,8 @@ struct NameChecklistView: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") { onClose() }
+                        // Return belongs to a typed name first, so that several can be added.
+                        .keyboardShortcut(trimmed.isEmpty ? .defaultAction : nil)
                 }
             }
         }
@@ -96,13 +105,10 @@ struct NameChecklistView: View {
                             Text("Add \u{201C}\(offered)\u{201D}").lineLimit(1)
                             Spacer(minLength: 0)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                        .checklistRow()
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Add \(offered)")
-                    .padding(.horizontal)
-                    .padding(.vertical, 7)
                     Divider()
                 }
                 ForEach(matches) { row in
@@ -143,8 +149,7 @@ private struct NameCheckRow: View {
                     Text(note).font(.caption).foregroundStyle(.secondary)
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .contentShape(Rectangle())
+            .checklistRow()
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -155,5 +160,20 @@ private struct NameCheckRow: View {
         var parts = [name, isChosen ? "chosen" : "not chosen"]
         if let note { parts.append(note) }
         return parts.joined(separator: ", ")
+    }
+}
+
+extension View {
+    /// The space around a row, all of it part of the button, and enough of it for a finger.
+    fileprivate func checklistRow() -> some View {
+        padding(.horizontal)
+            #if os(iOS)
+                .padding(.vertical, 6)
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            #else
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            #endif
+            .contentShape(Rectangle())
     }
 }

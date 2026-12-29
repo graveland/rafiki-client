@@ -58,12 +58,13 @@ is an action and what should happen.
   server" and still keeps the stored lists.
 - In the preset editor, choose "Only these" for Secrets, Tools, Skills or MCP servers: one row
   "Chosen" shows the names when there are one or two, a count such as `5 names` for more, and
-  "None yet" for an empty list. It opens a sheet with a search field, which ticks and unticks rows
-  at once and adds a typed name that is not a row with `Add "<name>"` or Return, on the phone and
-  on the Mac. The stored names keep their order and a new name goes to the end as a ticked row
-  that can be unticked at once, an unknown stored name reads "not known here" and keeps its row
-  when unticked, and a list with no names at all reads "Type a name to add it." Save stores the
-  list; the three modes and what a save sends are unchanged.
+  "None yet" for an empty list. It opens a sheet with a search field, which ticks and unticks
+  rows at once and adds a typed name that is not a row with `Add "<name>"` or Return, on the
+  phone and on the Mac. The stored names keep their order and a new name goes to the end as a
+  ticked row that can be unticked at once, an unknown stored name (not a pattern, and not a
+  tool) reads "not known here" and keeps its row when unticked, and a list with no names at all
+  reads "Type a name to add it." Save stores the list; the three modes and what a save sends are
+  unchanged.
 - Edit an agent: the dialog opens on its current name, budget and settings, Save sends only
   what changed, and a refused value keeps the dialog open with the rest still typed.
 - Pin three agents, one with subagents: they move to the top, a drag puts them in order, the

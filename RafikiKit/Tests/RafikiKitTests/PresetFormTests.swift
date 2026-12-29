@@ -928,17 +928,17 @@ private final class ClaudePresetDaemon: Sendable {
     }
 
     @Test func anUnknownStoredNameSurvivesAndKeepsItsRow() {
-        let checklist = NameChecklist(known: ["home", "work"], names: ["home", "aws-*"])
-        #expect(checklist.rows.map(\.name) == ["home", "work", "aws-*"])
-        let unknown = checklist.rows.first { $0.name == "aws-*" }
+        let checklist = NameChecklist(known: ["home", "work"], names: ["home", "gone"])
+        #expect(checklist.rows.map(\.name) == ["home", "work", "gone"])
+        let unknown = checklist.rows.first { $0.name == "gone" }
         #expect(unknown?.isKnown == false)
         #expect(unknown?.note == "not known here")
         #expect(checklist.rows.first { $0.name == "home" }?.note == nil)
 
-        var names = only(["aws-*"])
-        names.toggle("aws-*")
+        var names = only(["gone"])
+        names.toggle("gone")
         #expect(names.names.isEmpty)
-        #expect(checklist.rows.contains { $0.name == "aws-*" })
+        #expect(checklist.rows.contains { $0.name == "gone" })
     }
 
     @Test func tickingKeepsTheOrderOfTheOthersAndAppends() {
@@ -951,6 +951,23 @@ private final class ClaudePresetDaemon: Sendable {
         #expect(names.names == ["a", "c", "b", "d"])
         names.include("c")
         #expect(names.names == ["a", "c", "b", "d"])
+    }
+
+    @Test func namesThatArriveLateKeepTheRowsInPlace() {
+        var checklist = NameChecklist(known: [], names: ["work", "gone"])
+        #expect(checklist.rows.map(\.note) == ["not known here", "not known here"])
+        checklist.learn(["home", "work"])
+        #expect(checklist.rows.map(\.name) == ["work", "gone", "home"])
+        #expect(checklist.rows.map(\.note) == [nil, "not known here", nil])
+        checklist.learn(["home", "work"])
+        #expect(checklist.rows.count == 3)
+    }
+
+    @Test func aPatternAndANameBesideExamplesHaveNoNote() {
+        let secrets = NameChecklist(known: ["home"], names: ["aws-*", "all", "gone"])
+        #expect(secrets.rows.map(\.note) == [nil, nil, nil, "not known here"])
+        let tools = NameChecklist(known: ["bash"], names: ["write"], isComplete: false)
+        #expect(tools.rows.map(\.note) == [nil, nil])
     }
 
     @Test func typedTextThatIsAKnownNameIsNotOfferedAgain() {
@@ -978,7 +995,6 @@ private final class ClaudePresetDaemon: Sendable {
         checklist.include("aws-*")
         #expect(checklist.rows.map(\.name) == before + ["aws-*"])
         #expect(checklist.rows.last?.isKnown == false)
-        #expect(checklist.rows.last?.note == "not known here")
         #expect(checklist.offeredName("aws-*") == nil)
         #expect(checklist.matches("").map(\.name) == before + ["aws-*"])
 

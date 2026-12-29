@@ -87,35 +87,48 @@ public struct NameChecklist: Equatable, Sendable {
     /// One name as the checklist draws it.
     public struct Row: Identifiable, Equatable, Sendable {
         public let name: String
-        /// False for a stored name the server does not know.
-        public let isKnown: Bool
+        /// False for a name the server did not list.
+        public fileprivate(set) var isKnown: Bool
+        /// The note beside a name the server does not know.
+        public fileprivate(set) var note: String?
 
         public var id: String { name }
-
-        /// The note beside a name the server does not know.
-        public var note: String? { isKnown ? nil : "not known here" }
     }
 
     /// The names the server knows, then every stored name it does not know, each once.
-    public private(set) var rows: [Row]
+    public private(set) var rows: [Row] = []
+    /// Whether a name missing from the known ones is a mistake. False where the known names are
+    /// only examples.
+    private let isComplete: Bool
 
-    public init(known: [String], names: [String]) {
-        var seen: Set<String> = []
-        var rows: [Row] = []
-        for name in known where seen.insert(name).inserted {
-            rows.append(Row(name: name, isKnown: true))
+    public init(known: [String], names: [String], isComplete: Bool = true) {
+        self.isComplete = isComplete
+        learn(known)
+        for name in names { include(name) }
+    }
+
+    /// Takes the names of the server when they arrive after the checklist opened: rows that are
+    /// there stay in place, and the others follow.
+    public mutating func learn(_ known: [String]) {
+        for name in known {
+            if let at = rows.firstIndex(where: { $0.name == name }) {
+                rows[at].isKnown = true
+                rows[at].note = nil
+            } else {
+                rows.append(Row(name: name, isKnown: true, note: nil))
+            }
         }
-        for name in names where seen.insert(name).inserted {
-            rows.append(Row(name: name, isKnown: false))
-        }
-        self.rows = rows
     }
 
     /// Adds the row for a name the operator just added to the list, at the end, when it has no
-    /// row yet. The name is one the server does not know.
+    /// row yet. The name is one the server did not list, which is no news for a pattern.
     public mutating func include(_ name: String) {
         guard !rows.contains(where: { $0.name == name }) else { return }
-        rows.append(Row(name: name, isKnown: false))
+        let isPattern = name == "all" || name.contains("*")
+        rows.append(
+            Row(
+                name: name, isKnown: false,
+                note: isComplete && !isPattern ? "not known here" : nil))
     }
 
     /// The rows a search leaves, matched by name without regard to case. An empty search keeps

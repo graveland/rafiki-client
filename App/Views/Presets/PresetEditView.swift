@@ -174,7 +174,8 @@ struct PresetEditView: View {
             detail: "Names or patterns such as aws-*, or all. Not set gives an agent you create none.")
         if form.isFundi {
             PresetListSection(
-                title: "Tools", list: $form.tools, known: form.toolNames, unset: "All", detail: nil)
+                title: "Tools", list: $form.tools, known: form.toolNames, isComplete: false,
+                unset: "All", detail: nil)
             PresetListSection(
                 title: "Skills", list: $form.skills, known: form.skillNames, unset: "All",
                 detail: nil)
@@ -269,6 +270,8 @@ private struct PresetListSection: View {
     let title: String
     @Binding var list: PresetList
     let known: [String]
+    /// Whether `known` is everything there is, not only examples.
+    var isComplete = true
     let unset: String
     let detail: String?
     @State private var isPickingNames = false
@@ -288,12 +291,17 @@ private struct PresetListSection: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Chosen, \(list.summary)")
+                // On the row: a sheet on the Section closes the editor on iOS instead of opening.
+                .sheet(isPresented: $isPickingNames) {
+                    NameChecklistView(
+                        title: title, list: $list, known: known, isComplete: isComplete
+                    ) {
+                        isPickingNames = false
+                    }
+                }
             }
         } footer: {
             if let detail { FormFooter(detail) }
-        }
-        .sheet(isPresented: $isPickingNames) {
-            NameChecklistView(title: title, list: $list, known: known) { isPickingNames = false }
         }
     }
 }

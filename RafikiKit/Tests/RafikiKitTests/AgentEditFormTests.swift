@@ -28,6 +28,10 @@ private func claudeChild(
     }
 }
 
+private let pendingToolsWarning =
+    "the new tools apply when claude's background tasks end (1 running: 1 command); "
+    + "to apply them now, kill the agent and resume it"
+
 private func toolListing() -> ClaudeToolListing {
     ClaudeToolListing(
         servers: [
@@ -48,7 +52,7 @@ private func toolListing() -> ClaudeToolListing {
 }
 
 private func server(
-    _ summary: Rafiki_V1_ChildSummary = child(), refuse: String? = nil
+    _ summary: Rafiki_V1_ChildSummary = child(), refuse: String? = nil, warnings: [String] = []
 ) async throws -> StubServer {
     try await StubServer { request in
         if request.method == refuse { return try .error(400, code: "invalid_argument") }
@@ -79,7 +83,8 @@ private func server(
                 })
         case "Rename": return try .unary(Rafiki_V1_RenameResponse())
         case "SetBudget": return try .unary(Rafiki_V1_SetBudgetResponse())
-        case "SetSettings": return try .unary(Rafiki_V1_SetSettingsResponse())
+        case "SetSettings":
+            return try .unary(Rafiki_V1_SetSettingsResponse.with { $0.warnings = warnings })
         case "SetRouting":
             return try .unary(Rafiki_V1_SetRoutingResponse.with { $0.routing = "prefer=a" })
         default: return try .error(404, code: "not_found")
@@ -326,6 +331,64 @@ private func waitUntil(
         #expect(!took)
         #expect(form.error != nil && form.changesClaudeTools && form.claudeTools == [])
         #expect(form.claudeSelection?.toolsToSend == ["Skill"])
+    }
+
+    @Test func aFormSaveKeepsTheServerWarningAsAWarning() async throws {
+        let server = try await server(
+            claudeChild {
+                $0.claudeMcpServers.items = ["claude_docs"]
+                $0.claudeTools.items = ["Skill"]
+            }, warnings: [pendingToolsWarning])
+        let form = try await form(server, kind: "claude")
+        form.installClaudeListing(toolListing())
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        await form.save()
+        #expect(form.isDone && form.error == nil && !form.hasChanges)
+        #expect(form.hasWarnings && form.warnings == [pendingToolsWarning])
+    }
+
+    @Test func theChecklistSaveShowsTheServerWarningAndIsNotAnError() async throws {
+        let server = try await server(
+            claudeChild {
+                $0.claudeMcpServers.items = ["claude_docs"]
+                $0.claudeTools.items = ["Skill"]
+            }, warnings: [pendingToolsWarning])
+        let form = try await form(server, kind: "claude")
+        form.installClaudeListing(toolListing())
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(await form.saveClaudeTools())
+        #expect(form.error == nil && !form.changesClaudeTools)
+        #expect(form.hasWarnings && form.warnings == [pendingToolsWarning])
+    }
+
+    @Test func aWarningStaysUntilTheFormClosesEvenAfterASaveWithoutOne() async throws {
+        let count = Mutex(0)
+        let daemon = try await StubServer { request in
+            switch request.method {
+            case "GetChild":
+                return try .unary(Rafiki_V1_GetChildResponse.with { $0.child = claudeChild() })
+            case "ListExecutors": return try .unary(Rafiki_V1_ListExecutorsResponse())
+            case "ListProviderKeys": return try .unary(Rafiki_V1_ListProviderKeysResponse())
+            case "SetSettings":
+                let sent = count.withLock { value in
+                    defer { value += 1 }
+                    return value
+                }
+                return try .unary(
+                    Rafiki_V1_SetSettingsResponse.with {
+                        $0.warnings = sent == 0 ? [pendingToolsWarning] : []
+                    })
+            default: return try .error(404, code: "not_found")
+            }
+        }
+        let form = try await form(daemon, kind: "claude")
+        form.installClaudeListing(toolListing())
+        form.claudeSelection?.switchServer("claude_docs", chosen: false)
+        #expect(await form.saveClaudeTools())
+        #expect(form.warnings == [pendingToolsWarning])
+        form.claudeSelection?.switchBuiltin("Bash", chosen: false)
+        #expect(await form.saveClaudeTools())
+        #expect(form.error == nil && form.warnings == [pendingToolsWarning])
     }
 
     @Test func theMachineComesFromTheStoredExecutorsNotTheUnsavedChoice() async throws {

@@ -319,6 +319,13 @@ struct ClaudeToolsView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                ForEach(Array(form.warnings.enumerated()), id: \.offset) { _, warning in
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let error = form.error {
                     Text(error)
                         .font(.footnote)
@@ -373,7 +380,7 @@ struct ClaudeToolsView: View {
     }
 
     private func save() async {
-        if await form.saveClaudeTools() { onClose() }
+        if await form.saveClaudeTools(), !form.hasWarnings { onClose() }
     }
 
     // MARK: - Expanding

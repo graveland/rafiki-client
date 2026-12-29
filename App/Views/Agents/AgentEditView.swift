@@ -67,7 +67,9 @@ struct AgentEditView: View {
                 }
             }
             .task { await form.load() }
-            .onChange(of: form.isDone) { _, done in if done { onClose() } }
+            .onChange(of: form.isDone) { _, done in
+                if done && !form.hasWarnings { onClose() }
+            }
         }
         #if os(macOS)
             .frame(width: 540, height: 640)
@@ -76,15 +78,25 @@ struct AgentEditView: View {
     }
 
     @ViewBuilder private var status: some View {
-        if let text = form.error ?? form.problem {
-            Text(text)
-                .font(.footnote)
-                .foregroundStyle(.red)
-                .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal)
-                .padding(.vertical, 8)
-                .background(.bar)
+        if form.hasWarnings || form.error != nil || form.problem != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(form.warnings.enumerated()), id: \.offset) { _, warning in
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let text = form.error ?? form.problem {
+                    Text(text)
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                }
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(.bar)
         }
     }
 

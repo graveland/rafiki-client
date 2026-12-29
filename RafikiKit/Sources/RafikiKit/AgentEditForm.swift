@@ -88,6 +88,11 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     public private(set) var replacement: String?
     /// What the operator must know about a finished save.
     public private(set) var notices: [String] = []
+    /// Warnings the server sent with a stored change, kept until the form is dismissed.
+    public private(set) var warnings: [String] = []
+
+    /// Whether the server sent a warning that the operator must read before the form closes.
+    public var hasWarnings: Bool { !warnings.isEmpty }
 
     private var child = Rafiki_V1_ChildSummary()
     @ObservationIgnored private let defaults: UserDefaults
@@ -171,6 +176,7 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         claudeTools = values.claudeTools
         claudeSelection = nil
         executorsTouched = false
+        warnings = []
 
         let known = machines.map {
             let machine = $0.machine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -371,7 +377,7 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         if let servers { request.claudeMcpServers.items = servers }
         if let tools { request.claudeTools.items = tools }
         do {
-            try await AgentEditCalls.settings(client, request)
+            recordWarnings(try await AgentEditCalls.settings(client, request))
             if request.hasClaudeMcpServers {
                 stored.claudeServers = request.claudeMcpServers.items
                 claudeServers = stored.claudeServers
@@ -407,7 +413,7 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
                 if let children { stored.maxChildren = children }
             }
             if let request = settingsRequest() {
-                try await AgentEditCalls.settings(client, request)
+                recordWarnings(try await AgentEditCalls.settings(client, request))
                 if request.hasExecutors {
                     stored.allExecutors = request.executors.items == ["all"]
                     stored.executors = stored.allExecutors == true ? [] : Set(request.executors.items)
@@ -464,6 +470,13 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         if let rafiki = error as? RafikiError, !rafiki.message.isEmpty { return rafiki.message }
         return error.localizedDescription
     }
+
+    /// Keeps the warnings of a stored change, without repeating one the form already shows.
+    private func recordWarnings(_ sent: [String]) {
+        for warning in sent where !warnings.contains(warning) {
+            warnings.append(warning)
+        }
+    }
 }
 
 /// The unary calls, kept out of the main actor so their request closures are not isolated to it.
@@ -505,8 +518,13 @@ private enum AgentEditCalls {
         }
     }
 
-    static func settings(_ client: RafikiClient, _ request: Rafiki_V1_SetSettingsRequest) async throws {
-        _ = try await client.call { control in await control.setSettings(request: request) }
+    static func settings(
+        _ client: RafikiClient, _ request: Rafiki_V1_SetSettingsRequest
+    ) async throws -> [String] {
+        let response: Rafiki_V1_SetSettingsResponse = try await client.call { control in
+            await control.setSettings(request: request)
+        }
+        return response.warnings
     }
 
     static func routing(_ client: RafikiClient, id: String, delta: String) async throws -> String {

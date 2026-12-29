@@ -34,6 +34,12 @@ public struct Agent: Identifiable, Equatable, Sendable {
     public var contextOverheadTokens: Int64?
     /// Why the overhead needs attention, or empty when it does not.
     public var contextOverheadWarning = ""
+    /// Claude Code's own MCP servers the agent may use: nil when the daemon did not say (all),
+    /// empty when none, otherwise the entries.
+    public var claudeMcpServers: [String]?
+    /// Claude Code's own built-in tools the agent may use: nil when the daemon did not say (all),
+    /// empty when none, otherwise the names.
+    public var claudeTools: [String]?
     /// Whether the agent waits on a person rather than on something rafiki handles.
     public var needsOperator: Bool { waitingOn == "operator" || waitingOn == "question" }
     /// The name, or the id when there is no name.
@@ -337,6 +343,9 @@ public struct AgentTree: Sendable {
             entry.agent.contextOverheadTokens =
                 summary.hasContextOverheadTokens ? summary.contextOverheadTokens : nil
             entry.agent.contextOverheadWarning = summary.contextOverheadWarning
+            entry.agent.claudeMcpServers =
+                summary.hasClaudeMcpServers ? summary.claudeMcpServers.items : nil
+            entry.agent.claudeTools = summary.hasClaudeTools ? summary.claudeTools.items : nil
             entry.agent.isNative = summary.labels[Self.nativeLabel] == "1"
 
             if summary.hasLatestOrdinal {

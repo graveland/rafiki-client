@@ -135,6 +135,35 @@ private func defaults() -> UserDefaults { UserDefaults(suiteName: "fork.\(UUID()
         #expect(request.homeExecutor.isEmpty && request.executors == ["e2"])
     }
 
+    @Test func aForkCarriesClaudeToolsOnlyToAClaudeTarget() {
+        let with = source {
+            $0.claudeMcpServers.items = ["claude_docs", "linear/docs"]
+            $0.claudeTools.items = ["Read"]
+        }
+        let claude = AgentFork.request(
+            source: with, model: "m", name: "", replaces: false, kind: "claude")
+        #expect(claude.kind == "claude")
+        #expect(claude.claudeMcpServers.items == ["claude_docs", "linear/docs"])
+        #expect(claude.claudeTools.items == ["Read"])
+
+        let fundi = AgentFork.request(source: with, model: "m", name: "", replaces: false)
+        #expect(fundi.kind == "fundi" && !fundi.hasClaudeMcpServers && !fundi.hasClaudeTools)
+    }
+
+    @Test func aClaudeTargetKeepsAbsentAndEmptyClaudeListsApart() {
+        let absent = AgentFork.request(
+            source: source(), model: "m", name: "", replaces: false, kind: "claude")
+        #expect(!absent.hasClaudeMcpServers && !absent.hasClaudeTools)
+
+        let none = AgentFork.request(
+            source: source {
+                $0.claudeMcpServers.items = []
+                $0.claudeTools.items = []
+            }, model: "m", name: "", replaces: false, kind: "claude")
+        #expect(none.hasClaudeMcpServers && none.claudeMcpServers.items.isEmpty)
+        #expect(none.hasClaudeTools && none.claudeTools.items.isEmpty)
+    }
+
     @Test func anAgentThatCannotBeCopiedIsRefused() {
         #expect(AgentFork.refusal(source()) == nil)
         #expect(AgentFork.refusal(source { $0.kind = "script" }) != nil)

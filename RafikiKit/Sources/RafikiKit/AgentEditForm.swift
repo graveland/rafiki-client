@@ -23,6 +23,10 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         var onlyResults = false
         var contextWarning = "default"
         var providerKeys: [String: String] = [:]
+        /// Claude Code's own MCP servers: nil when the daemon did not say (all), empty when none.
+        var claudeServers: [String]?
+        /// Claude Code's own built-in tools: nil when the daemon did not say (all), empty when none.
+        var claudeTools: [String]?
     }
 
     public struct Executor: Identifiable, Equatable, Sendable {
@@ -54,6 +58,15 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     public var onlyResults = false
     public var contextWarning = "default"
     public var providerKeys: [String: String] = [:]
+    /// Claude Code's own MCP servers the agent holds: nil when the daemon did not say (all),
+    /// empty when none.
+    public private(set) var claudeServers: [String]?
+    /// Claude Code's own built-in tools the agent holds: nil when the daemon did not say (all),
+    /// empty when none.
+    public private(set) var claudeTools: [String]?
+    /// Claude Code's own tools being edited, once a listing arrived. Nil for another kind and
+    /// before a listing.
+    public var claudeSelection: ClaudeToolSelection?
     /// What to add to the routing, such as `prefer=fireworks`.
     public var routingChange = ""
 
@@ -138,6 +151,8 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         values.onlyResults = child.notify == "result"
         values.contextWarning = child.contextWarning.isEmpty ? "default" : child.contextWarning
         values.providerKeys = child.hasProviderKeys ? child.providerKeys.keys : [:]
+        values.claudeServers = child.hasClaudeMcpServers ? child.claudeMcpServers.items : nil
+        values.claudeTools = child.hasClaudeTools ? child.claudeTools.items : nil
         stored = values
 
         name = values.name
@@ -150,6 +165,9 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         onlyResults = values.onlyResults
         contextWarning = values.contextWarning
         providerKeys = values.providerKeys
+        claudeServers = values.claudeServers
+        claudeTools = values.claudeTools
+        claudeSelection = nil
         executorsTouched = false
 
         let known = machines.map {
@@ -202,6 +220,23 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
 
     /// Whether the daemon routes this agent's requests, which only its own kind has.
     public var hasRouting: Bool { kind == "fundi" }
+
+    /// Whether the agent runs Claude Code, which has its own tool selection.
+    public var isClaude: Bool { kind == "claude" }
+
+    /// What the Claude tools row shows for a claude agent, such as "claude_docs, linear (4 tools)"
+    /// or "all".
+    public var claudeToolsSummary: String {
+        ClaudeToolSelection.summary(servers: claudeServers, tools: claudeTools)
+    }
+
+    /// Builds the Claude tools selection from a listing the machine answered and the lists the
+    /// agent holds. A form of another kind has none.
+    public func installClaudeListing(_ listing: ClaudeToolListing) {
+        guard kind == "claude" else { return }
+        claudeSelection = ClaudeToolSelection(
+            listing: listing, servers: stored.claudeServers, tools: stored.claudeTools)
+    }
 
     public func setExecutor(_ id: String, chosen: Bool) {
         executorsTouched = true
@@ -272,6 +307,12 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         if contextWarning != stored.contextWarning { request.contextWarning = contextWarning }
         let keys = providerKeys.filter { !$0.value.isEmpty && stored.providerKeys[$0.key] != $0.value }
         if !keys.isEmpty { request.providerKeys.keys = keys }
+        if let servers = claudeSelection?.serversToSend {
+            request.claudeMcpServers.items = servers
+        }
+        if let tools = claudeSelection?.toolsToSend {
+            request.claudeTools.items = tools
+        }
         guard request != Rafiki_V1_SetSettingsRequest() else { return nil }
         request.childID = id
         return request
@@ -310,6 +351,15 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
                 if request.hasProviderKeys {
                     stored.providerKeys.merge(request.providerKeys.keys) { _, new in new }
                 }
+                if request.hasClaudeMcpServers {
+                    stored.claudeServers = request.claudeMcpServers.items
+                    claudeServers = stored.claudeServers
+                }
+                if request.hasClaudeTools {
+                    stored.claudeTools = request.claudeTools.items
+                    claudeTools = stored.claudeTools
+                }
+                claudeSelection?.markSaved()
             }
             if !cleanRouting.isEmpty {
                 routing = try await AgentEditCalls.routing(client, id: id, delta: cleanRouting)

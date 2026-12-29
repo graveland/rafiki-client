@@ -18,6 +18,34 @@ private func child(_ change: (inout Rafiki_V1_ChildSummary) -> Void = { _ in }) 
     }
 }
 
+private func claudeChild(
+    _ change: (inout Rafiki_V1_ChildSummary) -> Void = { _ in }
+) -> Rafiki_V1_ChildSummary {
+    child {
+        $0.kind = "claude"
+        change(&$0)
+    }
+}
+
+private func toolListing() -> ClaudeToolListing {
+    ClaudeToolListing(
+        servers: [
+            ClaudeToolListing.Server(
+                name: "claude_docs", shortName: "claude_docs", status: "connected",
+                tools: [ClaudeToolListing.Tool(name: "search", bytes: 400)]),
+            ClaudeToolListing.Server(
+                name: "claude_ai_Linear", shortName: "linear", status: "connected",
+                tools: [
+                    ClaudeToolListing.Tool(name: "list", bytes: 400),
+                    ClaudeToolListing.Tool(name: "create", bytes: 800),
+                ]),
+        ],
+        builtins: [
+            ClaudeToolListing.Tool(name: "Skill", bytes: 400),
+            ClaudeToolListing.Tool(name: "Bash", bytes: 800),
+        ])
+}
+
 private func server(
     _ summary: Rafiki_V1_ChildSummary = child(), refuse: String? = nil
 ) async throws -> StubServer {
@@ -59,9 +87,9 @@ private func server(
 }
 
 @MainActor
-private func form(_ server: StubServer) async throws -> AgentEditForm {
+private func form(_ server: StubServer, kind: String = "fundi") async throws -> AgentEditForm {
     let agent = Agent(
-        id: "c_a", name: "alpha", model: "m", kind: "fundi", cwd: "/", parentID: nil, isNative: false,
+        id: "c_a", name: "alpha", model: "m", kind: kind, cwd: "/", parentID: nil, isNative: false,
         status: "idle", display: .idle, waitingOn: "", message: "", costUSD: nil)
     let form = AgentEditForm(
         agent: agent, client: try RafikiClient(baseURL: server.url, token: "t"),
@@ -169,5 +197,72 @@ private func writes(_ server: StubServer) -> [StubServer.Request] {
     @Test func aFailedReadCanBeTriedAgain() async throws {
         let form = try await form(server(refuse: "GetChild"))
         #expect(!form.isLoaded && form.error != nil && !form.hasChanges)
+    }
+
+    @Test func claudeToolsSendOnlyTheListThatChanged() async throws {
+        let server = try await server(
+            claudeChild {
+                $0.claudeMcpServers.items = ["claude_docs"]
+                $0.claudeTools.items = ["Skill"]
+            })
+        let form = try await form(server, kind: "claude")
+        #expect(form.isClaude && !form.hasChanges && form.claudeSelection == nil)
+        #expect(form.claudeServers == ["claude_docs"] && form.claudeTools == ["Skill"])
+        #expect(form.claudeToolsSummary == "claude_docs; built-in Skill")
+
+        form.installClaudeListing(toolListing())
+        #expect(form.claudeSelection != nil && !form.hasChanges)
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(form.hasChanges)
+        await form.save()
+        #expect(form.isDone && !form.hasChanges)
+        let sent = writes(server)
+        #expect(sent.map(\.method) == ["SetSettings"])
+        let settings = try sent[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(settings.hasClaudeMcpServers)
+        #expect(settings.claudeMcpServers.items == ["claude_docs", "linear"])
+        #expect(!settings.hasClaudeTools)
+        #expect(form.claudeServers == ["claude_docs", "linear"] && form.claudeTools == ["Skill"])
+    }
+
+    @Test func anAbsentClaudeListSendsTheExactChoiceOnlyWhenChanged() async throws {
+        let server = try await server(claudeChild())
+        let form = try await form(server, kind: "claude")
+        #expect(form.claudeServers == nil && form.claudeTools == nil)
+        #expect(form.claudeToolsSummary == "all")
+        form.installClaudeListing(toolListing())
+        #expect(!form.hasChanges)
+        form.claudeSelection?.switchBuiltin("Bash", chosen: false)
+        await form.save()
+        let settings = try writes(server)[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(!settings.hasClaudeMcpServers)
+        #expect(settings.hasClaudeTools && settings.claudeTools.items == ["Skill"])
+    }
+
+    @Test func anEmptyClaudeListSendsWhatWasChosen() async throws {
+        let server = try await server(
+            claudeChild {
+                $0.claudeMcpServers.items = []
+                $0.claudeTools.items = []
+            })
+        let form = try await form(server, kind: "claude")
+        #expect(form.claudeServers == [] && form.claudeTools == [])
+        #expect(form.claudeToolsSummary == "none")
+        form.installClaudeListing(toolListing())
+        #expect(!form.hasChanges)
+        #expect(form.claudeSelection?.servers.allSatisfy { $0.state == .off } == true)
+        form.claudeSelection?.switchServer("claude_docs", chosen: true)
+        await form.save()
+        let settings = try writes(server)[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(settings.hasClaudeMcpServers && settings.claudeMcpServers.items == ["claude_docs"])
+        #expect(!settings.hasClaudeTools)
+    }
+
+    @Test func anotherKindHasNoClaudeSelection() async throws {
+        let form = try await form(server())
+        form.installClaudeListing(toolListing())
+        #expect(!form.isClaude && form.claudeSelection == nil)
+        #expect(form.claudeServers == nil && form.claudeTools == nil)
+        #expect(form.claudeToolsSummary == "all")
     }
 }

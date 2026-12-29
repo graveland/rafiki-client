@@ -46,13 +46,15 @@ public enum AgentFork {
     }
 
     /// The spawn that forks `source`. A fork that replaces its source also takes its schedules and
-    /// its subagents; a clone leaves them.
+    /// its subagents; a clone leaves them. A claude target also takes the source's own Claude Code
+    /// servers and built-in tools, tri-state intact; another kind leaves them out.
     static func request(
-        source: Rafiki_V1_ChildSummary, model: String, name: String, replaces: Bool
+        source: Rafiki_V1_ChildSummary, model: String, name: String, replaces: Bool,
+        kind: String = "fundi"
     ) -> Rafiki_V1_SpawnRequest {
         .with {
             $0.forkFrom.childID = source.childID
-            $0.kind = "fundi"
+            $0.kind = kind
             $0.model = model
             $0.name = name
             $0.cwd = source.cwd
@@ -74,6 +76,12 @@ public enum AgentFork {
             if replaces {
                 $0.carrySchedulesFrom = source.childID
                 $0.adoptChildrenFrom = source.childID
+            }
+            if kind == "claude" {
+                if source.hasClaudeMcpServers {
+                    $0.claudeMcpServers.items = source.claudeMcpServers.items
+                }
+                if source.hasClaudeTools { $0.claudeTools.items = source.claudeTools.items }
             }
         }
     }

@@ -44,6 +44,7 @@ private func response(
     promptTokens: Int64 = 310_000,
     overheadTokens: Int64 = 270_000,
     contextWindow: Int32 = 1_000_000,
+    contextWarningTokens: Int64 = 0,
     groups: [Rafiki_V1_ContextGroup] = [],
     largest: [Rafiki_V1_ContextLargest] = [],
     warning: String = ""
@@ -52,6 +53,7 @@ private func response(
         $0.promptTokens = promptTokens
         $0.overheadTokens = overheadTokens
         $0.contextWindow = contextWindow
+        $0.contextWarningTokens = contextWarningTokens
         $0.groups = groups
         $0.largest = largest
         $0.warning = warning
@@ -157,6 +159,68 @@ private struct Broken: LocalizedError {
     @Test func noWarningIsNil() {
         let breakdown = ContextBreakdown(response(warning: ""))
         #expect(breakdown.warning == nil)
+    }
+
+    @Test(
+        arguments: [
+            (500_000, 1_000_000, "Warning at 500k (50%)"),
+            // A child's own warning level.
+            (400_000, 1_000_000, "Warning at 400k (40%)"),
+            // Raised after a compaction, and capped below the window.
+            (700_000, 1_000_000, "Warning at 700k (70%)"),
+            // The percent is whole, and half rounds up.
+            (333_333, 1_000_000, "Warning at 333k (33%)"),
+            (666_666, 1_000_000, "Warning at 666k (67%)"),
+            (1_550_000, 2_000_000, "Warning at 1.6M (78%)"),
+        ] as [(Int64, Int32, String)])
+    func theWarningLineNamesTheThresholdAndItsShare(
+        warningTokens: Int64, window: Int32, line: String
+    ) {
+        let breakdown = ContextBreakdown(
+            response(contextWindow: window, contextWarningTokens: warningTokens))
+        #expect(breakdown.contextWarningTokens == warningTokens)
+        #expect(breakdown.warningLine == line)
+    }
+
+    @Test func theWarningLineIsOmittedWhenOffOrTheWindowIsUnknown() {
+        // Warning off, and the window known.
+        let off = ContextBreakdown(response(contextWindow: 1_000_000, contextWarningTokens: 0))
+        #expect(off.contextWarningTokens == 0 && off.warningLine == nil)
+        // Window unknown, which the daemon reports as 0.
+        let unknown = ContextBreakdown(response(contextWindow: 0, contextWarningTokens: 0))
+        #expect(unknown.warningLine == nil)
+        // A threshold without a window has nothing to be a share of.
+        let windowless = ContextBreakdown(
+            response(contextWindow: 0, contextWarningTokens: 500_000))
+        #expect(windowless.warningLine == nil)
+    }
+
+    @Test func freeSpaceIsTheWindowLessThePrompt() {
+        let breakdown = ContextBreakdown(response(promptTokens: 310_000, contextWindow: 1_000_000))
+        #expect(breakdown.freeSpace == 690_000)
+        #expect(breakdown.freeSpaceText == "~690k")
+    }
+
+    @Test func freeSpaceClampsAtZero() {
+        let over = ContextBreakdown(response(promptTokens: 1_200_000, contextWindow: 1_000_000))
+        #expect(over.freeSpace == 0)
+        #expect(over.freeSpaceText == "~0")
+    }
+
+    @Test func freeSpaceIsOmittedWithoutAPromptOrAWindow() {
+        // The provider reported no prompt size.
+        let noPrompt = ContextBreakdown(response(promptTokens: 0, contextWindow: 1_000_000))
+        #expect(noPrompt.freeSpace == nil && noPrompt.freeSpaceText == nil)
+        // The model's window is not known.
+        let noWindow = ContextBreakdown(response(promptTokens: 310_000, contextWindow: 0))
+        #expect(noWindow.freeSpace == nil && noWindow.freeSpaceText == nil)
+    }
+
+    @Test func theOverheadTotalIsAnEstimateAndOmittedAtZero() {
+        let known = ContextBreakdown(response(overheadTokens: 270_000))
+        #expect(known.overheadTotalText == "~270k")
+        let none = ContextBreakdown(response(overheadTokens: 0))
+        #expect(none.overheadTotalText == nil)
     }
 
     @Test func entriesOfOneMessageHaveDistinctIDs() {

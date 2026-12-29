@@ -29,6 +29,11 @@ public struct Agent: Identifiable, Equatable, Sendable {
     public var contextWindow: Int64 = 0
     /// The agent's own context warning level, a fraction, or empty for the default.
     public var contextWarning = ""
+    /// What the agent's requests carry before any conversation, or nil until the daemon has
+    /// measured it.
+    public var contextOverheadTokens: Int64?
+    /// Why the overhead needs attention, or empty when it does not.
+    public var contextOverheadWarning = ""
     /// Whether the agent waits on a person rather than on something rafiki handles.
     public var needsOperator: Bool { waitingOn == "operator" || waitingOn == "question" }
     /// The name, or the id when there is no name.
@@ -42,6 +47,36 @@ public struct AgentRow: Identifiable, Equatable, Sendable {
     public let childCount: Int
 
     public var id: String { agent.id }
+}
+
+/// Which context indicators an agent row shows. The overhead warning is the daemon's word about
+/// what a request carries before any conversation; the level is how full the window is. Neither
+/// changes the unread count, the order of the rows or the agent's state.
+public struct AgentRowContext: Equatable, Sendable {
+    /// The overhead warning the row shows, or nil when it shows none. The row draws it as
+    /// `overheadSymbol` and its accessibility label reads this text.
+    public let overheadWarning: String?
+    /// The context level the row shows, or nil when it shows none.
+    public let level: ContextUsage.Level?
+
+    public static let overheadSymbol = "exclamationmark.triangle"
+
+    /// `narrow` is a row at the narrowest width, where both indicators do not fit: the context
+    /// level then wins, and the overhead warning is shown only when it is the one that applies.
+    public static func shown(for agent: Agent, narrow: Bool) -> AgentRowContext {
+        let level = level(of: agent)
+        let warning = agent.contextOverheadWarning.isEmpty ? nil : agent.contextOverheadWarning
+        if narrow, level != nil { return AgentRowContext(overheadWarning: nil, level: level) }
+        return AgentRowContext(overheadWarning: warning, level: level)
+    }
+
+    /// The level a row shows: the agent's own when it is at or above its warning level, and none
+    /// for an agent that has exited.
+    private static func level(of agent: Agent) -> ContextUsage.Level? {
+        guard let usage = ContextUsage(agent), usage.level != .normal, agent.display != .exited
+        else { return nil }
+        return usage.level
+    }
 }
 
 /// The agent tree: membership, parentage, display state and cost.
@@ -299,6 +334,9 @@ public struct AgentTree: Sendable {
             entry.agent.parentID = parentID(summary.parentChildID)
             entry.agent.contextWindow = Int64(summary.contextWindow)
             entry.agent.contextWarning = summary.contextWarning
+            entry.agent.contextOverheadTokens =
+                summary.hasContextOverheadTokens ? summary.contextOverheadTokens : nil
+            entry.agent.contextOverheadWarning = summary.contextOverheadWarning
             entry.agent.isNative = summary.labels[Self.nativeLabel] == "1"
 
             if summary.hasLatestOrdinal {

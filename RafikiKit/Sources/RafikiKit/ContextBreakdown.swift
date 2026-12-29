@@ -61,6 +61,9 @@ public struct ContextBreakdown: Equatable, Sendable {
     public let overheadTokens: Int64
     /// The model's context window, or 0 when it is not known.
     public let contextWindow: Int64
+    /// The prompt size at which the daemon warns, or 0 when it does not warn or the window is not
+    /// known.
+    public let contextWarningTokens: Int64
     /// What the request carried before any conversation, in the daemon's order.
     public let overhead: [Part]
     /// What the conversation itself carried, in the daemon's order.
@@ -73,11 +76,36 @@ public struct ContextBreakdown: Equatable, Sendable {
         promptTokens = response.promptTokens
         overheadTokens = response.overheadTokens
         contextWindow = Int64(response.contextWindow)
+        contextWarningTokens = response.contextWarningTokens
         let parts = response.groups.map { Part($0, prompt: response.promptTokens) }
         overhead = parts.filter { $0.section == Self.overheadSection }
         conversation = parts.filter { $0.section != Self.overheadSection }
         largest = response.largest.enumerated().map { Largest($1, at: $0) }
         warning = response.warning.isEmpty ? nil : response.warning
+    }
+
+    /// Room left in the window after the last prompt, or nil when either size is not known.
+    public var freeSpace: Int64? {
+        guard promptTokens > 0, contextWindow > 0 else { return nil }
+        return max(0, contextWindow - promptTokens)
+    }
+
+    /// The free space as an estimate, such as "~690k", or nil when it is not known.
+    public var freeSpaceText: String? { freeSpace.map(Self.tokensText) }
+
+    /// What the request carried before any conversation, as an estimate, or nil when it carried
+    /// nothing.
+    public var overheadTotalText: String? {
+        overheadTokens > 0 ? Self.tokensText(overheadTokens) : nil
+    }
+
+    /// Where the daemon's context warning fires, such as "Warning at 500k (50%)", or nil when the
+    /// daemon does not warn or the window is not known. The threshold is a size of its own, not an
+    /// estimate of what was sent, so it carries no "~".
+    public var warningLine: String? {
+        guard contextWarningTokens > 0, contextWindow > 0 else { return nil }
+        let percent = Int((Double(contextWarningTokens) / Double(contextWindow) * 100).rounded())
+        return "Warning at \(ContextUsage.short(contextWarningTokens)) (\(percent)%)"
     }
 
     /// Token figures are estimates, so they carry a "~".

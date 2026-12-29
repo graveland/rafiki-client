@@ -17,7 +17,9 @@ private func summary(
     cwd: String = "",
     model: String = "",
     cost: Double? = nil,
-    native: Bool = false
+    native: Bool = false,
+    overheadTokens: Int64? = nil,
+    overheadWarning: String = ""
 ) -> Rafiki_V1_ChildSummary {
     var value = Rafiki_V1_ChildSummary()
     value.childID = id
@@ -33,6 +35,8 @@ private func summary(
     if let latest { value.latestOrdinal = latest }
     if let cost { value.costUsd = cost }
     if native { value.labels = ["rafiki/native-subagent": "1"] }
+    if let overheadTokens { value.contextOverheadTokens = overheadTokens }
+    value.contextOverheadWarning = overheadWarning
     return value
 }
 
@@ -624,5 +628,92 @@ private func ids(_ rows: [AgentRow]) -> [String] {
         let known = ContextUsage(tokens: 380_400, window: 1_000_000, warning: nil)
         #expect(known.label == "38" && known.detail == "380k of 1M tokens")
         #expect(ContextUsage(tokens: 38_000, window: 0, warning: nil).label == "38k")
+    }
+
+    @Test func aSummaryCarriesTheOverheadAndALaterOneClearsIt() {
+        var tree = AgentTree()
+        tree.seed([
+            summary(
+                "a", "worker", overheadTokens: 270_000,
+                overheadWarning: "Overhead grew by 40k since the last turn.")
+        ])
+        #expect(tree.agent("a")?.contextOverheadTokens == 270_000)
+        #expect(tree.agent("a")?.contextOverheadWarning == "Overhead grew by 40k since the last turn.")
+
+        // A later list with no warning and no measurement clears both.
+        tree.reconcile([summary("a", "worker")])
+        #expect(tree.agent("a")?.contextOverheadTokens == nil)
+        #expect(tree.agent("a")?.contextOverheadWarning == "")
+
+        // A measured zero is not the same as no measurement.
+        tree.reconcile([summary("a", "worker", overheadTokens: 0)])
+        #expect(tree.agent("a")?.contextOverheadTokens == 0)
+    }
+
+    @Test func theRowShowsTheOverheadWarningAlone() {
+        var tree = AgentTree()
+        tree.seed([summary("a", "worker")])
+        var agent = tree.agent("a")!
+        agent.contextOverheadWarning = "Overhead grew by 40k since the last turn."
+        for narrow in [false, true] {
+            let shown = AgentRowContext.shown(for: agent, narrow: narrow)
+            #expect(shown.overheadWarning == "Overhead grew by 40k since the last turn.")
+            #expect(shown.level == nil)
+        }
+    }
+
+    @Test func theRowShowsTheContextLevelAlone() {
+        var tree = AgentTree()
+        tree.seed([summary("a", "worker")])
+        var agent = tree.agent("a")!
+        agent.contextTokens = 600_000
+        agent.contextWindow = 1_000_000
+        for narrow in [false, true] {
+            let shown = AgentRowContext.shown(for: agent, narrow: narrow)
+            #expect(shown.overheadWarning == nil)
+            #expect(shown.level == .high)
+        }
+    }
+
+    @Test func aNarrowRowKeepsTheContextLevelWhenBothApply() {
+        var tree = AgentTree()
+        tree.seed([summary("a", "worker")])
+        var agent = tree.agent("a")!
+        agent.contextTokens = 900_000
+        agent.contextWindow = 1_000_000
+        agent.contextOverheadWarning = "Overhead grew by 40k since the last turn."
+
+        let wide = AgentRowContext.shown(for: agent, narrow: false)
+        #expect(wide.overheadWarning == "Overhead grew by 40k since the last turn.")
+        #expect(wide.level == .critical)
+
+        let narrow = AgentRowContext.shown(for: agent, narrow: true)
+        #expect(narrow.overheadWarning == nil)
+        #expect(narrow.level == .critical)
+    }
+
+    @Test func anExitedAgentShowsNoContextLevel() {
+        var tree = AgentTree()
+        tree.seed([summary("a", "worker", status: "exited", displayState: "exited")])
+        var agent = tree.agent("a")!
+        agent.contextTokens = 900_000
+        agent.contextWindow = 1_000_000
+        agent.contextOverheadWarning = "Overhead grew by 40k since the last turn."
+        let shown = AgentRowContext.shown(for: agent, narrow: false)
+        #expect(shown.level == nil)
+        #expect(shown.overheadWarning == "Overhead grew by 40k since the last turn.")
+    }
+
+    @Test func theOverheadWarningChangesNoOrderOrState() {
+        func rows(warning: String) -> [String] {
+            var tree = AgentTree()
+            tree.seed([
+                summary("b", "beta", overheadWarning: warning),
+                summary("a", "alpha"),
+            ])
+            #expect(tree.agent("b")?.display == .idle && tree.agent("b")?.status == "idle")
+            return tree.rows(expanded: nil).map(\.id)
+        }
+        #expect(rows(warning: "Overhead grew by 40k since the last turn.") == rows(warning: ""))
     }
 }

@@ -105,20 +105,13 @@ struct NameChecklistView: View {
                     .padding(.vertical, 7)
                     Divider()
                 }
-                if matches.isEmpty && offered == nil {
-                    Text("No names match \u{201C}\(search)\u{201D}.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .padding()
-                } else {
-                    ForEach(matches) { row in
-                        NameCheckRow(
-                            name: row.name, isChosen: list.names.contains(row.name), note: row.note
-                        ) {
-                            list.toggle(row.name)
-                        }
-                        Divider()
+                ForEach(matches) { row in
+                    NameCheckRow(
+                        name: row.name, isChosen: list.names.contains(row.name), note: row.note
+                    ) {
+                        list.toggle(row.name)
                     }
+                    Divider()
                 }
             }
         }

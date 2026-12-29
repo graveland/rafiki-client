@@ -61,7 +61,7 @@ is an action and what should happen.
   "None yet" for an empty list. It opens a sheet with a search field, which ticks and unticks rows
   at once and adds a typed name that is not a row with `Add "<name>"` or Return, on the phone and
   on the Mac. The stored names keep their order and a new name goes to the end, an unknown stored
-  name reads "not known here" and keeps its row when unticked, and a list with no known names
+  name reads "not known here" and keeps its row when unticked, and a list with no names at all
   reads "Type a name to add it." Save stores the list; the three modes and what a save sends are
   unchanged.
 - Edit an agent: the dialog opens on its current name, budget and settings, Save sends only

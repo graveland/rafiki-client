@@ -381,6 +381,7 @@ public final class PresetForm: Identifiable, ModelChoosing, ClaudeToolsChoosing 
             case .choice(let choice):
                 self.claudeChoice = choice
                 self.claudeNeedsNewerServer = false
+                self.rebaseClaudeSelection()
             case .needsNewerServer:
                 self.claudeChoice = nil
                 self.claudeNeedsNewerServer = true
@@ -401,14 +402,26 @@ public final class PresetForm: Identifiable, ModelChoosing, ClaudeToolsChoosing 
     }
 
     /// The choice a listing starts from: the preset's stored list, or the daemon's default when
-    /// the list is unset.
+    /// the list is unset. Starting the choice makes that start its baseline, so an untouched list
+    /// sends no change.
     private func makeClaudeSelection(_ listing: ClaudeToolListing) -> ClaudeToolSelection {
         let daemon = daemonClaudeLists(listing)
-        let servers = storedServers ?? daemon.servers
-        let tools = storedTools ?? daemon.tools
-        var selection = ClaudeToolSelection(listing: listing, servers: servers, tools: tools)
-        selection.setBaseline(servers: servers, tools: tools)
-        return selection
+        return ClaudeToolSelection(
+            listing: listing, servers: storedServers ?? daemon.servers, tools: storedTools ?? daemon.tools)
+    }
+
+    /// Whether the checklist holds a change the operator has staged and not kept.
+    private var hasStagedClaudeTools: Bool {
+        guard let selection = claudeSelection else { return false }
+        return selection.serversToSend != nil || selection.toolsToSend != nil
+    }
+
+    /// A fresh daemon default re-bases a checklist that holds no staged change, so a reopened
+    /// checklist starts from the current default. A set side keeps the preset's stored list and a
+    /// staged change is kept as it is.
+    private func rebaseClaudeSelection() {
+        guard let listing = claudeSelection?.listing, !hasStagedClaudeTools else { return }
+        claudeSelection = makeClaudeSelection(listing)
     }
 
     // MARK: - Fields with three states
@@ -575,10 +588,7 @@ extension PresetForm {
     public var claudeBlocksDismissal: Bool { isSaving || workingClaudeToolsChanged }
 
     /// Whether the checklist holds a change the operator has not kept or discarded.
-    private var workingClaudeToolsChanged: Bool {
-        guard let selection = claudeSelection else { return false }
-        return selection.serversToSend != nil || selection.toolsToSend != nil
-    }
+    private var workingClaudeToolsChanged: Bool { hasStagedClaudeTools }
     public var claudeConfirmTitle: String { "Done" }
     public var claudeResetTitle: String? { "Use default" }
     public var claudeWarnings: [String] { [] }
@@ -596,10 +606,10 @@ extension PresetForm {
                 servers: listing.chosenServers, tools: listing.chosenTools,
                 source: listing.choiceSource, machine: listing.machine)
         }
-        if claudeSelection == nil {
-            claudeSelection = makeClaudeSelection(listing)
-        } else {
+        if hasStagedClaudeTools {
             claudeSelection?.updateListing(listing)
+        } else {
+            claudeSelection = makeClaudeSelection(listing)
         }
     }
 

@@ -863,6 +863,59 @@ private final class ClaudePresetDaemon: Sendable {
         #expect(put.claudeMcpServers.items == ["linear"])
         #expect(put.claudeTools.items == ["Skill"])
     }
+
+    @Test func aChecklistReopenedAfterAValueChangeStartsFromTheNewDefault() async throws {
+        let row = claudeRow()
+        let (_, server) = try await defaultServer(row) { ask in
+            let servers = ask.spawn.executorSelector == "os=linux" ? ["linear"] : ["claude_docs"]
+            return try .unary(
+                presetClaudeAnswer(
+                    servers: servers, tools: presetClaudeBuiltins, full: !ask.choiceOnly))
+        }
+        let form = try await open(row, url: server.url)
+        #expect(await waitUntil { form.claudeChoice?.servers == ["claude_docs"] })
+        form.adoptClaudeListing(try await loadListing(form))
+        #expect(form.claudeSelection?.servers.first { $0.name == "claude_docs" }?.state == .on)
+        #expect(form.claudeSelection?.servers.first { $0.name == "claude_ai_Linear" }?.state == .off)
+        #expect(await form.confirmClaudeTools())
+        #expect(!form.hasChanges)
+
+        form.draft.executor = "os=linux"
+        #expect(await waitUntil { form.claudeChoice?.servers == ["linear"] })
+        #expect(form.claudeSelection?.servers.first { $0.name == "claude_ai_Linear" }?.state == .on)
+        #expect(form.claudeSelection?.servers.first { $0.name == "claude_docs" }?.state == .off)
+        #expect(form.claudeSelection?.builtinsState == .on)
+
+        form.adoptClaudeListing(try await loadListing(form))
+        #expect(form.claudeSelection?.servers.first { $0.name == "claude_ai_Linear" }?.state == .on)
+        #expect(form.claudeSelection?.servers.first { $0.name == "claude_docs" }?.state == .off)
+        form.claudeSelection?.switchServer("claude_docs", chosen: true)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.row.claudeMcpServers.items == ["claude_docs", "linear"])
+        #expect(!form.row.hasClaudeTools)
+        #expect(form.hasChanges)
+    }
+
+    @Test func aStagedChangeSurvivesANewerAnswerAndListing() async throws {
+        let row = claudeRow()
+        let (_, server) = try await defaultServer(row)
+        let form = try await open(row, url: server.url)
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(form.claudeSelection?.serversToSend == ["claude_docs", "linear"])
+
+        form.draft.executor = "os=darwin"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        #expect(form.claudeSelection?.servers.first { $0.name == "claude_ai_Linear" }?.state == .on)
+        #expect(form.claudeSelection?.serversToSend == ["claude_docs", "linear"])
+
+        form.adoptClaudeListing(try await loadListing(form))
+        #expect(form.claudeSelection?.servers.first { $0.name == "claude_ai_Linear" }?.state == .on)
+        #expect(form.claudeSelection?.serversToSend == ["claude_docs", "linear"])
+        #expect(await form.confirmClaudeTools())
+        #expect(form.row.claudeMcpServers.items == ["claude_docs", "linear"])
+    }
 }
 
 @MainActor

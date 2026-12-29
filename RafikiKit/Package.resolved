@@ -1,5 +1,5 @@
 {
-  "originHash" : "c9da94c62521aa6fadca361c050d8756fb768e151a2747b81b6a8ba26a501aaa",
+  "originHash" : "380c5fd1fecfe93ef7e01c5cbd7994bfaa0b57e06ee8c9941420a6348b94c6a2",
   "pins" : [
     {
       "identity" : "connect-swift",
@@ -15,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/graveland/rafiki.git",
       "state" : {
-        "revision" : "014cafe5f2ff5f896c5f37a7d3ab241bc18ca38e",
-        "version" : "0.9.26"
+        "revision" : "e20d2ccb8010448369c9f190655c264810d4522f",
+        "version" : "0.9.27"
       }
     },
     {

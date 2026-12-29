@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.27-1
+
+- **Claude's own tools:** choose in the settings of a Claude agent which of Claude Code's own servers and tools it gets, with the size of each. "Change…" beside such a server in the context list opens the same choice. A change to an agent that is not stopped takes effect when Claude is idle: it restarts with the same conversation and reads it again at full price. When a command or a subagent of Claude still runs in the background, the app says that the change waits for it. This needs rafiki 0.9.27 on the server and on the machine that runs the agent.
+
 ## 0.9.26-1
 
 - **What fills the context:** click the context ring to see it. The list shows what an agent carries before any conversation (tools by server, system prompt, instruction files), what the conversation takes, the largest single items, how much is free, and when the server warns the agent. This needs a server with rafiki 0.9.26, also for the next points.

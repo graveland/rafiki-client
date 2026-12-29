@@ -29,7 +29,7 @@ by your server for your phone. The app has no analytics, and tokens are kept in 
 ## Requirements
 
 - macOS 15, or iOS or iPadOS 18.
-- A rafiki server (`rafikid`). App 0.9.26 is built for `rafikid` v0.9.26 and works with older and newer
+- A rafiki server (`rafikid`). App 0.9.27 is built for `rafikid` v0.9.27 and works with older and newer
   servers too; when one is too old or too new, the app says which side to update.
 
 ## Install

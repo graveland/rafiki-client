@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.25-8
+
+- **Tasks:** a list with more than a thousand tasks opens quickly. Tasks that have a name show it.
+
 ## 0.9.25-7
 
 - **Tasks in the conversation:** while an agent has open tasks, a line above the message box says how far it is and what goes on now. A click shows the list: who works on each task, what it waits for, and what waits for it. A flag marks a task that is still open although its agent has stopped. The conversation of a subagent shows the task it was started for.

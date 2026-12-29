@@ -39,7 +39,8 @@ struct TaskListView: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                // The list of a project can have more than a thousand tasks.
+                LazyVStack(alignment: .leading, spacing: 2) {
                     ForEach(list.open) { row($0) }
                     if !list.finished.isEmpty, !list.open.isEmpty { finishedHeader }
                     if showsFinished || list.open.isEmpty {
@@ -147,6 +148,9 @@ private struct TaskRow: View {
     }
 
     @ViewBuilder private var facts: some View {
+        if !task.name.isEmpty, !isExpanded {
+            Text(task.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
         TaskOwnerLabel(task: task, people: people, onOpenAgent: onOpenAgent)
         if !task.waitsFor.isEmpty, !isExpanded {
             Text(waitsText)

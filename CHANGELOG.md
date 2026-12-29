@@ -3,6 +3,12 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.26-1
+
+- **What fills the context:** click the context ring to see it. The list shows what an agent carries before any conversation (tools by server, system prompt, instruction files), what the conversation takes, the largest single items, how much is free, and when the server warns the agent. This needs a server with rafiki 0.9.26, also for the next points.
+- **Overhead warning:** an orange triangle in the list of agents marks an agent whose tools and instructions take a large part of its context, or have grown a lot since the last time.
+- **Context ring:** it knows the size of the context for models from OpenRouter. It showed only a number of tokens before.
+
 ## 0.9.25-8
 
 - **Tasks:** a list with more than a thousand tasks opens quickly. Tasks that have a name show it.

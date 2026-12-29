@@ -20,10 +20,10 @@ list to go through against a real daemon.
 
 ## Versions
 
-The app has the version of the rafiki release that its SDK comes from: app 0.9.25 is built and
-tested against `rafikid` v0.9.25. The app's own releases for one rafiki version are numbered: `make
-tag` tags the commit `v0.9.25-1`, then `v0.9.25-2`, and About shows that name. Apple allows no
-suffix, so TestFlight shows 0.9.25 and the build number, which is the number of commits. It has to
+The app has the version of the rafiki release that its SDK comes from: app 0.9.26 is built and
+tested against `rafikid` v0.9.26. The app's own releases for one rafiki version are numbered: `make
+tag` tags the commit `v0.9.26-1`, then `v0.9.26-2`, and About shows that name. Apple allows no
+suffix, so TestFlight shows 0.9.26 and the build number, which is the number of commits. It has to
 rise with every release: an installed Mac app compares only this number to find an update. The app
 also works with older and newer servers: each side has an API level and refuses only a peer below its own
 minimum (`RafikiProtocol.minDaemonLevel` for the app). Both also need the same protocol epoch, which

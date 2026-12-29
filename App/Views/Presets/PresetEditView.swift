@@ -271,8 +271,7 @@ private struct PresetListSection: View {
     let known: [String]
     let unset: String
     let detail: String?
-    @State private var typed = ""
-    @FocusState private var isTyping: Bool
+    @State private var isPickingNames = false
 
     var body: some View {
         Section {
@@ -282,39 +281,20 @@ private struct PresetListSection: View {
                 Text("Only these").tag(PresetList.Mode.only)
             }
             if list.mode == .only {
-                ForEach(list.names, id: \.self) { name in
-                    HStack {
-                        Text(name).font(.callout.monospaced())
-                        Spacer()
-                        RemoveButton(what: name) { list.toggle(name) }
-                    }
+                Button {
+                    isPickingNames = true
+                } label: {
+                    ChoiceLabel(title: "Chosen", value: list.summary)
                 }
-                HStack {
-                    TextField("Add \(title)", text: $typed, prompt: Text("Type a name"))
-                        .labelsHidden()
-                        .plainTyping()
-                        .focused($isTyping)
-                        .onSubmit(addTyped)
-                        .onChange(of: isTyping) { _, typing in if !typing { addTyped() } }
-                    let left = known.filter { !list.names.contains($0) }
-                    if !left.isEmpty {
-                        Menu("Add") {
-                            ForEach(left, id: \.self) { name in
-                                Button(name) { list.toggle(name) }
-                            }
-                        }
-                        .fixedSize()
-                    }
-                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Chosen, \(list.summary)")
             }
         } footer: {
             if let detail { FormFooter(detail) }
         }
-    }
-
-    private func addTyped() {
-        list.add(typed)
-        typed = ""
+        .sheet(isPresented: $isPickingNames) {
+            NameChecklistView(title: title, list: $list, known: known) { isPickingNames = false }
+        }
     }
 }
 

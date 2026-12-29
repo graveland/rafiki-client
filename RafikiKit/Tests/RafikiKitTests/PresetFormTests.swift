@@ -240,12 +240,6 @@ private final class Daemon: Sendable {
         #expect(groups.last?.rows.map(\.name) == ["z:one", "z:two"])
     }
 
-    @Test func typedNamesAreSplitAndNotRepeated() {
-        var list = PresetList(nil)
-        list.add("a, b  a\nc")
-        #expect(list.names == ["a", "b", "c"])
-        #expect(list.list == nil)
-    }
 }
 
 @MainActor
@@ -868,5 +862,68 @@ private final class ClaudePresetDaemon: Sendable {
         let put = try #require(daemon.puts.withLock { $0.first })
         #expect(put.claudeMcpServers.items == ["linear"])
         #expect(put.claudeTools.items == ["Skill"])
+    }
+}
+
+@MainActor
+@Suite struct PresetListChecklistTests {
+    private func only(_ names: [String]) -> PresetList {
+        var list = PresetList(nil)
+        list.mode = .only
+        list.names = names
+        return list
+    }
+
+    @Test func anUnknownStoredNameSurvivesAndKeepsItsRow() {
+        let checklist = NameChecklist(known: ["home", "work"], names: ["home", "aws-*"])
+        #expect(checklist.rows.map(\.name) == ["home", "work", "aws-*"])
+        let unknown = checklist.rows.first { $0.name == "aws-*" }
+        #expect(unknown?.isKnown == false)
+        #expect(unknown?.note == "not known here")
+        #expect(checklist.rows.first { $0.name == "home" }?.note == nil)
+
+        var names = only(["aws-*"])
+        names.toggle("aws-*")
+        #expect(names.names.isEmpty)
+        #expect(checklist.rows.contains { $0.name == "aws-*" })
+    }
+
+    @Test func tickingKeepsTheOrderOfTheOthersAndAppends() {
+        var names = only(["a", "b", "c"])
+        names.toggle("b")
+        #expect(names.names == ["a", "c"])
+        names.toggle("b")
+        #expect(names.names == ["a", "c", "b"])
+        names.include("d")
+        #expect(names.names == ["a", "c", "b", "d"])
+        names.include("c")
+        #expect(names.names == ["a", "c", "b", "d"])
+    }
+
+    @Test func typedTextThatIsAKnownNameIsNotOfferedAgain() {
+        let checklist = NameChecklist(known: ["home", "work"], names: ["aws-*"])
+        #expect(checklist.offeredName("home") == nil)
+        #expect(checklist.offeredName("aws-*") == nil)
+        #expect(checklist.offeredName("new") == "new")
+        #expect(checklist.offeredName("  new  ") == "new")
+    }
+
+    @Test func spacesOnlyOfferNothing() {
+        let checklist = NameChecklist(known: ["home"], names: [])
+        #expect(checklist.offeredName("") == nil)
+        #expect(checklist.offeredName("   ") == nil)
+        #expect(checklist.offeredName("\n\t ") == nil)
+        #expect(checklist.matches("   ").count == 1)
+    }
+
+    @Test func theThreeSummaries() {
+        var names = PresetList(nil)
+        #expect(names.summary == "None yet")
+        names.names = ["a"]
+        #expect(names.summary == "a")
+        names.names = ["a", "b"]
+        #expect(names.summary == "a, b")
+        names.names = ["a", "b", "c", "d", "e"]
+        #expect(names.summary == "5 names")
     }
 }

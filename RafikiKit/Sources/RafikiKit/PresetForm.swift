@@ -66,10 +66,65 @@ public struct PresetList: Equatable, Sendable {
         }
     }
 
-    /// Adds the names in text separated by commas or spaces.
-    public mutating func add(_ text: String) {
-        for name in text.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map(String.init)
-        where !names.contains(name) { names.append(name) }
+    /// Adds the name at the end when it is not already there.
+    public mutating func include(_ name: String) {
+        if !names.contains(name) { names.append(name) }
+    }
+
+    /// The row that opens the checklist: the names when there are one or two, a count for more,
+    /// and "None yet" for an empty list.
+    public var summary: String {
+        if names.isEmpty { return "None yet" }
+        if names.count <= 2 { return names.joined(separator: ", ") }
+        return "\(names.count) names"
+    }
+}
+
+/// The rows a checklist of one preset list draws, and what a search offers to add. The rows are
+/// fixed for the checklist's life, so ticking or unticking a name never moves or drops a row.
+public struct NameChecklist: Equatable, Sendable {
+    /// One name as the checklist draws it.
+    public struct Row: Identifiable, Equatable, Sendable {
+        public let name: String
+        /// False for a stored name the server does not know.
+        public let isKnown: Bool
+
+        public var id: String { name }
+
+        /// The note beside a name the server does not know.
+        public var note: String? { isKnown ? nil : "not known here" }
+    }
+
+    /// The names the server knows, then every stored name it does not know, each once.
+    public let rows: [Row]
+
+    public init(known: [String], names: [String]) {
+        var seen: Set<String> = []
+        var rows: [Row] = []
+        for name in known where seen.insert(name).inserted {
+            rows.append(Row(name: name, isKnown: true))
+        }
+        for name in names where seen.insert(name).inserted {
+            rows.append(Row(name: name, isKnown: false))
+        }
+        self.rows = rows
+    }
+
+    /// The rows a search leaves, matched by name without regard to case. An empty search keeps
+    /// every row.
+    public func matches(_ search: String) -> [Row] {
+        let needle = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return rows }
+        return rows.filter { $0.name.lowercased().contains(needle) }
+    }
+
+    /// The name a search offers to add, or nil. Text that is already a row is not offered again,
+    /// and text that is only spaces offers nothing.
+    public func offeredName(_ search: String) -> String? {
+        let text = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        guard !rows.contains(where: { $0.name == text }) else { return nil }
+        return text
     }
 }
 

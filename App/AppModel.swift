@@ -431,7 +431,7 @@ final class AppModel {
         /// and what was opened shows once the person is done with it.
         private func leaveForms() {
             if let form = openSpawn?.form, !form.blocksDismissal { cancelSpawn() }
-            if let form = agentEdit, !form.isSaving, !form.hasChanges { finishEdit() }
+            if let form = agentEdit, !form.blocksDismissal { finishEdit() }
             if let form = agentClone, !form.isWorking { finishClone() }
         }
 

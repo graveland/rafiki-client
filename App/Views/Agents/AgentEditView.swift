@@ -47,7 +47,7 @@ struct AgentEditView: View {
             #endif
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancel", action: onClose)
+                    Button(form.closeTitle, action: onClose)
                         .disabled(form.isSaving)
                         #if os(macOS)
                             .keyboardShortcut(.cancelAction)
@@ -74,7 +74,7 @@ struct AgentEditView: View {
         #if os(macOS)
             .frame(width: 540, height: 640)
         #endif
-        .interactiveDismissDisabled(form.isSaving || form.hasChanges)
+        .interactiveDismissDisabled(form.blocksDismissal)
     }
 
     @ViewBuilder private var status: some View {

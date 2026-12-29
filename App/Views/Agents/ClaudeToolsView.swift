@@ -23,6 +23,7 @@ struct ClaudeToolsView: View {
         NavigationStack {
             content
                 .disabled(form.isSaving)
+                .safeAreaInset(edge: .bottom, spacing: 0) { status }
                 .navigationTitle("Claude's own tools")
                 #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
@@ -82,6 +83,31 @@ struct ClaudeToolsView: View {
                 failure(title: "Could not list Claude's tools", message: message, retry: "List again")
             case .loaded: checklist
             }
+        }
+    }
+
+    /// The warnings of a stored change and the error of the last call, drawn under every state of
+    /// the listing so that a refresh or a failed listing does not hide them.
+    @ViewBuilder private var status: some View {
+        if form.hasWarnings || form.error != nil {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(Array(form.warnings.enumerated()), id: \.offset) { _, warning in
+                    Label(warning, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                        .textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                if let error = form.error {
+                    Text(error)
+                        .foregroundStyle(.red)
+                        .textSelection(.enabled)
+                }
+            }
+            .font(.footnote)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal)
+            .padding(.vertical, 8)
+            .background(.bar)
         }
     }
 
@@ -318,19 +344,6 @@ struct ClaudeToolsView: View {
                     Text("Sizes are estimates.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                }
-                ForEach(Array(form.warnings.enumerated()), id: \.offset) { _, warning in
-                    Label(warning, systemImage: "exclamationmark.triangle")
-                        .font(.footnote)
-                        .foregroundStyle(.orange)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let error = form.error {
-                    Text(error)
-                        .font(.footnote)
-                        .foregroundStyle(.red)
-                        .textSelection(.enabled)
                 }
             }
             Spacer(minLength: 8)

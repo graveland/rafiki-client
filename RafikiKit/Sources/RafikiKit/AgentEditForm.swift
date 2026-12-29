@@ -94,6 +94,15 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     /// Whether the server sent a warning that the operator must read before the form closes.
     public var hasWarnings: Bool { !warnings.isEmpty }
 
+    /// Whether the sheet must not be dismissed by a swipe or Escape: while saving, with unsaved
+    /// changes, or after a finished save, which closes through its own button so the edit
+    /// finishes.
+    public var blocksDismissal: Bool { isSaving || hasChanges || isDone }
+
+    /// The title of the toolbar button that closes the form: a finished save has stored its
+    /// changes, so leaving is done, not cancelled.
+    public var closeTitle: String { isDone ? "Done" : "Cancel" }
+
     private var child = Rafiki_V1_ChildSummary()
     @ObservationIgnored private let defaults: UserDefaults
     private var stored = Values()
@@ -462,6 +471,8 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
             notices = spawned.warnings
             notices += await AgentFork.replace(client, source: current, with: spawned.childID)
             replacement = spawned.childID
+            // A warning about this agent does not hold for the one that replaced it.
+            warnings = []
         }
         stored.model = model
     }

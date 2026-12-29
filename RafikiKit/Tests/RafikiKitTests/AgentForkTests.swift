@@ -30,7 +30,8 @@ private func source(_ change: (inout Rafiki_V1_ChildSummary) -> Void = { _ in })
 
 /// Answers every call of a fork; `refuse` names one that fails.
 private func server(
-    _ summary: Rafiki_V1_ChildSummary = source(), tokens: Int64? = nil, refuse: String? = nil
+    _ summary: Rafiki_V1_ChildSummary = source(), tokens: Int64? = nil, refuse: String? = nil,
+    warnings: [String] = []
 ) async throws -> StubServer {
     try await StubServer { request in
         if request.method == refuse { return try .error(400, code: "invalid_argument") }
@@ -64,7 +65,8 @@ private func server(
         case "Kill": return try .error(409, code: "failed_precondition", reason: "child_exited")
         case "Close": return try .unary(Rafiki_V1_CloseResponse())
         case "Rename": return try .unary(Rafiki_V1_RenameResponse())
-        case "SetSettings": return try .unary(Rafiki_V1_SetSettingsResponse())
+        case "SetSettings":
+            return try .unary(Rafiki_V1_SetSettingsResponse.with { $0.warnings = warnings })
         case "SetRouting": return try .unary(Rafiki_V1_SetRoutingResponse())
         default: return try .error(404, code: "not_found")
         }
@@ -197,6 +199,17 @@ private func defaults() -> UserDefaults { UserDefaults(suiteName: "fork.\(UUID()
             written(server) == [
                 "Rename", "Spawn", "Kill", "Close", "Rename", "SetSettings", "SetRouting",
             ])
+    }
+
+    @Test func aWarnedSaveThatReplacesTheAgentDropsTheWarning() async throws {
+        let server = try await server(warnings: ["the new tools apply when the background tasks end"])
+        let form = try await edit(server)
+        form.onlyResults = false
+        form.model = "openrouter/z/glm"
+        await form.save()
+        #expect(form.isDone && form.replacement == "c_new")
+        #expect(!form.hasWarnings && form.warnings.isEmpty)
+        #expect(form.blocksDismissal)
     }
 
     @Test func aFailedForkLeavesTheSource() async throws {

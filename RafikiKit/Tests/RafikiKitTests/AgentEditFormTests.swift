@@ -124,6 +124,7 @@ private func waitUntil(
     @Test func itOpensOnWhatTheDaemonHolds() async throws {
         let form = try await form(server())
         #expect(form.isLoaded && !form.hasChanges && form.problem == nil)
+        #expect(form.closeTitle == "Cancel" && !form.blocksDismissal)
         #expect(form.name == "alpha" && form.budget == "5" && form.maxChildren == "10")
         #expect(form.secrets == "gh, npm" && form.chosenExecutors == ["e1"] && !form.allExecutors)
         #expect(form.executors.map(\.title) == ["m-e1", "m-e2"])
@@ -138,6 +139,7 @@ private func waitUntil(
         #expect(form.hasChanges)
         await form.save()
         #expect(form.isDone && !form.hasChanges)
+        #expect(form.closeTitle == "Done" && form.blocksDismissal)
         let sent = writes(server)
         #expect(sent.map(\.method) == ["SetBudget"])
         let request = try sent[0].message(Rafiki_V1_SetBudgetRequest.self)
@@ -345,6 +347,79 @@ private func waitUntil(
         await form.save()
         #expect(form.isDone && form.error == nil && !form.hasChanges)
         #expect(form.hasWarnings && form.warnings == [pendingToolsWarning])
+        #expect(form.closeTitle == "Done" && form.blocksDismissal)
+    }
+
+    @Test func aRepeatedWarningIsShownOnce() async throws {
+        let server = try await server(
+            claudeChild {
+                $0.claudeMcpServers.items = ["claude_docs"]
+                $0.claudeTools.items = ["Skill"]
+            }, warnings: [pendingToolsWarning])
+        let form = try await form(server, kind: "claude")
+        form.installClaudeListing(toolListing())
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(await form.saveClaudeTools())
+        form.claudeSelection?.switchServer("claude_docs", chosen: false)
+        #expect(await form.saveClaudeTools())
+        #expect(writes(server).count == 2)
+        #expect(form.error == nil && form.warnings == [pendingToolsWarning])
+    }
+
+    @Test func aWarningStaysWhileTheChecklistListsAgain() async throws {
+        let listed = Mutex(0)
+        let daemon = try await StubServer { request in
+            switch request.method {
+            case "GetChild":
+                return try .unary(
+                    Rafiki_V1_GetChildResponse.with {
+                        $0.child = claudeChild {
+                            $0.claudeMcpServers.items = ["claude_docs"]
+                            $0.claudeTools.items = ["Skill"]
+                        }
+                    })
+            case "ListExecutors": return try .unary(Rafiki_V1_ListExecutorsResponse())
+            case "ListProviderKeys": return try .unary(Rafiki_V1_ListProviderKeysResponse())
+            case "SetSettings":
+                return try .unary(
+                    Rafiki_V1_SetSettingsResponse.with { $0.warnings = [pendingToolsWarning] })
+            case "ListClaudeTools":
+                let answer = listed.withLock { value in
+                    defer { value += 1 }
+                    return value
+                }
+                if answer > 0 { return try .error(503, code: "unavailable") }
+                return try .unary(
+                    Rafiki_V1_ListClaudeToolsResponse.with {
+                        $0.servers = [
+                            .with {
+                                $0.name = "claude_docs"
+                                $0.shortName = "claude_docs"
+                                $0.status = "connected"
+                            }
+                        ]
+                    })
+            default: return try .error(404, code: "not_found")
+            }
+        }
+        let form = try await form(daemon, kind: "claude")
+        form.installClaudeListing(toolListing())
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(await form.saveClaudeTools())
+        #expect(form.warnings == [pendingToolsWarning])
+        let store = ClaudeToolStore(client: form.client)
+        store.load(childID: form.id)
+        #expect(
+            await waitUntil {
+                if case .loaded = store.state { return true } else { return false }
+            })
+        store.load(childID: form.id, refresh: true)
+        #expect(store.state == .loading && form.hasWarnings)
+        #expect(
+            await waitUntil {
+                if case .failed = store.state { return true } else { return false }
+            })
+        #expect(form.error == nil && form.warnings == [pendingToolsWarning] && form.hasWarnings)
     }
 
     @Test func theChecklistSaveShowsTheServerWarningAndIsNotAnError() async throws {

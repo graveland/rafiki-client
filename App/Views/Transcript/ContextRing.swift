@@ -86,7 +86,7 @@ private struct ContextDetails: View {
                 }
             }
             Text(info.usage.detail)
-            if info.usage.window > 0 {
+            if info.usage.window > 0, showsClientWarning {
                 Text("Rafiki warns the agent at \(Int((info.usage.warningFraction * 100).rounded()))%.")
                     .foregroundStyle(.secondary)
             }
@@ -123,6 +123,13 @@ private struct ContextDetails: View {
             guard breakdown == nil else { return }
             breakdown = info.makeBreakdown()
         }
+    }
+
+    /// The daemon's warning line replaces the client's estimate once the breakdown is loaded.
+    private var showsClientWarning: Bool {
+        guard let breakdown else { return true }
+        if case .loaded = breakdown.state { return false }
+        return true
     }
 
     /// A sheet fills the width; a popover is 360 wide.

@@ -3,6 +3,11 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.29-1
+
+- **Presets, choosing names:** "Only these" for tools, skills, MCP servers and secrets now opens one list with checkboxes and a search field, on the phone and on the Mac. Type a name or a pattern that is not in the list to add it.
+- **Presets, Claude's own tools:** a preset of kind claude has a row for Claude Code's own servers and tools, with the same list as the new agent form. "Default" leaves the choice to the server. This needs rafiki 0.9.28 on the server; the row says so on an older one.
+
 ## 0.9.28-1
 
 - **Claude's own tools for a new agent:** the new agent form has a row for them when the kind is claude. It shows what the agent will get by default or from the preset, and opens the list to change it for this agent. Saving the form as a preset keeps the choice. This needs rafiki 0.9.28 on the server; the row says so on an older one.

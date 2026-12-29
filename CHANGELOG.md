@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.27-2
+
+- **Claude's own tools:** on the Mac, a click on the checkbox of a server that has tools, or on the one of the built-in tools, did nothing. It works now, and a click on the name of a tool switches it too.
+
 ## 0.9.27-1
 
 - **Claude's own tools:** choose in the settings of a Claude agent which of Claude Code's own servers and tools it gets, with the size of each. "Change…" beside such a server in the context list opens the same choice. A change to an agent that is not stopped takes effect when Claude is idle: it restarts with the same conversation and reads it again at full price. When a command or a subagent of Claude still runs in the background, the app says that the change waits for it. This needs rafiki 0.9.27 on the server and on the machine that runs the agent.

@@ -47,9 +47,10 @@ public enum AgentFork {
 
     /// The spawn that forks `source`. A fork that replaces its source also takes its schedules and
     /// its subagents; a clone leaves them. A claude target also takes the source's own Claude Code
-    /// servers and built-in tools, and an absent source list becomes `["all"]` because absent on an
-    /// agent means everything while absent on a spawn means the defaults; an empty source list stays
-    /// empty, and another kind leaves both out.
+    /// servers and built-in tools; an absent source list becomes `["all"]` when the source is claude,
+    /// because absent on a claude agent means everything while absent on a spawn means the defaults,
+    /// and a non-claude source leaves both out; an empty source list stays empty, and another target
+    /// kind leaves both out.
     static func request(
         source: Rafiki_V1_ChildSummary, model: String, name: String, replaces: Bool,
         kind: String = "fundi"
@@ -80,9 +81,16 @@ public enum AgentFork {
                 $0.adoptChildrenFrom = source.childID
             }
             if kind == "claude" {
-                $0.claudeMcpServers.items =
-                    source.hasClaudeMcpServers ? source.claudeMcpServers.items : ["all"]
-                $0.claudeTools.items = source.hasClaudeTools ? source.claudeTools.items : ["all"]
+                if source.hasClaudeMcpServers {
+                    $0.claudeMcpServers.items = source.claudeMcpServers.items
+                } else if source.kind == "claude" {
+                    $0.claudeMcpServers.items = ["all"]
+                }
+                if source.hasClaudeTools {
+                    $0.claudeTools.items = source.claudeTools.items
+                } else if source.kind == "claude" {
+                    $0.claudeTools.items = ["all"]
+                }
             }
         }
     }

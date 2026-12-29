@@ -167,6 +167,13 @@ private func defaults() -> UserDefaults { UserDefaults(suiteName: "fork.\(UUID()
         #expect(none.hasClaudeTools && none.claudeTools.items.isEmpty)
     }
 
+    @Test func aClaudeTargetOfANonClaudeSourceLeavesTheListsAbsent() {
+        let request = AgentFork.request(
+            source: source { $0.kind = "fundi" }, model: "m", name: "", replaces: false, kind: "claude")
+        #expect(request.kind == "claude")
+        #expect(!request.hasClaudeMcpServers && !request.hasClaudeTools)
+    }
+
     @Test func anAgentThatCannotBeCopiedIsRefused() {
         #expect(AgentFork.refusal(source()) == nil)
         #expect(AgentFork.refusal(source { $0.kind = "script" }) != nil)

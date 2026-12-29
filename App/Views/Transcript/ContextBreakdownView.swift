@@ -146,6 +146,9 @@ private struct LargestRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(largest.ordinalText)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
             Text(largest.title)
             Spacer(minLength: 8)
             Text(largest.tokensText)
@@ -154,7 +157,8 @@ private struct LargestRow: View {
         }
         .font(.callout)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(largest.title), \(largest.tokensText) tokens")
+        .accessibilityLabel(
+            "\(largest.ordinalText), \(largest.title), \(largest.tokensText) tokens")
     }
 }
 

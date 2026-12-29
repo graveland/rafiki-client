@@ -120,6 +120,7 @@ private struct Broken: LocalizedError {
 
         #expect(breakdown.largest.map(\.title) == ["user", "thinking"])
         #expect(breakdown.largest.map(\.ordinal) == [392, 393])
+        #expect(breakdown.largest.map(\.ordinalText) == ["#392", "#393"])
         #expect(breakdown.largest.map(\.tokensText) == ["~500", "~250"])
     }
 
@@ -221,6 +222,12 @@ private struct Broken: LocalizedError {
         #expect(known.overheadTotalText == "~270k")
         let none = ContextBreakdown(response(overheadTokens: 0))
         #expect(none.overheadTotalText == nil)
+    }
+
+    @Test func theOrdinalTextIsAPoundSignAndTheOrdinal() {
+        let breakdown = ContextBreakdown(
+            response(largest: [largest(0, "Bash", tokens: 500), largest(392, "user", tokens: 500)]))
+        #expect(breakdown.largest.map(\.ordinalText) == ["#0", "#392"])
     }
 
     @Test func entriesOfOneMessageHaveDistinctIDs() {

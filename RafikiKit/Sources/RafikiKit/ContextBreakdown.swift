@@ -51,6 +51,9 @@ public struct ContextBreakdown: Equatable, Sendable {
         public let id: String
 
         public var tokensText: String { ContextBreakdown.tokensText(tokens) }
+
+        /// The ordinal as the reader sees it, such as "#392".
+        public var ordinalText: String { "#\(ordinal)" }
     }
 
     private static let overheadSection = "overhead"

@@ -89,7 +89,7 @@ struct ClaudeToolsView: View {
     /// The warnings of a stored change and the error of the last call, drawn under every state of
     /// the listing so that a refresh or a failed listing does not hide them.
     @ViewBuilder private var status: some View {
-        if form.hasWarnings || form.error != nil {
+        if form.showsClaudeToolsStatus {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(form.warnings.enumerated()), id: \.offset) { _, warning in
                     Label(warning, systemImage: "exclamationmark.triangle")

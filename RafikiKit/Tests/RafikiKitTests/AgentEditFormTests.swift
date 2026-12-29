@@ -348,6 +348,27 @@ private func waitUntil(
         #expect(form.isDone && form.error == nil && !form.hasChanges)
         #expect(form.hasWarnings && form.warnings == [pendingToolsWarning])
         #expect(form.closeTitle == "Done" && form.blocksDismissal)
+        form.name = "beta"
+        #expect(form.hasChanges && form.closeTitle == "Cancel")
+        await form.save()
+        #expect(form.isDone && !form.hasChanges && form.closeTitle == "Done")
+    }
+
+    @Test func aFailedReadShowsItsErrorOnce() async throws {
+        let failedServer = try await server(refuse: "GetChild")
+        let failed = try await form(failedServer)
+        #expect(!failed.isLoaded && failed.error != nil && !failed.showsClaudeToolsStatus)
+        let warnedServer = try await server(warnings: [pendingToolsWarning])
+        let warned = try await form(warnedServer)
+        #expect(warned.isLoaded && !warned.showsClaudeToolsStatus)
+        warned.contextWarning = "0.6"
+        await warned.save()
+        #expect(warned.error == nil && warned.hasWarnings && warned.showsClaudeToolsStatus)
+        let refusing = try await server(refuse: "SetSettings")
+        let refused = try await form(refusing)
+        refused.contextWarning = "0.6"
+        await refused.save()
+        #expect(refused.isLoaded && refused.error != nil && refused.showsClaudeToolsStatus)
     }
 
     @Test func aRepeatedWarningIsShownOnce() async throws {

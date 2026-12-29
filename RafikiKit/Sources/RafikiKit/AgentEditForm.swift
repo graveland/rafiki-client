@@ -99,9 +99,13 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     /// finishes.
     public var blocksDismissal: Bool { isSaving || hasChanges || isDone }
 
-    /// The title of the toolbar button that closes the form: a finished save has stored its
-    /// changes, so leaving is done, not cancelled.
-    public var closeTitle: String { isDone ? "Done" : "Cancel" }
+    /// The title of the toolbar button that closes the form: a finished save with nothing typed
+    /// since has stored its changes, so leaving is done, not cancelled.
+    public var closeTitle: String { isDone && !hasChanges ? "Done" : "Cancel" }
+
+    /// Whether the checklist's status inset shows the warnings and the error of a stored change.
+    /// A form whose agent did not load draws its error in the checklist's placeholder instead.
+    public var showsClaudeToolsStatus: Bool { isLoaded && (hasWarnings || error != nil) }
 
     private var child = Rafiki_V1_ChildSummary()
     @ObservationIgnored private let defaults: UserDefaults

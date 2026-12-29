@@ -836,7 +836,9 @@ final class AppModel {
     func presetForm(
         _ row: Rafiki_V1_PresetRow, isNew: Bool, known: [Rafiki_V1_PresetRow], client: RafikiClient
     ) -> PresetForm {
-        PresetForm(row, isNew: isNew, known: known, client: client, defaults: defaults)
+        PresetForm(
+            row, isNew: isNew, known: known, client: client, defaults: defaults,
+            server: session?.server.id ?? UUID())
     }
 
     func cancelSpawn() {

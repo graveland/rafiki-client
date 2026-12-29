@@ -8,6 +8,7 @@ struct PresetEditView: View {
     let onSaved: (Rafiki_V1_PresetRow) -> Void
     let onClose: () -> Void
     @State private var isPickingModel = false
+    @State private var isPickingTools = false
     @State private var isAskingToDiscard = false
     @FocusState private var nameFocused: Bool
 
@@ -19,6 +20,9 @@ struct PresetEditView: View {
                 .safeAreaInset(edge: .bottom, spacing: 0) { status }
                 .sheet(isPresented: $isPickingModel) {
                     ModelPickerView(form: form) { isPickingModel = false }
+                }
+                .sheet(isPresented: $isPickingTools) {
+                    ClaudeToolsView(form: form, isExited: false) { isPickingTools = false }
                 }
                 .navigationTitle(form.title)
                 #if os(iOS)
@@ -115,10 +119,25 @@ struct PresetEditView: View {
                     Text("Rafiki's, on the executor").tag("rafiki")
                     Text("Claude Code's own").tag("native")
                 }
+                Button {
+                    isPickingTools = true
+                } label: {
+                    ChoiceLabel(title: "Claude's own tools", value: form.claudeToolsSummary)
+                }
+                .buttonStyle(.plain)
+                .disabled(form.claudeNeedsNewerServer)
+                .accessibilityLabel("Claude's own tools, \(form.claudeToolsSummary)")
+                FormTextField("List tools in", text: $form.cwd, prompt: "The working directory")
+                    .plainTyping()
             }
             if form.hasModel {
                 FormTextField("Provider", text: $form.draft.provider, prompt: "From the model")
                     .plainTyping()
+            }
+        } footer: {
+            if form.kind == "claude" {
+                FormFooter(
+                    "Default gives an agent you create the documentation server, and a worker none.")
             }
         }
 

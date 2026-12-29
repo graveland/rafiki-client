@@ -271,7 +271,8 @@ public final class SpawnForm: ModelChoosing {
             if kept.servers != daemon?.servers { row.claudeMcpServers.items = kept.servers }
             if kept.tools != daemon?.tools { row.claudeTools.items = kept.tools }
         }
-        newPreset = PresetForm(row, isNew: true, known: presets, client: client, defaults: defaults)
+        newPreset = PresetForm(
+            row, isNew: true, known: presets, client: client, defaults: defaults, server: server)
     }
 
     /// Chooses the preset that was just saved.
@@ -764,7 +765,8 @@ public final class SpawnForm: ModelChoosing {
         "recentDirectories.\(server.uuidString)"
     }
 
-    private static func loadRecentDirectories(defaults: UserDefaults, server: UUID) -> [String] {
+    /// The last directories used on a server, most recent first.
+    public static func loadRecentDirectories(defaults: UserDefaults, server: UUID) -> [String] {
         defaults.stringArray(forKey: recentKey(server)) ?? []
     }
 

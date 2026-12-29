@@ -47,6 +47,15 @@ is an action and what should happen.
 - Presets, in the View menu on the Mac and in the menu on the phone: make, edit, duplicate and
   delete one. Names with a colon are worker seats, listed only when asked for. A preset that
   changed somewhere else since it was opened is not overwritten.
+- In the preset editor with kind claude, the row "Claude's own tools" reads `Default` when neither
+  list is set, and otherwise both parts, such as `claude_docs, linear (4 tools), 6 built-in` or
+  `no Claude servers, default built-in`. "List tools in" starts at the last directory used on the
+  server and changing it is no change to the preset. Open the checklist: it starts from the
+  preset's lists and the daemon's default, change one list and press Done, and the row shows the
+  new list; an untouched list stays as it was, also a name the machine does not have, "Use
+  default" clears both lists, and unticking every name stores an empty list. Save stores the lists
+  with the rest of the preset, a duplicate keeps them, and an older server reads "Needs a newer
+  server" and still keeps the stored lists.
 - Edit an agent: the dialog opens on its current name, budget and settings, Save sends only
   what changed, and a refused value keeps the dialog open with the rest still typed.
 - Pin three agents, one with subagents: they move to the top, a drag puts them in order, the

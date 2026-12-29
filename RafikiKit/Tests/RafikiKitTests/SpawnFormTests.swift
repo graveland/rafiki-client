@@ -1427,4 +1427,52 @@ private func claudeAnswer(
         #expect(form.claudeSelection?.serversToSend == nil)
         #expect(form.claudeSelection?.toolsToSend == nil)
     }
+
+    @Test func aChangedListThatEqualsTheDefaultIsNotSent() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        form.model = "m"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        let listing = try await loadListing(form)
+        form.adoptClaudeListing(listing)
+        form.claudeSelection?.switchBuiltin("TaskStop", chosen: false)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.claudeToolsSummary == "claude_docs, 3 built-in")
+        form.adoptClaudeListing(listing)
+        form.claudeSelection?.switchBuiltin("TaskStop", chosen: true)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.claudeToolsSummary == "Default: claude_docs, 4 built-in")
+        await form.submit()
+        let spawn = try #require(try spawnRequests(server).last)
+        #expect(!spawn.hasClaudeMcpServers && !spawn.hasClaudeTools)
+    }
+
+    @Test func savingTheFormAsAPresetKeepsBothClaudeLists() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        form.model = "m"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        form.claudeSelection?.switchBuiltin("TaskStop", chosen: false)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 3 built-in")
+        form.startPreset()
+        let editor = try #require(form.newPreset)
+        #expect(editor.row.kind == "claude")
+        #expect(editor.row.claudeMcpServers.items == ["claude_docs", "linear"])
+        #expect(editor.row.claudeTools.items == ["Skill", "WebSearch", "WebFetch"])
+    }
 }

@@ -78,7 +78,7 @@ private final class Daemon: Sendable {
     ) throws -> PresetForm {
         PresetForm(
             row, isNew: isNew, known: [], client: try RafikiClient(baseURL: server.url, token: "t"),
-            defaults: UserDefaults(suiteName: "preset.\(UUID())")!)
+            defaults: UserDefaults(suiteName: "preset.\(UUID())")!, server: UUID())
     }
 
     @Test func anUntouchedPresetGoesBackAsItCame() async throws {
@@ -455,5 +455,418 @@ private final class Daemon: Sendable {
         #expect(editor.row.hasClaudeMcpServers)
         #expect(editor.row.claudeMcpServers.items == ["claude_docs", "linear"])
         #expect(!editor.row.hasClaudeTools)
+    }
+}
+
+private let presetClaudeBuiltins = ["Skill", "WebSearch", "WebFetch", "TaskStop"]
+
+/// A claude preset with the two lists the test names, nil for an unset list.
+private func claudeRow(servers: [String]? = nil, tools: [String]? = nil) -> Rafiki_V1_PresetRow {
+    .with {
+        $0.name = "c"
+        $0.kind = "claude"
+        if let servers { $0.claudeMcpServers.items = servers }
+        if let tools { $0.claudeTools.items = tools }
+    }
+}
+
+private func presetClaudeAnswer(
+    servers: [String]? = ["claude_docs"], tools: [String]? = presetClaudeBuiltins,
+    source: String = "default", machine: String = "", full: Bool = false
+) -> Rafiki_V1_ListClaudeToolsResponse {
+    .with {
+        if full {
+            $0.servers = [
+                .with {
+                    $0.name = "claude_docs"
+                    $0.shortName = "claude_docs"
+                    $0.status = "connected"
+                    $0.tools = [
+                        .with {
+                            $0.name = "search"
+                            $0.bytes = 400
+                        }
+                    ]
+                },
+                .with {
+                    $0.name = "claude_ai_Linear"
+                    $0.shortName = "linear"
+                    $0.status = "connected"
+                    $0.tools = [
+                        .with {
+                            $0.name = "list"
+                            $0.bytes = 400
+                        },
+                        .with {
+                            $0.name = "create"
+                            $0.bytes = 800
+                        },
+                    ]
+                },
+            ]
+            $0.builtins = presetClaudeBuiltins.map { name in
+                .with {
+                    $0.name = name
+                    $0.bytes = 400
+                }
+            }
+        }
+        if let servers { $0.chosenMcpServers.items = servers }
+        if let tools { $0.chosenTools.items = tools }
+        $0.choiceSource = source
+        $0.machine = machine
+    }
+}
+
+/// A daemon that holds one preset, records what is put and answers the tool listing.
+private final class ClaudePresetDaemon: Sendable {
+    let current: Mutex<Rafiki_V1_PresetRow?>
+    let puts = Mutex<[Rafiki_V1_PresetRow]>([])
+    let asks = Mutex<[Rafiki_V1_ListClaudeToolsRequest]>([])
+    private let answer: @Sendable (Rafiki_V1_ListClaudeToolsRequest) throws -> StubServer.Answer
+
+    init(
+        _ row: Rafiki_V1_PresetRow?,
+        answer: @escaping @Sendable (Rafiki_V1_ListClaudeToolsRequest) throws -> StubServer.Answer
+    ) {
+        current = Mutex(row)
+        self.answer = answer
+    }
+
+    func serve() async throws -> StubServer {
+        try await StubServer { [self] request in
+            switch request.method {
+            case "GetPreset":
+                let name = try request.message(Rafiki_V1_GetPresetRequest.self).name
+                guard let row = current.withLock({ $0 }), row.name == name else {
+                    return try .error(404, code: "not_found")
+                }
+                return try .unary(Rafiki_V1_GetPresetResponse.with { $0.rows = [row] })
+            case "PutPreset":
+                let row = try request.message(Rafiki_V1_PutPresetRequest.self).preset
+                puts.withLock { $0.append(row) }
+                return try .unary(Rafiki_V1_PutPresetResponse.with { $0.preset = row })
+            case "ListModels":
+                return try .unary(
+                    Rafiki_V1_ListModelsResponse.with { $0.models = [.with { $0.id = "anthropic/claude" }] })
+            case "ListClaudeTools":
+                let ask = try request.message(Rafiki_V1_ListClaudeToolsRequest.self)
+                asks.withLock { $0.append(ask) }
+                return try answer(ask)
+            default: return .proxyError(500)
+            }
+        }
+    }
+}
+
+@MainActor
+@Suite struct PresetClaudeToolsTests {
+    private func form(_ row: Rafiki_V1_PresetRow, on server: StubServer) throws -> PresetForm {
+        PresetForm(
+            row, isNew: false, known: [], client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: UserDefaults(suiteName: "preset.\(UUID())")!, server: UUID())
+    }
+
+    private func waitUntil(
+        _ timeout: Duration = .seconds(5), _ condition: @MainActor () -> Bool
+    ) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+
+    private func open(
+        _ row: Rafiki_V1_PresetRow, url: URL, cwd: String = "/work",
+        defaults: UserDefaults? = nil, serverID: UUID = UUID()
+    ) async throws -> PresetForm {
+        let form = PresetForm(
+            row, isNew: false, known: [], client: try RafikiClient(baseURL: url, token: "t"),
+            defaults: defaults ?? UserDefaults(suiteName: "preset.\(UUID())")!, server: serverID)
+        form.cwd = cwd
+        await form.load()
+        return form
+    }
+
+    private enum StubListError: Error { case noListing }
+
+    private func loadListing(_ form: PresetForm) async throws -> ClaudeToolListing {
+        let target = try #require(form.claudeListingTarget)
+        let store = ClaudeToolStore(client: form.client)
+        store.load(target: target)
+        #expect(
+            await waitUntil {
+                if case .loaded = store.state { return true } else { return false }
+            })
+        guard case .loaded(let listing) = store.state else { throw StubListError.noListing }
+        return listing
+    }
+
+    private func defaultServer(
+        _ row: Rafiki_V1_PresetRow?,
+        answer: @escaping @Sendable (Rafiki_V1_ListClaudeToolsRequest) throws -> StubServer.Answer = {
+            ask in try .unary(ask.choiceOnly ? presetClaudeAnswer() : presetClaudeAnswer(full: true))
+        }
+    ) async throws -> (ClaudePresetDaemon, StubServer) {
+        let daemon = ClaudePresetDaemon(row, answer: answer)
+        return (daemon, try await daemon.serve())
+    }
+
+    @Test func theRowShowsThePresetsTwoLists() async throws {
+        let server = try await Daemon(nil).serve()
+        #expect(try form(claudeRow(), on: server).claudeToolsSummary == "Default")
+        #expect(
+            try form(claudeRow(servers: [], tools: []), on: server).claudeToolsSummary
+                == "no Claude servers, no built-in tools")
+        #expect(
+            try form(claudeRow(servers: [], tools: nil), on: server).claudeToolsSummary
+                == "no Claude servers, default built-in")
+        #expect(
+            try form(
+                claudeRow(servers: ["claude_docs", "linear/a", "linear/b", "linear/c", "linear/d"]),
+                on: server
+            ).claudeToolsSummary == "claude_docs, linear (4 tools), default built-in")
+        #expect(
+            try form(
+                claudeRow(tools: ["Skill", "WebSearch", "WebFetch", "TaskStop", "Bash", "Read"]),
+                on: server
+            ).claudeToolsSummary == "default servers, 6 built-in")
+        #expect(
+            try form(
+                claudeRow(
+                    servers: ["claude_docs", "linear/a", "linear/b", "linear/c", "linear/d"],
+                    tools: ["Skill", "WebSearch", "WebFetch", "TaskStop", "Bash", "Read"]),
+                on: server
+            ).claudeToolsSummary == "claude_docs, linear (4 tools), 6 built-in")
+        #expect(try form(full(), on: server).claudeToolsSummary.isEmpty)
+    }
+
+    @Test func theChecklistStartsFromThePresetThenTheDaemonsDefault() async throws {
+        let row = claudeRow(servers: ["linear"])
+        let (_, server) = try await defaultServer(row)
+        let form = try await open(row, url: server.url)
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        let selection = try #require(form.claudeSelection)
+        #expect(selection.servers.first { $0.name == "claude_ai_Linear" }?.state == .on)
+        #expect(selection.servers.first { $0.name == "claude_docs" }?.state == .off)
+        #expect(selection.builtinsState == .on)
+        #expect(selection.serversToSend == nil && selection.toolsToSend == nil)
+
+        let bare = claudeRow()
+        let (_, other) = try await defaultServer(bare)
+        let unset = try await open(bare, url: other.url)
+        #expect(await waitUntil { unset.claudeChoice != nil })
+        unset.adoptClaudeListing(try await loadListing(unset))
+        let second = try #require(unset.claudeSelection)
+        #expect(second.servers.first { $0.name == "claude_docs" }?.state == .on)
+        #expect(second.servers.first { $0.name == "claude_ai_Linear" }?.state == .off)
+        #expect(second.builtinsState == .on)
+    }
+
+    @Test func doneStoresOnlyTheListTheOperatorChanged() async throws {
+        let row = claudeRow(servers: ["linear"])
+        let (_, server) = try await defaultServer(row)
+        let form = try await open(row, url: server.url)
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        #expect(await form.confirmClaudeTools())
+        #expect(form.row.claudeMcpServers.items == ["linear"])
+        #expect(!form.row.hasClaudeTools)
+        #expect(!form.hasChanges)
+
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchServer("claude_docs", chosen: true)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.row.claudeMcpServers.items == ["claude_docs", "linear"])
+        #expect(!form.row.hasClaudeTools)
+        #expect(form.hasChanges)
+    }
+
+    @Test func aChangedListEqualToTheDefaultIsStored() async throws {
+        let row = claudeRow(servers: ["claude_docs", "linear"])
+        let (_, server) = try await defaultServer(row)
+        let form = try await open(row, url: server.url)
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: false)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.row.hasClaudeMcpServers)
+        #expect(form.row.claudeMcpServers.items == ["claude_docs"])
+        #expect(form.hasChanges)
+    }
+
+    @Test func anUnknownStoredNameSurvivesDoneWithAndWithoutAChange() async throws {
+        let row = claudeRow(servers: ["claude_docs", "mystery"], tools: ["Skill"])
+        let (_, server) = try await defaultServer(row)
+        let form = try await open(row, url: server.url)
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        #expect(await form.confirmClaudeTools())
+        #expect(form.row.claudeMcpServers.items == ["claude_docs", "mystery"])
+        #expect(form.row.claudeTools.items == ["Skill"])
+        #expect(!form.hasChanges)
+
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchBuiltin("WebSearch", chosen: true)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.row.claudeMcpServers.items == ["claude_docs", "mystery"])
+        #expect(form.row.claudeTools.items == ["Skill", "WebSearch"])
+    }
+
+    @Test func useDefaultMakesBothListsUnset() async throws {
+        let row = claudeRow(servers: ["linear"], tools: ["Skill"])
+        let (_, server) = try await defaultServer(row)
+        let form = try await open(row, url: server.url)
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.resetClaudeTools()
+        #expect(!form.row.hasClaudeMcpServers)
+        #expect(!form.row.hasClaudeTools)
+        #expect(form.claudeToolsSummary == "Default")
+        #expect(form.claudeSelection?.servers.first { $0.name == "claude_docs" }?.state == .on)
+        #expect(form.claudeSelection?.builtinsState == .on)
+    }
+
+    @Test func anExplicitNoneIsStoredAsAPresentEmptyList() async throws {
+        let row = claudeRow(servers: ["linear"], tools: ["Skill"])
+        let (_, server) = try await defaultServer(row)
+        let form = try await open(row, url: server.url)
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: false)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.row.hasClaudeMcpServers)
+        #expect(form.row.claudeMcpServers.items.isEmpty)
+        #expect(form.claudeToolsSummary == "no Claude servers, 1 built-in")
+    }
+
+    @Test func thePlannedSpawnCarriesTheRuleTheDirectoryAndTheWorkspaceTools() async throws {
+        var row = claudeRow(servers: ["linear"])
+        row.executor = "os=linux"
+        row.workspaceTools = "native"
+        let (daemon, server) = try await defaultServer(row)
+        let form = try await open(row, url: server.url)
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        let asks = daemon.asks.withLock { $0 }
+        let choice = try #require(asks.first { $0.choiceOnly })
+        #expect(choice.spawn.kind == "claude")
+        #expect(choice.spawn.cwd == "/work")
+        #expect(choice.spawn.executorSelector == "os=linux")
+        #expect(choice.spawn.workspaceTools == "native")
+        #expect(choice.spawn.preset.isEmpty)
+        #expect(!choice.spawn.hasClaudeMcpServers && !choice.spawn.hasClaudeTools)
+        let full = try #require(asks.first { !$0.choiceOnly })
+        #expect(full.spawn.kind == "claude")
+        #expect(full.spawn.cwd == "/work")
+        #expect(full.spawn.executorSelector == "os=linux")
+        #expect(full.spawn.workspaceTools == "native")
+        #expect(full.spawn.preset.isEmpty)
+        #expect(!full.spawn.hasClaudeMcpServers && !full.spawn.hasClaudeTools)
+
+        form.draft.executor = "os=darwin"
+        #expect(
+            await waitUntil {
+                daemon.asks.withLock { $0.contains { $0.spawn.executorSelector == "os=darwin" } }
+            })
+        form.draft.workspaceTools = "rafiki"
+        #expect(
+            await waitUntil {
+                daemon.asks.withLock { $0.contains { $0.spawn.workspaceTools == "rafiki" } }
+            })
+    }
+
+    @Test func anAnswerForOlderValuesIsIgnored() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let first = Mutex(true)
+        let server = try await GatedServer { request in
+            switch request.method {
+            case "ListClaudeTools":
+                let isFirst = first.withLock { value in
+                    defer { value = false }
+                    return value
+                }
+                if isFirst {
+                    gate.wait()
+                    return try .unary(presetClaudeAnswer(servers: ["old"]))
+                }
+                return try .unary(presetClaudeAnswer(servers: ["new"]))
+            case "ListModels":
+                return try .unary(Rafiki_V1_ListModelsResponse())
+            default: return .proxyError(500)
+            }
+        }
+        let form = try await open(claudeRow(), url: server.url)
+        #expect(await waitUntil { first.withLock { !$0 } })
+        form.draft.executor = "os=darwin"
+        #expect(await waitUntil { form.claudeChoice?.servers == ["new"] })
+        gate.signal()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(form.claudeChoice?.servers == ["new"])
+    }
+
+    @Test(arguments: [
+        (404, "unimplemented", "unknown method"),
+        (400, "invalid_argument", "child_id is required"),
+    ])
+    func anOlderServerSaysTheRowNeedsANewerServer(
+        status: Int, code: String, message: String
+    ) async throws {
+        let row = claudeRow(servers: ["linear"], tools: ["Skill"])
+        let daemon = ClaudePresetDaemon(row) { _ in
+            try .error(status, code: code, message: message)
+        }
+        let server = try await daemon.serve()
+        let form = try await open(row, url: server.url)
+        #expect(await waitUntil { form.claudeNeedsNewerServer })
+        #expect(form.claudeToolsSummary == "Needs a newer server")
+        #expect(form.claudeChoice == nil)
+        #expect(form.claudeListingTarget != nil)
+        await form.save()
+        let put = try #require(daemon.puts.withLock { $0.first })
+        #expect(put.claudeMcpServers.items == ["linear"])
+        #expect(put.claudeTools.items == ["Skill"])
+    }
+
+    @Test func theDirectoryStartsAtTheLastUsedOnTheServerAndIsNoChange() async throws {
+        let id = UUID()
+        let defaults = UserDefaults(suiteName: "preset.\(UUID())")!
+        defaults.set(["/most/recent", "/older"], forKey: "recentDirectories.\(id.uuidString)")
+        let server = try await Daemon(nil).serve()
+        let form = PresetForm(
+            claudeRow(), isNew: false, known: [],
+            client: try RafikiClient(baseURL: server.url, token: "t"), defaults: defaults, server: id)
+        #expect(form.cwd == "/most/recent")
+        #expect(!form.hasChanges)
+        form.cwd = "/elsewhere"
+        #expect(!form.hasChanges)
+        #expect(form.row == claudeRow())
+
+        let other = PresetForm(
+            claudeRow(), isNew: false, known: [],
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: UserDefaults(suiteName: "preset.\(UUID())")!, server: UUID())
+        #expect(other.cwd.isEmpty)
+    }
+
+    @Test func duplicateKeepsBothLists() async throws {
+        var copy = claudeRow(servers: ["linear"], tools: ["Skill"])
+        copy.name = ""
+        let (daemon, server) = try await defaultServer(nil)
+        let form = PresetForm(
+            copy, isNew: true, known: [],
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: UserDefaults(suiteName: "preset.\(UUID())")!, server: UUID())
+        await form.load()
+        #expect(form.row.claudeMcpServers.items == ["linear"])
+        #expect(form.row.claudeTools.items == ["Skill"])
+        form.draft.name = "copy"
+        await form.save()
+        let put = try #require(daemon.puts.withLock { $0.first })
+        #expect(put.claudeMcpServers.items == ["linear"])
+        #expect(put.claudeTools.items == ["Skill"])
     }
 }

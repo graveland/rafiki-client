@@ -537,6 +537,24 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         "\(serverSummary(servers)), \(builtinSummary(tools))"
     }
 
+    /// A preset's two lists in one line: "Default" when neither is set, otherwise both parts,
+    /// where an unset part reads "default servers" or "default built-in", such as
+    /// "claude_docs, linear (4 tools), 6 built-in" or "no Claude servers, default built-in".
+    public static func presetSummary(servers: [String]?, tools: [String]?) -> String {
+        if servers == nil && tools == nil { return "Default" }
+        let serversText: String =
+            servers.map { value in
+                let text = serverSummary(value)
+                return text == "none" ? "no Claude servers" : text
+            } ?? "default servers"
+        let toolsText: String =
+            tools.map { value in
+                let text = builtinSummary(value)
+                return text == "none built-in" ? "no built-in tools" : text
+            } ?? "default built-in"
+        return "\(serversText), \(toolsText)"
+    }
+
     /// The row of a new agent: what it would get, with where the lists came from as a prefix when
     /// the daemon chose them, such as "Default: claude_docs, 4 built-in" or "Preset: linear, all
     /// built-in". An operator's own choice has no prefix.

@@ -78,7 +78,7 @@ public struct PresetList: Equatable, Sendable {
 /// A save writes the whole preset, so the form edits the row it read: a field it does not know
 /// goes back as it came.
 @MainActor @Observable
-public final class PresetForm: Identifiable, ModelChoosing {
+public final class PresetForm: Identifiable, ModelChoosing, ClaudeToolsChoosing {
     public struct Label: Identifiable, Equatable {
         public let id = UUID()
         public var key: String
@@ -98,7 +98,15 @@ public final class PresetForm: Identifiable, ModelChoosing {
     /// Replaced when a new session opens: the old client is shut down.
     public var client: RafikiClient
     /// The fields that a control binds to directly.
-    public var draft: Rafiki_V1_PresetRow
+    public var draft: Rafiki_V1_PresetRow {
+        didSet {
+            guard
+                draft.kind != oldValue.kind || draft.executor != oldValue.executor
+                    || draft.workspaceTools != oldValue.workspaceTools
+            else { return }
+            claudeValuesChanged()
+        }
+    }
     /// USD in the operator's number format. Empty is not set.
     public var budget: String
     public var maxChildren: String
@@ -112,6 +120,16 @@ public final class PresetForm: Identifiable, ModelChoosing {
     public var modelQuery: ModelQuery {
         didSet { modelQuery.save(in: defaults) }
     }
+    /// The directory a checklist of Claude's own tools lists in. It is not part of the preset.
+    public var cwd: String {
+        didSet { if cwd != oldValue { claudeValuesChanged() } }
+    }
+    /// Claude Code's own tools being chosen, once a listing arrived.
+    public var claudeSelection: ClaudeToolSelection?
+    /// The daemon's answer for a planned spawn without a chosen list.
+    public private(set) var claudeChoice: ClaudeToolChoice?
+    /// Whether the server cannot answer what Claude's own tools would be.
+    public private(set) var claudeNeedsNewerServer = false
 
     public private(set) var models: [Rafiki_V1_ModelRow] = []
     public private(set) var loadError: String?
@@ -132,11 +150,14 @@ public final class PresetForm: Identifiable, ModelChoosing {
     private let opened: Rafiki_V1_PresetRow
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var modelGeneration = 0
+    @ObservationIgnored private var claudeChoiceGeneration = 0
+    @ObservationIgnored private var claudeChoiceTask: Task<Void, Never>?
 
-    /// Edits `row`, or makes a new preset that starts as `row`.
+    /// Edits `row`, or makes a new preset that starts as `row`. The directory a checklist lists
+    /// in starts at the last one used on `server`.
     public init(
         _ row: Rafiki_V1_PresetRow, isNew: Bool, known: [Rafiki_V1_PresetRow], client: RafikiClient,
-        defaults: UserDefaults
+        defaults: UserDefaults, server: UUID
     ) {
         var row = row
         if row.kind.isEmpty { row.kind = "fundi" }
@@ -151,6 +172,7 @@ public final class PresetForm: Identifiable, ModelChoosing {
         self.modelQuery = .saved(in: defaults)
         self.toolNames = Set((known + [row]).flatMap { $0.tools.items }).sorted()
         draft = row
+        cwd = SpawnForm.loadRecentDirectories(defaults: defaults, server: server).first ?? ""
         budget = row.hasMaxCost ? SpawnForm.number(row.maxCost) : ""
         maxChildren = row.hasMaxChildren ? "\(row.maxChildren)" : ""
         maxDepth = row.hasMaxDepth ? "\(row.maxDepth)" : ""
@@ -166,6 +188,8 @@ public final class PresetForm: Identifiable, ModelChoosing {
         }
         opened = row
     }
+
+    isolated deinit { claudeChoiceTask?.cancel() }
 
     public var isNew: Bool { original == nil }
     public var isSeat: Bool { PresetNames.isSeat(draft.name) }
@@ -184,6 +208,7 @@ public final class PresetForm: Identifiable, ModelChoosing {
         serverNames = await servers
         secretNames = await secrets
         keyNames = await keys
+        claudeValuesChanged(immediately: true)
     }
 
     private func loadModels() async {
@@ -231,6 +256,104 @@ public final class PresetForm: Identifiable, ModelChoosing {
     public var modelTitle: String {
         guard !model.isEmpty else { return "Default" }
         return models.first { $0.id == model }.map(ModelFacts.title) ?? model
+    }
+
+    // MARK: - Claude's own tools
+
+    /// Whether the form shows the row for Claude Code's own tools: a claude preset.
+    public var showsClaudeToolsRow: Bool { kind == "claude" }
+
+    /// The preset's claude_mcp_servers list, or nil when it is unset.
+    private var storedServers: [String]? {
+        draft.hasClaudeMcpServers ? draft.claudeMcpServers.items : nil
+    }
+
+    /// The preset's claude_tools list, or nil when it is unset.
+    private var storedTools: [String]? {
+        draft.hasClaudeTools ? draft.claudeTools.items : nil
+    }
+
+    /// What the row shows: the preset's two lists, "Default" when neither is set.
+    public var claudeToolsSummary: String {
+        guard showsClaudeToolsRow else { return "" }
+        if claudeNeedsNewerServer { return "Needs a newer server" }
+        return ClaudeToolSelection.presetSummary(servers: storedServers, tools: storedTools)
+    }
+
+    /// The machine the daemon names for the planned spawn, or "this machine" when it names none.
+    public var claudeMachine: String {
+        for name in [claudeChoice?.machine ?? "", claudeSelection?.listing.machine ?? ""] {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return "this machine"
+    }
+
+    /// The planned spawn a listing asks for: a claude agent in the directory with this preset's
+    /// executor rule and workspace tools. It never carries the preset's name, because the row
+    /// being edited is not the stored one, and it carries neither list so that the daemon answers
+    /// its default.
+    private func plannedSpawn() -> Rafiki_V1_SpawnRequest {
+        var request = Rafiki_V1_SpawnRequest()
+        request.kind = kind
+        request.cwd = Self.clean(cwd)
+        request.executorSelector = Self.clean(draft.executor)
+        request.workspaceTools = Self.clean(draft.workspaceTools)
+        return request
+    }
+
+    /// Asks what the daemon gives a planned spawn without the two lists, so that it answers its
+    /// default. A newer answer wins; an answer for older values is dropped.
+    private func claudeValuesChanged(immediately: Bool = false) {
+        claudeChoiceTask?.cancel()
+        claudeChoiceGeneration += 1
+        let generation = claudeChoiceGeneration
+        claudeChoice = nil
+        guard showsClaudeToolsRow else {
+            claudeNeedsNewerServer = false
+            return
+        }
+        let client = self.client
+        let spawn = plannedSpawn()
+        claudeChoiceTask = Task { @MainActor [weak self] in
+            if !immediately {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+            }
+            let answer = await ClaudeToolChoiceCalls.read(client: client, spawn: spawn)
+            guard let self, self.claudeChoiceGeneration == generation else { return }
+            switch answer {
+            case .choice(let choice):
+                self.claudeChoice = choice
+                self.claudeNeedsNewerServer = false
+            case .needsNewerServer:
+                self.claudeChoice = nil
+                self.claudeNeedsNewerServer = true
+            case .failed:
+                break
+            }
+        }
+    }
+
+    /// The daemon's default lists for this planned spawn: the answer to the choice query, or the
+    /// listing's when the query has not answered.
+    private func daemonClaudeLists(
+        _ listing: ClaudeToolListing
+    ) -> (servers: [String]?, tools: [String]?) {
+        if let choice = claudeChoice { return (choice.servers, choice.tools) }
+        if listing.choiceSource == "request" { return (nil, nil) }
+        return (listing.chosenServers, listing.chosenTools)
+    }
+
+    /// The choice a listing starts from: the preset's stored list, or the daemon's default when
+    /// the list is unset.
+    private func makeClaudeSelection(_ listing: ClaudeToolListing) -> ClaudeToolSelection {
+        let daemon = daemonClaudeLists(listing)
+        let servers = storedServers ?? daemon.servers
+        let tools = storedTools ?? daemon.tools
+        var selection = ClaudeToolSelection(listing: listing, servers: servers, tools: tools)
+        selection.setBaseline(servers: servers, tools: tools)
+        return selection
     }
 
     // MARK: - Fields with three states
@@ -378,6 +501,78 @@ public final class PresetForm: Identifiable, ModelChoosing {
         } catch {
             self.error = PresetCalls.text(error)
         }
+    }
+}
+
+extension PresetForm {
+    public var claudeReady: Bool { true }
+    public var claudeLoadError: String? { nil }
+    public var claudeListingTarget: ClaudeToolTarget? {
+        guard showsClaudeToolsRow, !Self.clean(cwd).isEmpty else { return nil }
+        return .planned(plannedSpawn())
+    }
+    public var claudeListingProblem: String? {
+        guard showsClaudeToolsRow, Self.clean(cwd).isEmpty else { return nil }
+        return "Enter the working directory first."
+    }
+    public var claudeBusy: Bool { isSaving }
+    public var claudeCanConfirm: Bool { !isSaving }
+    public var claudeBlocksDismissal: Bool { isSaving || workingClaudeToolsChanged }
+
+    /// Whether the checklist holds a change the operator has not kept or discarded.
+    private var workingClaudeToolsChanged: Bool {
+        guard let selection = claudeSelection else { return false }
+        return selection.serversToSend != nil || selection.toolsToSend != nil
+    }
+    public var claudeConfirmTitle: String { "Done" }
+    public var claudeResetTitle: String? { "Use default" }
+    public var claudeWarnings: [String] { [] }
+    public var claudeError: String? { nil }
+    public var showsClaudeToolsStatus: Bool { false }
+
+    public func claudeRestartNotice(isExited: Bool) -> String? { nil }
+
+    public func prepareClaudeTools() async {}
+
+    public func adoptClaudeListing(_ listing: ClaudeToolListing) {
+        guard showsClaudeToolsRow else { return }
+        if claudeChoice == nil, listing.choiceSource != "request" {
+            claudeChoice = ClaudeToolChoice(
+                servers: listing.chosenServers, tools: listing.chosenTools,
+                source: listing.choiceSource, machine: listing.machine)
+        }
+        if claudeSelection == nil {
+            claudeSelection = makeClaudeSelection(listing)
+        } else {
+            claudeSelection?.updateListing(listing)
+        }
+    }
+
+    public func discardClaudeTools() {
+        guard let listing = claudeSelection?.listing else { return }
+        claudeSelection = makeClaudeSelection(listing)
+    }
+
+    /// "Use default" makes both lists unset.
+    public func resetClaudeTools() {
+        draft.clearClaudeMcpServers()
+        draft.clearClaudeTools()
+        guard let listing = claudeSelection?.listing else { return }
+        claudeSelection = makeClaudeSelection(listing)
+    }
+
+    /// Stores a list only when the operator changed it in the checklist: an untouched list stays
+    /// what it was, an unset list stays unset, and a stored list keeps its names byte for byte.
+    public func confirmClaudeTools() async -> Bool {
+        guard let selection = claudeSelection else { return true }
+        let servers = selection.serversToSend
+        let tools = selection.toolsToSend
+        if let servers { draft.claudeMcpServers = .with { $0.items = servers } }
+        if let tools { draft.claudeTools = .with { $0.items = tools } }
+        if servers != nil || tools != nil {
+            claudeSelection = makeClaudeSelection(selection.listing)
+        }
+        return true
     }
 }
 

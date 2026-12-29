@@ -152,10 +152,11 @@ private func defaults() -> UserDefaults { UserDefaults(suiteName: "fork.\(UUID()
         #expect(fundi.kind == "fundi" && !fundi.hasClaudeMcpServers && !fundi.hasClaudeTools)
     }
 
-    @Test func aClaudeTargetKeepsAbsentAndEmptyClaudeListsApart() {
+    @Test func aClaudeTargetTurnsAbsentSourceListsIntoAllAndKeepsEmptyEmpty() {
         let absent = AgentFork.request(
             source: source(), model: "m", name: "", replaces: false, kind: "claude")
-        #expect(!absent.hasClaudeMcpServers && !absent.hasClaudeTools)
+        #expect(absent.hasClaudeMcpServers && absent.claudeMcpServers.items == ["all"])
+        #expect(absent.hasClaudeTools && absent.claudeTools.items == ["all"])
 
         let none = AgentFork.request(
             source: source {

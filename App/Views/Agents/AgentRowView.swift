@@ -73,6 +73,11 @@ private struct AgentRowContent: View {
     let hiddenCount: Int
     let shortcut: Int?
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var width: CGFloat = 0
+
+    /// The sidebar's narrowest column leaves less than this for a row's content, where both
+    /// context indicators would crowd the title.
+    private static let narrowWidth: CGFloat = 240
 
     private var lineLimit: Int { typeSize.isAccessibilitySize ? 3 : 1 }
 
@@ -91,6 +96,7 @@ private struct AgentRowContent: View {
     }
 
     var body: some View {
+        let context = AgentRowContext.shown(for: agent, narrow: width < Self.narrowWidth)
         HStack(alignment: .top, spacing: 8) {
             Group {
                 if AgentRowText.isWorking(agent) {
@@ -129,16 +135,21 @@ private struct AgentRowContent: View {
                                 .accessibilityLabel("Command \(shortcut)")
                         }
                     #endif
-                    if let context = ContextUsage(agent), context.level != .normal,
-                        !AgentRowText.isExited(agent)
-                    {
-                        Text("\(context.label)%")
+                    if let warning = context.overheadWarning {
+                        Image(systemName: AgentRowContext.overheadSymbol)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .accessibilityLabel(warning)
+                            .help(warning)
+                    }
+                    if let level = context.level, let usage = ContextUsage(agent) {
+                        Text("\(usage.label)%")
                             .font(.caption)
                             .fontWeight(.semibold)
-                            .foregroundStyle(context.level.tint)
+                            .foregroundStyle(level.tint)
                             .monospacedDigit()
-                            .accessibilityLabel(context.spoken)
-                            .help(context.spoken)
+                            .accessibilityLabel(usage.spoken)
+                            .help(usage.spoken)
                     }
                     if let cost = AgentRowText.costText(agent.costUSD) {
                         Text(cost)
@@ -165,5 +176,10 @@ private struct AgentRowContent: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
+        .onGeometryChange(for: CGFloat.self) { geometry in
+            geometry.size.width
+        } action: { measured in
+            width = measured
+        }
     }
 }

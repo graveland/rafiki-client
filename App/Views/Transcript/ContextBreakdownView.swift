@@ -34,8 +34,23 @@ struct ContextBreakdownView: View {
                 .font(.callout)
                 .foregroundStyle(.orange)
             }
-            section("Overhead", parts: breakdown.overhead)
-            section("Conversation", parts: breakdown.conversation)
+            if breakdown.freeSpaceText != nil || breakdown.warningLine != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let free = breakdown.freeSpaceText {
+                        Text("Free  \(free)")
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    if let warningLine = breakdown.warningLine {
+                        Text(warningLine)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .font(.callout)
+            }
+            section("Overhead", parts: breakdown.overhead, total: breakdown.overheadTotalText)
+            section("Conversation", parts: breakdown.conversation, total: nil)
             if !breakdown.largest.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Largest items").font(.subheadline.weight(.semibold))
@@ -51,10 +66,21 @@ struct ContextBreakdownView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private func section(_ title: String, parts: [ContextBreakdown.Part]) -> some View {
+    @ViewBuilder private func section(
+        _ title: String, parts: [ContextBreakdown.Part], total: String?
+    ) -> some View {
         if !parts.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(.subheadline.weight(.semibold))
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(title).font(.subheadline.weight(.semibold))
+                    if let total {
+                        Text(total)
+                            .font(.callout)
+                            .monospacedDigit()
+                            .foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
                 ForEach(parts) { part in
                     if part.items.isEmpty {
                         PartRow(part: part)

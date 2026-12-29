@@ -26,6 +26,7 @@ struct TranscriptHostView: View {
                     failure: agent.flatMap { AgentRowText.failure(for: $0) },
                     resumesAt: agent.flatMap { RateLimitPause.resumeAt(for: $0) },
                     waiting: agent.flatMap { waiting(for: $0, in: session, transcript: transcript) },
+                    tasks: agent.flatMap { tasks(of: $0, in: session) },
                     context: agent.flatMap(context(for:)),
                     onResume: {
                         if let agent {
@@ -64,6 +65,12 @@ struct TranscriptHostView: View {
         #endif
         .task(id: openKey) {
             await openTranscript()
+        }
+        .task(id: "\(openKey)/tasks") {
+            if let own = taskScope(childID) { await model.session?.tasks.showList(own) }
+        }
+        .task(id: "\(openKey)/\(parentID ?? "")") {
+            if let parent = parentID.flatMap(taskScope) { await model.session?.tasks.showList(parent) }
         }
         .task(id: contextKey) {
             await model.session?.agents.loadContext(childID)
@@ -138,6 +145,23 @@ struct TranscriptHostView: View {
         return AgentRowText.waiting(for: agent, busy: busy, jobs: work.count).map {
             Waiting(text: $0, work: work, agents: busy, open: open, openAgent: model.selectAgent)
         }
+    }
+
+    private var parentID: String? { model.session?.agents.tree.agent(childID)?.parentID }
+
+    /// A side conversation has no list, and its ID is no name for one.
+    private func taskScope(_ id: String) -> String? {
+        id.contains(":") ? nil : TaskLedger.scope(ofAgent: id)
+    }
+
+    private func tasks(of agent: Agent, in session: ServerSession) -> ConversationTasks? {
+        guard let scope = taskScope(agent.id) else { return nil }
+        let parent = agent.parentID.flatMap(taskScope).flatMap { session.tasks.lists[$0] }
+        return ConversationTasks(
+            own: session.tasks.lists[scope], parent: parent,
+            parentTitle: agent.parentID.flatMap { session.agents.tree.agent($0)?.title } ?? "",
+            given: parent?.task(givenTo: agent.id)?.handle, people: session.taskPeople,
+            openAgent: { model.selectAgent($0) })
     }
 
     private func context(for agent: Agent) -> ContextInfo? {

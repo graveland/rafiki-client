@@ -3,6 +3,12 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.9.25-7
+
+- **Tasks in the conversation:** while an agent has open tasks, a line above the message box says how far it is and what goes on now. A click shows the list: who works on each task, what it waits for, and what waits for it. A flag marks a task that is still open although its agent has stopped. The conversation of a subagent shows the task it was started for.
+- **All tasks:** "Tasks" in the View menu on the Mac and in the menu on the phone lists the tasks of projects and running agents, and below them the old lists. Search the text of every task, or show only those that are ready to start, waiting, in progress or in need of attention.
+- **iPad:** the list of what an agent waits for opens above its line. It opened below, partly off the screen.
+
 ## 0.9.25-6
 
 - **New agent:** the form asks for a model where the server has no default one. It offered "Default" before, and the server then refused the agent.

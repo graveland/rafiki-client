@@ -16,6 +16,8 @@
         private enum Route: Hashable {
             case forYou
             case search
+            case tasks
+            case taskList(TaskTarget)
             case conversation(ConversationTarget)
             case approvals
             case memories
@@ -54,6 +56,8 @@
                     switch route {
                     case .forYou: shellContent { forYouContent }
                     case .search: shellContent { searchContent }
+                    case .tasks: shellContent { tasksContent }
+                    case .taskList(let target): shellContent { taskListContent(target) }
                     case .conversation(let target): shellContent { conversationContent(target) }
                     case .approvals: shellContent { approvalsContent }
                     case .memories: shellContent { memoriesContent }
@@ -124,6 +128,8 @@
                     Toggle("Hide exited agents", isOn: $model.hidesExited)
                     Divider()
                     Button("Search") { pushed = [.search] }
+                        .disabled(model.session == nil)
+                    Button("Tasks") { pushed = [.tasks] }
                         .disabled(model.session == nil)
                     Button("For you") { pushed = [.forYou] }
                         .disabled(model.session == nil)
@@ -198,6 +204,19 @@
                 ConversationReaderView(
                     client: session.client, target: target, model: model,
                     onOpenAgent: { model.selectAgent($0) }, onFork: { model.presentFork($0) })
+            }
+        }
+
+        @ViewBuilder private var tasksContent: some View {
+            if let session = model.session {
+                TasksView(session: session) { pushed.append(.taskList($0)) }
+                    .id(session.server.id)
+            }
+        }
+
+        @ViewBuilder private func taskListContent(_ target: TaskTarget) -> some View {
+            if let session = model.session {
+                TaskListPage(session: session, target: target) { model.selectAgent($0) }
             }
         }
 

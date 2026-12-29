@@ -13,6 +13,18 @@ struct Waiting {
     fileprivate var hasDetails: Bool { !work.isEmpty || !agents.isEmpty }
 }
 
+extension Edge {
+    /// Opens a popover above a line at the bottom of the window. macOS takes the edge of the line, iOS
+    /// the edge of the popover that has the arrow.
+    static var aboveLine: Edge {
+        #if os(macOS)
+            .top
+        #else
+            .bottom
+        #endif
+    }
+}
+
 /// The line above the message box for a waiting agent. A click shows what it waits for.
 struct WaitingLine: View {
     let waiting: Waiting
@@ -29,7 +41,7 @@ struct WaitingLine: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .popover(isPresented: $showsDetails, arrowEdge: .top) {
+            .popover(isPresented: $showsDetails, arrowEdge: .aboveLine) {
                 WaitingDetails(
                     waiting: waiting,
                     onShowCall: { id in

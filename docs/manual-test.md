@@ -117,6 +117,14 @@ is an action and what should happen.
   another one and back: the text is still there and an orange dot marks the row until it is saved.
   Change the same memory with `rafiki memory put` before saving: the save is refused and the text
   stays. Make, rename, delete and restore a memory, and search for a word in one.
+- Give an agent tasks with dependencies and start subagents for some of them: the line above the message
+  box counts the finished ones and changes by itself. The list behind it names the subagents and their
+  state, a number after "Waits for" goes to that task, and finished tasks are folded. Let a subagent end
+  without changing its task: the task gets a flag. The subagent's own line names its task and opens the
+  list of its parent.
+- Tasks, in the View menu on the Mac and in the menu on the phone: projects and running agents with
+  open tasks first, old lists folded, with the names of closed agents. Search for a word of a finished
+  task, and try each filter.
 - Secrets, in the View menu on the Mac: make one with two fields, one of them not hidden, and type the
   values. The list says when a field has no value. Edit it: the values are not shown, an empty field
   keeps the stored one. A value under 8 bytes cannot be saved while it is hidden.

@@ -18,13 +18,15 @@ struct TranscriptView: View {
     let failure: String?
     let resumesAt: Date?
     let waiting: Waiting?
+    let tasks: ConversationTasks?
     let context: ContextInfo?
     let onResume: () -> Void
 
     init(
         session: TranscriptSession, composer: Composer, isOnline: Bool,
         isExited: Bool, isWorking: Bool, isCompacting: Bool, isReadOnly: Bool, failure: String?,
-        resumesAt: Date?, waiting: Waiting?, context: ContextInfo?, onResume: @escaping () -> Void
+        resumesAt: Date?, waiting: Waiting?, tasks: ConversationTasks?, context: ContextInfo?,
+        onResume: @escaping () -> Void
     ) {
         self.session = session
         self.composer = composer
@@ -36,6 +38,7 @@ struct TranscriptView: View {
         self.failure = failure
         self.resumesAt = resumesAt
         self.waiting = waiting
+        self.tasks = tasks
         self.context = context
         self.onResume = onResume
     }
@@ -60,7 +63,8 @@ struct TranscriptView: View {
             resumesAt: resumesAt,
             waiting: waiting,
             context: context,
-            onResume: onResume)
+            onResume: onResume,
+            tasks: tasks)
     }
 }
 
@@ -106,6 +110,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
     var loadNewer: (() async -> Void)?
     /// Starts a new agent that continues from a row. Rows that can offer it do when it is set.
     var onFork: ((String) -> Void)?
+    var tasks: ConversationTasks?
 
     @State private var following = true
     @State private var window = TranscriptWindow()
@@ -268,6 +273,7 @@ struct TranscriptScreen<Block: TranscriptRowContent>: View {
                     }
                 }
             }
+            if let tasks, let line = tasks.line { TaskLine(text: line, tasks: tasks) }
             if isWorking, isOnline { ActivityLine(text: activity) }
             if let waiting, isOnline {
                 WaitingLine(waiting: waiting) { callID in

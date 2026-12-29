@@ -47,6 +47,9 @@
                     model.searchRequests += 1
                 }
                 .keyboardShortcut("f", modifiers: [.command, .shift])
+                Button("Tasks") {
+                    openLibrary(.tasks)
+                }
                 Button("Memory") {
                     openLibrary(.memory)
                 }

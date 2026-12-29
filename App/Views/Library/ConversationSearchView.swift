@@ -300,7 +300,7 @@ private struct ConversationRowLabel: View {
 }
 
 /// The time for today, else the day.
-private struct ConversationDate: View {
+struct ConversationDate: View {
     let date: Date
 
     var body: some View {

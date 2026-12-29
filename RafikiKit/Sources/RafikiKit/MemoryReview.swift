@@ -31,6 +31,10 @@ public final class MemoryReview {
     /// Called when the list was read or changed, with the proposals that an agent has just made.
     public var onChange: (([Rafiki_V1_PendingMemory]) -> Void)?
 
+    /// Called with the path of a task that changed, which the same stream tells of, and with nil
+    /// when the stream is opened: what changed before that is not told.
+    var onTaskChange: ((String?) -> Void)?
+
     /// A proposal older than this was not just made. It waited while the app was not running.
     static let maxAge: TimeInterval = 10 * 60
 
@@ -52,12 +56,14 @@ public final class MemoryReview {
         watch = Task { [weak self] in
             var backoff = Backoff(initial: .seconds(1), max: .seconds(60))
             while !Task.isCancelled {
+                self?.onTaskChange?(nil)
                 await self?.load()
                 do {
                     for try await item in MemoryCalls.changes(client) {
                         guard case .message(let change) = item else { continue }
                         backoff.reset()
                         if change.op == "proposal" { await self?.load() }
+                        if change.kind == "task" { self?.onTaskChange?(change.path) }
                     }
                 } catch let error as RafikiError where error.kind == .idle {
                     // Nothing changes for hours. Opening again finds out whether the server is

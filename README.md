@@ -11,6 +11,8 @@ own machines. The app is a window onto your rafiki server: it does nothing witho
   the phone, and get told when an agent finished, failed, or wants you to know something.
 - Start agents from presets, change their model or budget, clone and compact them.
 - See what a waiting agent waits for, how full its context is, and your Claude usage limits.
+- See the tasks of an agent beside its conversation, and search those of every
+  agent and project: who works on them and what they wait for.
 - Search every conversation the server keeps, also those of closed agents, and
   fork one to continue it with a new agent.
 - Approve or reject the changes agents propose to your standing instructions, and on the Mac and iPad

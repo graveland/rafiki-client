@@ -22,6 +22,7 @@ public final class ServerSession {
     public let actions: AgentActions
     public let memory: MemoryReview
     public let notices: NoticeStore
+    public let tasks: TaskStore
     /// Empty on a phone, which looks after itself.
     public let phones: LostPhones
     public let memories: MemoryBrowser
@@ -87,12 +88,16 @@ public final class ServerSession {
         self.actions = AgentActions(client: client, agents: agents)
         self.memory = MemoryReview(client: client)
         self.notices = NoticeStore(client: client)
+        self.tasks = TaskStore(client: client)
         self.phones = LostPhones(client: client)
         self.memories = MemoryBrowser(client: client)
         self.problem = nil
         self.cachedAt = dates.min()
         self.savedAgents = cachedAgents?.value
         self.savedQuestions = questions.questions
+        memory.onTaskChange = { [weak tasks] path in
+            if let path { tasks?.taskChanged(path) } else { tasks?.connectionOpened() }
+        }
         startPathWatch()
     }
 
@@ -131,6 +136,7 @@ public final class ServerSession {
         questions.stop()
         memory.stop()
         notices.stop()
+        tasks.stop()
         phones.stop()
         for transcript in transcripts.values {
             transcript.stop()
@@ -160,6 +166,7 @@ public final class ServerSession {
         questions.stop()
         memory.stop()
         notices.stop()
+        tasks.stop()
         phones.stop()
         for transcript in transcripts.values {
             transcript.stop()
@@ -226,6 +233,11 @@ public final class ServerSession {
         armSaveObservation()
     }
 
+    /// The agents as the task lists need them.
+    public var taskPeople: TaskPeople {
+        TaskPeople(tree: agents.tree, isComplete: agents.state == .live)
+    }
+
     // MARK: - Running
 
     private func beginResume() {
@@ -278,6 +290,7 @@ public final class ServerSession {
         questions.stop()
         memory.stop()
         notices.stop()
+        tasks.stop()
         phones.stop()
         for transcript in transcripts.values {
             transcript.stop()

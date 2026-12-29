@@ -4,13 +4,14 @@
 
     /// A part of the library window.
     enum LibrarySection: String, CaseIterable, Identifiable {
-        case search, memory, approvals, presets, secrets
+        case search, tasks, memory, approvals, presets, secrets
 
         var id: Self { self }
 
         var title: String {
             switch self {
             case .search: "Search"
+            case .tasks: "Tasks"
             case .memory: "Memory"
             case .approvals: "Memory approvals"
             case .presets: "Presets"
@@ -21,6 +22,7 @@
         var symbol: String {
             switch self {
             case .search: "magnifyingglass"
+            case .tasks: "checklist"
             case .memory: "brain"
             case .approvals: "checkmark.seal"
             case .presets: "square.stack.3d.up"
@@ -56,6 +58,7 @@
                             ConversationSearchView(
                                 model: model, client: session.client, onOpenAgent: openAgent,
                                 onFork: { model.presentFork($0) })
+                        case .tasks: TasksView(session: session, onOpenAgent: openAgent)
                         case .memory: MemoryView(model: model, session: session)
                         case .approvals:
                             MemoryReviewView(

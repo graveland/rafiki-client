@@ -206,93 +206,39 @@ struct ClaudeToolsView: View {
         }
     }
 
-    @ViewBuilder private func serverRow(_ server: ClaudeToolSelection.Server) -> some View {
-        let box = CheckBox(state: server.state, label: serverLabel(server)) {
+    private func serverRow(_ server: ClaudeToolSelection.Server) -> some View {
+        let toggle: () -> Void = {
             form.claudeSelection?.switchServer(server.name, chosen: server.state != .on)
         }
-        if server.tools.isEmpty {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                box
-                serverTitle(server)
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 7)
-        } else {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                box
-                DisclosureGroup(isExpanded: expansion(server.name)) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(server.tools) { tool in
-                            toolRow(tool, ofServer: server.name)
-                        }
-                    }
-                    .padding(.top, 6)
-                } label: {
+        return Group {
+            if server.tools.isEmpty {
+                CheckRow(state: server.state, label: serverLabel(server), action: toggle) {
                     serverTitle(server)
                 }
-            }
-            .padding(.horizontal)
-            .padding(.vertical, 7)
-        }
-    }
-
-    private func toolRow(_ tool: ClaudeToolSelection.Tool, ofServer server: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            CheckBox(state: tool.isChosen ? .on : .off, label: toolLabel(tool)) {
-                form.claudeSelection?.switchTool(tool.name, ofServer: server, chosen: !tool.isChosen)
-            }
-            Text(tool.name).font(.callout).lineLimit(1)
-            Spacer(minLength: 8)
-            if tool.isHere {
-                Text(tool.sizeText).font(.caption).monospacedDigit().foregroundStyle(.secondary)
             } else {
-                Text("not here").font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    @ViewBuilder private func builtinsRow(
-        _ selection: ClaudeToolSelection, tools: [ClaudeToolSelection.Tool]
-    ) -> some View {
-        let box = CheckBox(
-            state: selection.builtinsState, label: builtinsLabel(selection)
-        ) {
-            form.claudeSelection?.switchBuiltins(selection.builtinsState != .on)
-        }
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            box
-            DisclosureGroup(isExpanded: builtinsExpansion) {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(tools) { tool in
-                        builtinRow(tool)
+                CheckGroup(
+                    state: server.state, label: serverLabel(server), title: server.title,
+                    isExpanded: expansion(server.name), action: toggle
+                ) {
+                    serverTitle(server)
+                } content: {
+                    ForEach(server.tools) { tool in
+                        toolRow(tool) {
+                            form.claudeSelection?.switchTool(
+                                tool.name, ofServer: server.name, chosen: !tool.isChosen)
+                        }
                     }
                 }
-                .padding(.top, 6)
-            } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text("Built-in tools").font(.body).lineLimit(1)
-                    Spacer(minLength: 8)
-                    Text(countText(selection.chosenBuiltinCount, selection.builtinCount))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                    Text(ClaudeToolSelection.sizeText(selection.builtinBytes))
-                        .font(.caption)
-                        .monospacedDigit()
-                        .foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(.horizontal)
         .padding(.vertical, 7)
     }
 
-    private func builtinRow(_ tool: ClaudeToolSelection.Tool) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            CheckBox(state: tool.isChosen ? .on : .off, label: toolLabel(tool)) {
-                form.claudeSelection?.switchBuiltin(tool.name, chosen: !tool.isChosen)
-            }
+    private func toolRow(
+        _ tool: ClaudeToolSelection.Tool, action: @escaping () -> Void
+    ) -> some View {
+        CheckRow(state: tool.isChosen ? .on : .off, label: toolLabel(tool), action: action) {
             Text(tool.name).font(.callout).lineLimit(1)
             Spacer(minLength: 8)
             if tool.isHere {
@@ -301,6 +247,36 @@ struct ClaudeToolsView: View {
                 Text("not here").font(.caption).foregroundStyle(.secondary)
             }
         }
+    }
+
+    private func builtinsRow(
+        _ selection: ClaudeToolSelection, tools: [ClaudeToolSelection.Tool]
+    ) -> some View {
+        CheckGroup(
+            state: selection.builtinsState, label: builtinsLabel(selection),
+            title: "Built-in tools", isExpanded: builtinsExpansion
+        ) {
+            form.claudeSelection?.switchBuiltins(selection.builtinsState != .on)
+        } header: {
+            Text("Built-in tools").font(.body).lineLimit(1)
+            Spacer(minLength: 8)
+            Text(countText(selection.chosenBuiltinCount, selection.builtinCount))
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+            Text(ClaudeToolSelection.sizeText(selection.builtinBytes))
+                .font(.caption)
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+        } content: {
+            ForEach(tools) { tool in
+                toolRow(tool) {
+                    form.claudeSelection?.switchBuiltin(tool.name, chosen: !tool.isChosen)
+                }
+            }
+        }
+        .padding(.horizontal)
+        .padding(.vertical, 7)
     }
 
     private func serverTitle(_ server: ClaudeToolSelection.Server) -> some View {
@@ -453,20 +429,81 @@ struct ClaudeToolsView: View {
     }
 }
 
-/// A checkbox that draws all, some or none of a group's tools.
-private struct CheckBox: View {
+/// A row that is one checkbox: a click anywhere on it switches it.
+private struct CheckRow<Label: View>: View {
     let state: ClaudeToolSelection.State
     let label: String
     let action: () -> Void
+    @ViewBuilder let content: Label
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.body)
-                .foregroundStyle(state == .off ? Color.secondary : Color.accentColor)
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                CheckMark(state: state)
+                content
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
+    }
+}
+
+/// A checkbox with a row beside it that opens its tools.
+///
+/// Not a DisclosureGroup: on macOS that takes the clicks on a control to its left.
+private struct CheckGroup<Header: View, Content: View>: View {
+    let state: ClaudeToolSelection.State
+    let label: String
+    let title: String
+    @Binding var isExpanded: Bool
+    let action: () -> Void
+    @ViewBuilder let header: Header
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Button(action: action) {
+                    CheckMark(state: state).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(label)
+                Button {
+                    isExpanded.toggle()
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                        header
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Tools of \(title)")
+                .accessibilityValue(isExpanded ? "expanded" : "collapsed")
+            }
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 6) { content }
+                    .padding(.leading, 40)
+            }
+        }
+    }
+}
+
+/// The mark of a checkbox: all, some or none of a group's tools.
+private struct CheckMark: View {
+    let state: ClaudeToolSelection.State
+
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.body)
+            .foregroundStyle(state == .off ? Color.secondary : Color.accentColor)
+            .accessibilityHidden(true)
     }
 
     private var symbol: String {

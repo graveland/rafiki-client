@@ -143,6 +143,96 @@ private struct Broken: LocalizedError {
         #expect(partOfBoth.serverEntries == ["linear/list"])
     }
 
+    @Test func twinWholeAndPartialEntriesNameEachServer() {
+        let shared = ClaudeToolListing(
+            servers: [
+                server("claude_ai_Linear", short: "linear", tools: [tool("list"), tool("create")]),
+                server("plugin_linear_linear", short: "linear", tools: [tool("list"), tool("create")]),
+            ],
+            builtins: [])
+        let twinWhole = ClaudeToolSelection(
+            listing: shared, servers: ["claude_ai_Linear", "plugin_linear_linear/list"], tools: nil)
+        #expect(twinWhole.servers.map(\.state) == [.on, .some])
+        #expect(twinWhole.serverEntries == ["claude_ai_Linear", "plugin_linear_linear/list"])
+
+        let mineWhole = ClaudeToolSelection(
+            listing: shared, servers: ["claude_ai_Linear/list", "plugin_linear_linear"], tools: nil)
+        #expect(mineWhole.servers.map(\.state) == [.some, .on])
+        #expect(mineWhole.serverEntries == ["claude_ai_Linear/list", "plugin_linear_linear"])
+
+        let different = ClaudeToolSelection(
+            listing: shared, servers: ["claude_ai_Linear/list", "plugin_linear_linear/create"],
+            tools: nil)
+        #expect(different.servers.map(\.state) == [.some, .some])
+        #expect(different.serverEntries == ["claude_ai_Linear/list", "plugin_linear_linear/create"])
+
+        let alike = ClaudeToolSelection(listing: shared, servers: ["linear/list"], tools: nil)
+        #expect(alike.servers.map(\.state) == [.some, .some])
+        #expect(alike.serverEntries == ["linear/list"])
+    }
+
+    @Test func anExactServerNameWinsOverAShortName() {
+        let twin = ClaudeToolListing(
+            servers: [
+                server("linear", short: "linear", tools: [tool("list"), tool("create")]),
+                server("claude_ai_Linear", short: "linear", tools: [tool("list"), tool("create")]),
+            ],
+            builtins: [])
+
+        // `linear` is the config server's exact name, so it names that server alone.
+        let exact = ClaudeToolSelection(listing: twin, servers: ["linear"], tools: nil)
+        #expect(exact.servers.map(\.state) == [.on, .off])
+        #expect(exact.serverEntries == ["linear"])
+
+        let exactPartial = ClaudeToolSelection(listing: twin, servers: ["linear/list"], tools: nil)
+        #expect(exactPartial.servers.map(\.state) == [.some, .off])
+        #expect(exactPartial.serverEntries == ["linear/list"])
+
+        // The connector alone is named in full.
+        let connector = ClaudeToolSelection(
+            listing: twin, servers: ["claude_ai_Linear"], tools: nil)
+        #expect(connector.servers.map(\.state) == [.off, .on])
+        #expect(connector.serverEntries == ["claude_ai_Linear"])
+
+        let connectorPartial = ClaudeToolSelection(
+            listing: twin, servers: ["claude_ai_Linear/list"], tools: nil)
+        #expect(connectorPartial.servers.map(\.state) == [.off, .some])
+        #expect(connectorPartial.serverEntries == ["claude_ai_Linear/list"])
+
+        // Both whole are named in full, because `linear` alone names only the config server.
+        let both = ClaudeToolSelection(
+            listing: twin, servers: ["linear", "claude_ai_Linear"], tools: nil)
+        #expect(both.servers.map(\.state) == [.on, .on])
+        #expect(both.serverEntries == ["linear", "claude_ai_Linear"])
+
+        var bothWhole = ClaudeToolSelection(listing: twin, servers: [], tools: nil)
+        bothWhole.switchServer("linear", chosen: true)
+        bothWhole.switchServer("claude_ai_Linear", chosen: true)
+        #expect(bothWhole.serverEntries == ["linear", "claude_ai_Linear"])
+
+        // Both partial alike are named in full for the same reason.
+        let bothPartial = ClaudeToolSelection(
+            listing: twin, servers: ["linear/list", "claude_ai_Linear/list"], tools: nil)
+        #expect(bothPartial.servers.map(\.state) == [.some, .some])
+        #expect(bothPartial.serverEntries == ["linear/list", "claude_ai_Linear/list"])
+
+        var toggled = ClaudeToolSelection(listing: twin, servers: [], tools: nil)
+        toggled.switchTool("list", ofServer: "linear", chosen: true)
+        toggled.switchTool("list", ofServer: "claude_ai_Linear", chosen: true)
+        #expect(toggled.serverEntries == ["linear/list", "claude_ai_Linear/list"])
+
+        // A whole twin with a partial server names each in full.
+        let configWhole = ClaudeToolSelection(
+            listing: twin, servers: ["linear", "claude_ai_Linear/list"], tools: nil)
+        #expect(configWhole.servers.map(\.state) == [.on, .some])
+        #expect(configWhole.serverEntries == ["linear", "claude_ai_Linear/list"])
+
+        let connectorWhole = ClaudeToolSelection(
+            listing: twin, servers: ["claude_ai_Linear", "linear/list"], tools: nil)
+        #expect(connectorWhole.servers.map(\.state) == [.some, .on])
+        #expect(connectorWhole.serverEntries == ["linear/list", "claude_ai_Linear"])
+    }
+
     @Test func aStoredNameTheListingLacksIsKeptAndMarked() {
         let selection = ClaudeToolSelection(
             listing: listing,
@@ -247,6 +337,63 @@ private struct Broken: LocalizedError {
         toolsOnly.updateListing(grown)
         #expect(toolsOnly.servers.first { $0.name == "fresh" }?.state == .on)
         #expect(toolsOnly.serversToSend == nil && toolsOnly.toolsToSend == nil)
+    }
+
+    @Test func aBoxToggledWhileASaveIsInFlightStaysUnsaved() {
+        var selection = ClaudeToolSelection(listing: listing, servers: nil, tools: nil)
+        selection.switchBuiltin("Bash", chosen: false)
+        let sent = selection.toolsToSend
+        #expect(sent == ["Skill", "WebSearch"])
+        // The operator unchecks another box while the request is in flight.
+        selection.switchBuiltin("WebSearch", chosen: false)
+        selection.markSaved(servers: nil, tools: sent)
+        #expect(selection.toolsToSend == ["Skill"])
+        #expect(selection.builtins.first { $0.name == "WebSearch" }?.isChosen == false)
+        // What the agent holds is the list that was sent.
+        selection.reset()
+        #expect(selection.toolsToSend == nil)
+        #expect(selection.builtins.first { $0.name == "WebSearch" }?.isChosen == true)
+        #expect(selection.builtins.first { $0.name == "Bash" }?.isChosen == false)
+    }
+
+    @Test func aDiscardedChoiceGoesBackToWhatTheAgentHolds() {
+        var selection = ClaudeToolSelection(
+            listing: listing, servers: ["claude_docs"], tools: ["Skill"])
+        selection.switchServer("claude_ai_Linear", chosen: true)
+        selection.switchBuiltin("Bash", chosen: true)
+        #expect(selection.serversToSend == ["claude_docs", "linear"])
+        #expect(selection.toolsToSend == ["Skill", "Bash"])
+        selection.reset()
+        #expect(selection.serversToSend == nil && selection.toolsToSend == nil)
+        #expect(selection.servers.first { $0.name == "claude_ai_Linear" }?.state == .off)
+        #expect(selection.builtins.first { $0.name == "Bash" }?.isChosen == false)
+        // A newer listing after a reset keeps the stored choice.
+        selection.updateListing(listing)
+        #expect(selection.serversToSend == nil && selection.toolsToSend == nil)
+    }
+
+    @Test func aBreakdownToolsGroupIsClaudesOwnWhenTheListingHasIt() {
+        let own = ClaudeToolListing(
+            servers: [server("claude_ai_Linear", short: "linear", tools: [tool("list")])],
+            builtins: [tool("Skill")])
+        #expect(own.ownsToolsGroup(kind: "tools", name: "claude_ai_Linear"))
+        #expect(!own.ownsToolsGroup(kind: "tools", name: "rafiki"))
+        #expect(!own.ownsToolsGroup(kind: "tools", name: "linear"))
+        #expect(!own.ownsToolsGroup(kind: "skills", name: "claude_ai_Linear"))
+    }
+
+    @Test func theMachineIsTheAgentsOneStoredExecutorElseTheOnlyListedOne() {
+        let names = ["e1": "greyshift", "e2": "studio"]
+        #expect(ClaudeToolMachine.name(executors: ["e1"], names: names) == "greyshift")
+        #expect(ClaudeToolMachine.name(executors: ["e9"], names: names) == "e9")
+        #expect(ClaudeToolMachine.name(executors: ["all"], names: names) == nil)
+        #expect(ClaudeToolMachine.name(executors: ["e1", "e2"], names: names) == nil)
+        #expect(ClaudeToolMachine.name(executors: nil, names: names) == nil)
+        #expect(ClaudeToolMachine.name(executors: [], names: names) == nil)
+        #expect(ClaudeToolMachine.name(executors: nil, names: ["e1": "greyshift"]) == "greyshift")
+        #expect(ClaudeToolMachine.name(executors: ["all"], names: ["e1": "greyshift"]) == "greyshift")
+        #expect(ClaudeToolMachine.label(executors: nil, names: names) == "the machine")
+        #expect(ClaudeToolMachine.label(executors: ["e1"], names: names) == "greyshift")
     }
 
     @Test func nothingChangedSendsNothing() {

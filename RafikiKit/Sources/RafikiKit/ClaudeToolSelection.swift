@@ -61,6 +61,12 @@ public struct ClaudeToolListing: Equatable, Sendable {
         builtins = response.builtins.map { Tool(name: $0.name, bytes: $0.bytes) }
         listedAt = response.hasListedAt ? response.listedAt.date : nil
     }
+
+    /// Whether a context breakdown tools group is one of Claude Code's own servers: the group is
+    /// a tools group and its name is a server this listing has.
+    public func ownsToolsGroup(kind: String, name: String) -> Bool {
+        kind == "tools" && servers.contains { $0.name == name }
+    }
 }
 
 /// One claude child's choice of Claude Code's own MCP servers and built-in tools, edited against
@@ -409,15 +415,34 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         return entries == baselineTools ? nil : entries
     }
 
+    /// Takes `servers` and `tools` as what the agent holds, after a save took them: a list that
+    /// was sent becomes the stored and baseline list, and nil leaves one that did not change.
+    /// The choice itself is untouched, so a box toggled while the save was in flight stays
+    /// unsaved.
+    public mutating func markSaved(servers: [String]?, tools: [String]?) {
+        if let servers {
+            storedServers = servers
+            baselineServers = servers
+        }
+        if let tools {
+            storedTools = tools
+            baselineTools = tools
+        }
+    }
+
     /// Takes the current choice as what the agent holds, after a save took it. A list that
     /// changed is now the explicit entries the save sent; one that did not stays as it was.
     public mutating func markSaved() {
         let servers = makeServerEntries()
         let tools = makeToolEntries()
-        if servers != baselineServers { storedServers = servers }
-        if tools != baselineTools { storedTools = tools }
-        baselineServers = servers
-        baselineTools = tools
+        markSaved(
+            servers: servers != baselineServers ? servers : nil,
+            tools: tools != baselineTools ? tools : nil)
+    }
+
+    /// Drops a staged change: the choice goes back to the lists the agent holds.
+    public mutating func reset() {
+        self = ClaudeToolSelection(listing: listing, servers: storedServers, tools: storedTools)
     }
 
     // MARK: - Summaries
@@ -481,7 +506,7 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         let parts = entry.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false)
         let serverPart = String(parts[0])
         let toolPart = parts.count == 2 ? String(parts[1]) : nil
-        let matched = listing.servers.filter { Self.matches(serverPart, $0) }
+        let matched = Self.matches(serverPart, in: listing)
         guard !matched.isEmpty else {
             missingServers.append(Missing(name: entry, isChosen: true))
             return
@@ -507,11 +532,16 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         }
     }
 
-    /// A stored entry names a server by its exact name or by its short name, ignoring case.
-    private static func matches(_ entry: String, _ server: ClaudeToolListing.Server) -> Bool {
-        if entry == server.name { return true }
-        let short = server.shortName
-        return !short.isEmpty && entry.lowercased() == short.lowercased()
+    /// The listed servers an entry's server part names: the server whose exact name it is, when
+    /// any, and otherwise every server whose short name it is, ignoring case. An exact name wins
+    /// over a short name, so a server named like another's short name is named alone.
+    private static func matches(
+        _ part: String, in listing: ClaudeToolListing
+    ) -> [ClaudeToolListing.Server] {
+        let exact = listing.servers.filter { $0.name == part }
+        if !exact.isEmpty { return exact }
+        let lower = part.lowercased()
+        return listing.servers.filter { !$0.shortName.isEmpty && $0.shortName.lowercased() == lower }
     }
 
     private static func normalized(_ choice: Choice, tools: [String]) -> Choice {
@@ -562,13 +592,19 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         for (index, server) in listing.servers.enumerated() {
             let choice = choices[server.name] ?? .off
             guard Self.state(of: choice) != .off else { continue }
+            let short = shorts[index]
             var same = true
             for (peer, other) in listing.servers.enumerated() where peer != index {
-                if shorts[peer] == shorts[index], (choices[other.name] ?? .off) != choice {
+                if shorts[peer] == short, (choices[other.name] ?? .off) != choice {
                     same = false
                 }
             }
-            let name = same ? shorts[index] : server.name
+            // A short name that is also a server's exact name would select that server alone,
+            // so every sharing server is named in full.
+            let collides = listing.servers.indices.contains {
+                shorts[$0] == short && listing.servers[$0].name == short
+            }
+            let name = same && !collides ? short : server.name
             switch choice {
             case .all:
                 add(name)
@@ -599,6 +635,30 @@ public struct ClaudeToolSelection: Equatable, Sendable {
             add(missing.name)
         }
         return out
+    }
+}
+
+/// The machine a claude child's listing is asked of, as the checklist's asking line names it.
+/// It mirrors rafiki's `claudeToolsMachineFrom` (`pkg/tui/claudetools_pane.go`): a child whose
+/// stored executor set holds one executor is on that executor; otherwise the only executor the
+/// server lists is named.
+public enum ClaudeToolMachine {
+    /// The machine's name, or nil when neither the child's stored executor set nor the executor
+    /// list names one. `executors` is the stored executor set, or nil when the agent has none;
+    /// `names` maps each listed executor's id to its machine name.
+    public static func name(executors: [String]?, names: [String: String]) -> String? {
+        if let executors, executors.count == 1, executors[0] != "all" {
+            let id = executors[0]
+            if let name = names[id], !name.isEmpty { return name }
+            return id
+        }
+        if names.count == 1, let only = names.values.first, !only.isEmpty { return only }
+        return nil
+    }
+
+    /// The name the asking line shows: the machine's name, or "the machine" when it is unknown.
+    public static func label(executors: [String]?, names: [String: String]) -> String {
+        name(executors: executors, names: names) ?? "the machine"
     }
 }
 

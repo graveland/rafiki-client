@@ -1,5 +1,6 @@
 import Foundation
 import RafikiSDK
+import Synchronization
 import Testing
 
 @testable import RafikiKit
@@ -100,6 +101,18 @@ private func form(_ server: StubServer, kind: String = "fundi") async throws -> 
 
 private func writes(_ server: StubServer) -> [StubServer.Request] {
     server.requests.filter { $0.method.hasPrefix("Set") || $0.method == "Rename" }
+}
+
+@MainActor
+private func waitUntil(
+    _ timeout: Duration = .seconds(5), _ condition: @MainActor () -> Bool
+) async -> Bool {
+    let deadline = ContinuousClock.now + timeout
+    while ContinuousClock.now < deadline {
+        if condition() { return true }
+        try? await Task.sleep(for: .milliseconds(10))
+    }
+    return condition()
 }
 
 @Suite @MainActor struct AgentEditFormTests {
@@ -313,6 +326,86 @@ private func writes(_ server: StubServer) -> [StubServer.Request] {
         #expect(!took)
         #expect(form.error != nil && form.changesClaudeTools && form.claudeTools == [])
         #expect(form.claudeSelection?.toolsToSend == ["Skill"])
+    }
+
+    @Test func theMachineComesFromTheStoredExecutorsNotTheUnsavedChoice() async throws {
+        let daemon = try await server(claudeChild { $0.executorSet.items = ["e1"] })
+        let edit = try await form(daemon, kind: "claude")
+        #expect(edit.claudeMachine == "m-e1")
+        edit.setExecutor("e2", chosen: true)
+        edit.setExecutor("e1", chosen: false)
+        #expect(edit.claudeMachine == "m-e1")
+
+        let absent = try await form(server(claudeChild { $0.clearExecutorSet() }), kind: "claude")
+        #expect(absent.claudeMachine == "the machine")
+        #expect(absent.executors.count == 2)
+    }
+
+    @Test func aDiscardedClaudeChoiceIsNotSentByTheFormsSave() async throws {
+        let server = try await server(claudeChild())
+        let form = try await form(server, kind: "claude")
+        form.installClaudeListing(toolListing())
+        form.claudeSelection?.switchBuiltin("Bash", chosen: false)
+        #expect(form.hasChanges && form.changesClaudeTools)
+        form.discardClaudeTools()
+        #expect(!form.hasChanges && !form.changesClaudeTools)
+        #expect(form.claudeTools == nil)
+        await form.save()
+        #expect(writes(server).isEmpty)
+    }
+
+    @Test func aToggleWhileASaveIsInFlightIsNotMarkedSaved() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        let sent = Mutex(false)
+        let daemon = try await GatedServer { request in
+            switch request.method {
+            case "GetChild":
+                return try .unary(Rafiki_V1_GetChildResponse.with { $0.child = claudeChild() })
+            case "ListExecutors":
+                return try .unary(
+                    Rafiki_V1_ListExecutorsResponse.with {
+                        $0.rows = ["e1", "e2"].map { id in
+                            .with {
+                                $0.id = id
+                                $0.machine = "m-\(id)"
+                                $0.connected = true
+                                $0.eligible = true
+                            }
+                        }
+                    })
+            case "ListProviderKeys": return try .unary(Rafiki_V1_ListProviderKeysResponse())
+            case "SetSettings":
+                sent.withLock { $0 = true }
+                gate.wait()
+                return try .unary(Rafiki_V1_SetSettingsResponse())
+            default: return try .error(404, code: "not_found")
+            }
+        }
+        let client = try RafikiClient(baseURL: daemon.url, token: "t")
+        defer { client.shutdown() }
+        let agent = Agent(
+            id: "c_a", name: "alpha", model: "m", kind: "claude", cwd: "/", parentID: nil,
+            isNative: false, status: "idle", display: .idle, waitingOn: "", message: "",
+            costUSD: nil)
+        let form = AgentEditForm(
+            agent: agent, client: client, defaults: UserDefaults(suiteName: "edit.\(UUID())")!)
+        await form.load()
+        #expect(form.isLoaded)
+        form.installClaudeListing(toolListing())
+        form.claudeSelection?.switchBuiltin("Bash", chosen: false)
+        let saving = Task { await form.saveClaudeTools() }
+        #expect(
+            await waitUntil {
+                sent.withLock { $0 }
+            })
+        // The operator unchecks another box while the request is in flight.
+        form.claudeSelection?.switchBuiltin("Skill", chosen: false)
+        gate.signal()
+        #expect(await saving.value)
+        #expect(form.changesClaudeTools)
+        #expect(form.claudeSelection?.toolsToSend != nil)
+        #expect(form.claudeSelection?.toolsToSend?.isEmpty == true)
+        #expect(form.claudeTools == ["Skill"])
     }
 
     @Test func anotherKindHasNoClaudeSelection() async throws {

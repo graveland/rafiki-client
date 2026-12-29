@@ -32,6 +32,8 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     public struct Executor: Identifiable, Equatable, Sendable {
         public let id: String
         public let title: String
+        /// The machine the executor runs on, or its id when it names none.
+        public let machine: String
     }
 
     public let id: String
@@ -171,10 +173,13 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         executorsTouched = false
 
         let known = machines.map {
-            Executor(id: $0.id, title: SpawnForm.executorTitle($0))
+            let machine = $0.machine.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Executor(
+                id: $0.id, title: SpawnForm.executorTitle($0),
+                machine: machine.isEmpty ? $0.id : machine)
         }
         let missing = values.executors.subtracting(known.map(\.id)).sorted()
-        executors = known + missing.map { Executor(id: $0, title: $0) }
+        executors = known + missing.map { Executor(id: $0, title: $0, machine: $0) }
         keyNames = Dictionary(grouping: keys, by: \.provider).mapValues { $0.map(\.name).sorted() }
         isLoaded = true
     }
@@ -235,6 +240,15 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         claudeSelection?.serversToSend != nil || claudeSelection?.toolsToSend != nil
     }
 
+    /// The machine a listing of Claude's own tools is asked of, from the agent's stored executor
+    /// set and the machines the server lists. "the machine" when neither names one.
+    public var claudeMachine: String {
+        let set: [String]? = stored.allExecutors.map { $0 ? ["all"] : stored.executors.sorted() }
+        var names: [String: String] = [:]
+        for executor in executors { names[executor.id] = executor.machine }
+        return ClaudeToolMachine.label(executors: set, names: names)
+    }
+
     /// The line a save must say first: a change to a claude agent's own tools restarts it when
     /// its turn ends, unless it has exited. Nil when no line is needed.
     public func claudeRestartNotice(isExited: Bool) -> String? {
@@ -252,6 +266,12 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         guard kind == "claude" else { return }
         claudeSelection = ClaudeToolSelection(
             listing: listing, servers: stored.claudeServers, tools: stored.claudeTools)
+    }
+
+    /// Drops a staged choice of Claude's own tools: the selection goes back to what the agent
+    /// holds.
+    public func discardClaudeTools() {
+        claudeSelection?.reset()
     }
 
     public func setExecutor(_ id: String, chosen: Bool) {
@@ -360,7 +380,7 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
                 stored.claudeTools = request.claudeTools.items
                 claudeTools = stored.claudeTools
             }
-            claudeSelection?.markSaved()
+            claudeSelection?.markSaved(servers: servers, tools: tools)
             return true
         } catch {
             self.error = Self.text(error)
@@ -407,7 +427,9 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
                     stored.claudeTools = request.claudeTools.items
                     claudeTools = stored.claudeTools
                 }
-                claudeSelection?.markSaved()
+                claudeSelection?.markSaved(
+                    servers: request.hasClaudeMcpServers ? request.claudeMcpServers.items : nil,
+                    tools: request.hasClaudeTools ? request.claudeTools.items : nil)
             }
             if !cleanRouting.isEmpty {
                 routing = try await AgentEditCalls.routing(client, id: id, delta: cleanRouting)

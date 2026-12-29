@@ -22,6 +22,7 @@ struct ClaudeToolsView: View {
     var body: some View {
         NavigationStack {
             content
+                .disabled(form.isSaving)
                 .navigationTitle("Claude's own tools")
                 #if os(iOS)
                     .navigationBarTitleDisplayMode(.inline)
@@ -39,14 +40,19 @@ struct ClaudeToolsView: View {
         } message: {
             Text(AgentEditForm.claudeRestartNotice)
         }
+        .interactiveDismissDisabled(form.isSaving || form.changesClaudeTools)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Close", action: onClose)
-                #if os(macOS)
-                    .keyboardShortcut(.cancelAction)
-                #endif
+            Button("Close") {
+                form.discardClaudeTools()
+                onClose()
+            }
+            .disabled(form.isSaving)
+            #if os(macOS)
+                .keyboardShortcut(.cancelAction)
+            #endif
         }
         ToolbarItem(placement: .confirmationAction) {
             Button {
@@ -329,20 +335,8 @@ struct ClaudeToolsView: View {
 
     // MARK: - Loading
 
-    /// The machine the listing is asked of: the agent's one executor, else the single executor
-    /// the server lists, else "the machine".
-    private var machine: String {
-        if !form.allExecutors, form.chosenExecutors.count == 1,
-            let id = form.chosenExecutors.first,
-            let executor = form.executors.first(where: { $0.id == id })
-        {
-            return executor.title
-        }
-        if form.executors.count == 1, let only = form.executors.first {
-            return only.title
-        }
-        return "the machine"
-    }
+    /// The machine whose Claude Code is asked, from what the agent holds.
+    private var machine: String { form.claudeMachine }
 
     private func start() async {
         guard store == nil else { return }

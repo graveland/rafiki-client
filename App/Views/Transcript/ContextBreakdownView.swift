@@ -6,14 +6,14 @@ struct ContextBreakdownView: View {
     let store: ContextBreakdownStore
     /// What the breakdown needs to change Claude's own tools, for a claude agent.
     var claudeTools: ClaudeToolsContext? = nil
-    @State private var claudeListing: ClaudeToolStore?
+    @State private var claudeListingStore: ClaudeToolStore?
     @State private var changing: ChangingClaudeTools?
 
     var body: some View {
         content
             .task {
-                guard let claudeTools, claudeListing == nil else { return }
-                claudeListing = claudeTools.makeStore()
+                guard let claudeTools, claudeListingStore == nil else { return }
+                claudeListingStore = claudeTools.makeStore()
             }
             .sheet(item: $changing) { change in
                 ClaudeToolsView(
@@ -107,7 +107,7 @@ struct ContextBreakdownView: View {
     }
 
     @ViewBuilder private func partRow(_ part: ContextBreakdown.Part) -> some View {
-        let changeable = part.kind == "tools" && claudeServerNames.contains(part.name)
+        let changeable = claudeListing?.ownsToolsGroup(kind: part.kind, name: part.name) ?? false
         if part.items.isEmpty {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 PartRow(part: part)
@@ -142,10 +142,10 @@ struct ContextBreakdownView: View {
         changing = ChangingClaudeTools(form: form, serverName: part.name)
     }
 
-    /// The MCP servers Claude Code has on the agent's machine, once the listing answers.
-    private var claudeServerNames: Set<String> {
-        guard case .loaded(let listing)? = claudeListing?.state else { return [] }
-        return Set(listing.servers.map(\.name))
+    /// What Claude Code has on the agent's machine, once the listing answers.
+    private var claudeListing: ClaudeToolListing? {
+        guard case .loaded(let listing)? = claudeListingStore?.state else { return nil }
+        return listing
     }
 }
 

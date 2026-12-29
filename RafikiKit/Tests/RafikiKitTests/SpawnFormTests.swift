@@ -1392,4 +1392,32 @@ private func claudeAnswer(
         let spawn = try #require(try spawnRequests(server).last)
         #expect(!spawn.hasClaudeMcpServers && !spawn.hasClaudeTools)
     }
+
+    @Test func discardAfterAValueChangeUsesTheSelectionsListing() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(await form.confirmClaudeTools())
+        form.cwd = "/other"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.claudeSelection?.switchBuiltin("Skill", chosen: false)
+        #expect(form.claudeBlocksDismissal)
+        form.discardClaudeTools()
+        #expect(!form.claudeBlocksDismissal)
+        #expect(form.claudeSelection?.serversToSend == ["claude_docs", "linear"])
+        #expect(form.claudeSelection?.toolsToSend == nil)
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+        form.resetClaudeTools()
+        #expect(form.claudeToolsSummary == "Default: claude_docs, 4 built-in")
+        #expect(form.claudeSelection?.serversToSend == nil)
+        #expect(form.claudeSelection?.toolsToSend == nil)
+    }
 }

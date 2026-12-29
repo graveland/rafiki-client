@@ -163,7 +163,8 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         var isChosen: Bool
     }
 
-    private let listing: ClaudeToolListing
+    /// The listing the choice was built on.
+    public let listing: ClaudeToolListing
     /// The lists the choice was built from, kept so a newer listing can rebuild it.
     private var storedServers: [String]?
     private var storedTools: [String]?

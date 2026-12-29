@@ -120,8 +120,6 @@ public final class SpawnForm: ModelChoosing {
     @ObservationIgnored private var listTask: Task<Void, Never>?
     /// The two lists the operator kept from the checklist, as entries to send.
     private var claudeKept: ClaudeToolKept?
-    /// The newest listing the checklist adopted, so a discarded choice goes back to the listing.
-    private var claudeListing: ClaudeToolListing?
     @ObservationIgnored private var claudeChoiceGeneration = 0
     @ObservationIgnored private var claudeChoiceTask: Task<Void, Never>?
 
@@ -589,7 +587,7 @@ public final class SpawnForm: ModelChoosing {
 
     /// The machine the daemon names for the planned spawn, or "this machine" when it names none.
     public var claudeMachine: String {
-        for name in [claudeChoice?.machine ?? "", claudeListing?.machine ?? ""] {
+        for name in [claudeChoice?.machine ?? "", claudeSelection?.listing.machine ?? ""] {
             let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmed.isEmpty { return trimmed }
         }
@@ -603,7 +601,6 @@ public final class SpawnForm: ModelChoosing {
         claudeChoiceGeneration += 1
         let generation = claudeChoiceGeneration
         claudeChoice = nil
-        claudeListing = nil
         guard showsClaudeToolsRow else {
             claudeNeedsNewerServer = false
             return
@@ -848,7 +845,6 @@ extension SpawnForm: ClaudeToolsChoosing {
 
     public func adoptClaudeListing(_ listing: ClaudeToolListing) {
         guard showsClaudeToolsRow else { return }
-        claudeListing = listing
         if claudeKept == nil, listing.choiceSource != "request" {
             applyClaudeChoice(
                 ClaudeToolChoice(
@@ -863,13 +859,13 @@ extension SpawnForm: ClaudeToolsChoosing {
     }
 
     public func discardClaudeTools() {
-        guard let listing = claudeListing else { return }
+        guard let listing = claudeSelection?.listing else { return }
         claudeSelection = makeClaudeSelection(listing)
     }
 
     public func resetClaudeTools() {
         claudeKept = nil
-        guard let listing = claudeListing else { return }
+        guard let listing = claudeSelection?.listing else { return }
         claudeSelection = makeClaudeSelection(listing)
     }
 

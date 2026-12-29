@@ -9,6 +9,8 @@ struct ContextInfo {
     let clear: () -> Void
     /// Makes a store that starts loading the breakdown for this agent.
     let makeBreakdown: () -> ContextBreakdownStore
+    /// What the breakdown needs to change Claude's own tools, for a claude agent.
+    var claudeTools: ClaudeToolsContext? = nil
 }
 
 extension ContextUsage.Level {
@@ -94,7 +96,7 @@ private struct ContextDetails: View {
             Text("As of the last finished turn.").font(.footnote).foregroundStyle(.secondary)
             if let breakdown {
                 ScrollView {
-                    ContextBreakdownView(store: breakdown)
+                    ContextBreakdownView(store: breakdown, claudeTools: info.claudeTools)
                 }
                 .frame(maxHeight: 420)
                 .scrollBounceBehavior(.basedOnSize)

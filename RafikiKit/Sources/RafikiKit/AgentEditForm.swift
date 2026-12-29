@@ -230,6 +230,22 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         ClaudeToolSelection.summary(servers: claudeServers, tools: claudeTools)
     }
 
+    /// Whether the form changes Claude Code's own servers or built-in tools.
+    public var changesClaudeTools: Bool {
+        claudeSelection?.serversToSend != nil || claudeSelection?.toolsToSend != nil
+    }
+
+    /// The line a save must say first: a change to a claude agent's own tools restarts it when
+    /// its turn ends, unless it has exited. Nil when no line is needed.
+    public func claudeRestartNotice(isExited: Bool) -> String? {
+        guard !isExited, changesClaudeTools else { return nil }
+        return Self.claudeRestartNotice
+    }
+
+    /// What a save that changes a claude agent's own tools says first while it has not exited.
+    public static let claudeRestartNotice =
+        "Claude restarts when this turn ends and reads the conversation again at full price."
+
     /// Builds the Claude tools selection from a listing the machine answered and the lists the
     /// agent holds. A form of another kind has none.
     public func installClaudeListing(_ listing: ClaudeToolListing) {
@@ -319,6 +335,38 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     }
 
     // MARK: - Saving
+
+    /// Sends only the claude_mcp_servers and claude_tools lists that changed, and takes them as
+    /// what the agent holds. Returns true when the server took them, or when nothing changed.
+    public func saveClaudeTools() async -> Bool {
+        guard isLoaded, !isSaving, let selection = claudeSelection else { return false }
+        let servers = selection.serversToSend
+        let tools = selection.toolsToSend
+        guard servers != nil || tools != nil else { return true }
+        isSaving = true
+        error = nil
+        defer { isSaving = false }
+        var request = Rafiki_V1_SetSettingsRequest()
+        request.childID = id
+        if let servers { request.claudeMcpServers.items = servers }
+        if let tools { request.claudeTools.items = tools }
+        do {
+            try await AgentEditCalls.settings(client, request)
+            if request.hasClaudeMcpServers {
+                stored.claudeServers = request.claudeMcpServers.items
+                claudeServers = stored.claudeServers
+            }
+            if request.hasClaudeTools {
+                stored.claudeTools = request.claudeTools.items
+                claudeTools = stored.claudeTools
+            }
+            claudeSelection?.markSaved()
+            return true
+        } catch {
+            self.error = Self.text(error)
+            return false
+        }
+    }
 
     public func save() async {
         guard isLoaded, !isSaving, problem == nil else { return }

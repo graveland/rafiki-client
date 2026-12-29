@@ -13,7 +13,9 @@ struct RootView: View {
         content
             .task { model.start() }
             .sheet(item: $model.agentEdit) { form in
-                AgentEditView(form: form) { model.finishEdit() }
+                AgentEditView(form: form, isExited: model.isExited(form.id)) {
+                    model.finishEdit()
+                }
             }
             .sheet(item: $model.agentClone) { form in
                 AgentCloneView(form: form) { model.finishClone() }

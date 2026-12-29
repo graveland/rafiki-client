@@ -4,8 +4,26 @@ import SwiftUI
 /// What filled an agent's context, as the daemon measured its last request.
 struct ContextBreakdownView: View {
     let store: ContextBreakdownStore
+    /// What the breakdown needs to change Claude's own tools, for a claude agent.
+    var claudeTools: ClaudeToolsContext? = nil
+    @State private var claudeListing: ClaudeToolStore?
+    @State private var changing: ChangingClaudeTools?
 
     var body: some View {
+        content
+            .task {
+                guard let claudeTools, claudeListing == nil else { return }
+                claudeListing = claudeTools.makeStore()
+            }
+            .sheet(item: $changing) { change in
+                ClaudeToolsView(
+                    form: change.form, isExited: claudeTools?.isExited ?? false,
+                    opensAt: change.serverName
+                ) { changing = nil }
+            }
+    }
+
+    @ViewBuilder private var content: some View {
         switch store.state {
         case .loading:
             ProgressView()
@@ -82,24 +100,69 @@ struct ContextBreakdownView: View {
                     Spacer(minLength: 0)
                 }
                 ForEach(parts) { part in
-                    if part.items.isEmpty {
-                        PartRow(part: part)
-                    } else {
-                        DisclosureGroup {
-                            VStack(alignment: .leading, spacing: 6) {
-                                ForEach(part.items) { item in
-                                    ItemRow(item: item)
-                                }
-                            }
-                            .padding(.vertical, 4)
-                        } label: {
-                            PartRow(part: part)
-                        }
-                    }
+                    partRow(part)
                 }
             }
         }
     }
+
+    @ViewBuilder private func partRow(_ part: ContextBreakdown.Part) -> some View {
+        let changeable = part.kind == "tools" && claudeServerNames.contains(part.name)
+        if part.items.isEmpty {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                PartRow(part: part)
+                if changeable { changeButton(part) }
+            }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 6) {
+                        ForEach(part.items) { item in
+                            ItemRow(item: item)
+                        }
+                    }
+                    .padding(.vertical, 4)
+                } label: {
+                    PartRow(part: part)
+                }
+                if changeable { changeButton(part) }
+            }
+        }
+    }
+
+    private func changeButton(_ part: ContextBreakdown.Part) -> some View {
+        Button("Change\u{2026}") { change(part) }
+            .font(.callout)
+            .buttonStyle(.borderless)
+            .accessibilityLabel("Change \(part.title)")
+    }
+
+    private func change(_ part: ContextBreakdown.Part) {
+        guard let claudeTools, let form = claudeTools.makeForm() else { return }
+        changing = ChangingClaudeTools(form: form, serverName: part.name)
+    }
+
+    /// The MCP servers Claude Code has on the agent's machine, once the listing answers.
+    private var claudeServerNames: Set<String> {
+        guard case .loaded(let listing)? = claudeListing?.state else { return [] }
+        return Set(listing.servers.map(\.name))
+    }
+}
+
+/// What the context breakdown needs to offer a change to Claude's own tools.
+struct ClaudeToolsContext {
+    /// Whether the agent has exited, so a save needs no restart notice.
+    let isExited: Bool
+    /// Starts a listing of what Claude Code has on the agent's machine.
+    let makeStore: () -> ClaudeToolStore
+    /// Makes an edit form for the agent, which holds the checklist's choice and saves it.
+    let makeForm: () -> AgentEditForm?
+}
+
+private struct ChangingClaudeTools: Identifiable {
+    let id = UUID()
+    let form: AgentEditForm
+    let serverName: String
 }
 
 private struct PartRow: View {

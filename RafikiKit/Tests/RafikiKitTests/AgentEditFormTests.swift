@@ -258,6 +258,63 @@ private func writes(_ server: StubServer) -> [StubServer.Request] {
         #expect(!settings.hasClaudeTools)
     }
 
+    @Test func aClaudeToolsSaveSendsOnlyTheListsThatChanged() async throws {
+        let server = try await server(
+            claudeChild {
+                $0.claudeMcpServers.items = ["claude_docs"]
+                $0.claudeTools.items = ["Skill"]
+            })
+        let form = try await form(server, kind: "claude")
+        form.installClaudeListing(toolListing())
+        #expect(!form.changesClaudeTools && form.claudeRestartNotice(isExited: false) == nil)
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(form.changesClaudeTools)
+        #expect(form.claudeRestartNotice(isExited: true) == nil)
+        #expect(
+            form.claudeRestartNotice(isExited: false)
+                == "Claude restarts when this turn ends and reads the conversation again at full price."
+        )
+        #expect(await form.saveClaudeTools())
+        #expect(!form.isDone && !form.hasChanges && form.error == nil)
+        #expect(form.claudeServers == ["claude_docs", "linear"] && form.claudeTools == ["Skill"])
+        #expect(form.claudeToolsSummary == "claude_docs, linear; built-in Skill")
+        let sent = writes(server)
+        #expect(sent.map(\.method) == ["SetSettings"])
+        let settings = try sent[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(settings.childID == "c_a")
+        #expect(settings.hasClaudeMcpServers)
+        #expect(settings.claudeMcpServers.items == ["claude_docs", "linear"])
+        #expect(!settings.hasClaudeTools)
+        #expect(await form.saveClaudeTools())
+        #expect(writes(server).count == 1)
+    }
+
+    @Test func choosingNoneSendsAnEmptyListNotAnAbsentOne() async throws {
+        let server = try await server(claudeChild())
+        let form = try await form(server, kind: "claude")
+        form.installClaudeListing(toolListing())
+        form.claudeSelection?.switchBuiltins(false)
+        #expect(await form.saveClaudeTools())
+        let settings = try writes(server)[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(!settings.hasClaudeMcpServers)
+        #expect(settings.hasClaudeTools && settings.claudeTools.items.isEmpty)
+        #expect(form.claudeTools == [] && form.claudeServers == nil)
+        #expect(form.claudeToolsSummary == "no built-in tools")
+    }
+
+    @Test func aFailedClaudeToolsSaveSaysWhyAndKeepsTheChange() async throws {
+        let server = try await server(
+            claudeChild { $0.claudeTools.items = [] }, refuse: "SetSettings")
+        let form = try await form(server, kind: "claude")
+        form.installClaudeListing(toolListing())
+        form.claudeSelection?.switchBuiltin("Skill", chosen: true)
+        #expect(form.changesClaudeTools && form.claudeTools == [])
+        let took = await form.saveClaudeTools()
+        #expect(!took)
+        #expect(form.error != nil && form.changesClaudeTools && form.claudeTools == [])
+        #expect(form.claudeSelection?.toolsToSend == ["Skill"])
+    }
+
     @Test func anotherKindHasNoClaudeSelection() async throws {
         let form = try await form(server())
         form.installClaudeListing(toolListing())

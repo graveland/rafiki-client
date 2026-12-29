@@ -176,6 +176,79 @@ private struct Broken: LocalizedError {
         #expect(selection.serversToSend != nil && selection.serversToSend?.isEmpty == true)
     }
 
+    @Test func aNewListingKeepsTheChoiceAndWhatTheAgentHolds() {
+        let grown = ClaudeToolListing(
+            servers: listing.servers + [server("fresh", short: "fresh", tools: [tool("one")])],
+            builtins: listing.builtins + [tool("NewBuiltin")])
+
+        // Nothing changed: an absent list still chooses everything the new listing has.
+        var all = ClaudeToolSelection(listing: listing, servers: nil, tools: nil)
+        all.updateListing(grown)
+        #expect(all.servers.map(\.name) == ["claude_docs", "claude_ai_Linear", "github", "fresh"])
+        #expect(all.servers.allSatisfy { $0.state == .on } && all.builtinsState == .on)
+        #expect(all.serversToSend == nil && all.toolsToSend == nil)
+
+        // An edit made against the older listing stays; a changed list is sent as the exact
+        // choice, so a server or tool the new listing adds is off.
+        var edited = ClaudeToolSelection(listing: listing, servers: nil, tools: nil)
+        edited.switchServer("claude_ai_Linear", chosen: false)
+        edited.switchBuiltin("Bash", chosen: false)
+        edited.updateListing(grown)
+        #expect(edited.servers.first { $0.name == "claude_ai_Linear" }?.state == .off)
+        #expect(edited.servers.first { $0.name == "fresh" }?.state == .off)
+        #expect(edited.builtins.first { $0.name == "Bash" }?.isChosen == false)
+        #expect(edited.builtins.first { $0.name == "NewBuiltin" }?.isChosen == false)
+        #expect(edited.serversToSend == ["claude_docs", "github"])
+        #expect(edited.toolsToSend == ["Skill", "WebSearch"])
+
+        // A partial server keeps exactly the tools it had chosen.
+        var partial = ClaudeToolSelection(
+            listing: listing, servers: ["claude_ai_Linear/list"], tools: ["Skill"])
+        partial.updateListing(grown)
+        let linear = partial.servers.first { $0.name == "claude_ai_Linear" }
+        #expect(linear?.state == .some && linear?.chosenCount == 1)
+        #expect(partial.serversToSend == nil && partial.toolsToSend == nil)
+
+        // Choosing none stays none, including the tools the new listing added.
+        var none = ClaudeToolSelection(listing: listing, servers: nil, tools: nil)
+        none.switchBuiltins(false)
+        for name in ["claude_docs", "claude_ai_Linear", "github"] {
+            none.switchServer(name, chosen: false)
+        }
+        none.updateListing(grown)
+        #expect(none.serversToSend != nil && none.serversToSend?.isEmpty == true)
+        #expect(none.toolsToSend != nil && none.toolsToSend?.isEmpty == true)
+
+        // A stored name the listing lacks survives another listing too.
+        var kept = ClaudeToolSelection(listing: listing, servers: ["gone"], tools: ["OldTool"])
+        kept.updateListing(grown)
+        #expect(kept.servers.first { $0.name == "gone" }?.isHere == false)
+        #expect(kept.builtins.first { $0.name == "OldTool" }?.isHere == false)
+        #expect(kept.serversToSend == nil && kept.toolsToSend == nil)
+    }
+
+    @Test func aSavedChoiceSurvivesAnotherListing() {
+        let grown = ClaudeToolListing(
+            servers: listing.servers + [server("fresh", short: "fresh", tools: [tool("one")])],
+            builtins: listing.builtins)
+        var selection = ClaudeToolSelection(listing: listing, servers: nil, tools: nil)
+        selection.switchServer("claude_ai_Linear", chosen: false)
+        selection.markSaved()
+        #expect(selection.serversToSend == nil)
+        selection.updateListing(grown)
+        #expect(selection.servers.first { $0.name == "claude_ai_Linear" }?.state == .off)
+        #expect(selection.servers.first { $0.name == "fresh" }?.state == .off)
+        #expect(selection.serversToSend == nil && selection.toolsToSend == nil)
+
+        // A list that did not change is still absent, so a new server joins what is all.
+        var toolsOnly = ClaudeToolSelection(listing: listing, servers: nil, tools: nil)
+        toolsOnly.switchBuiltin("Bash", chosen: false)
+        toolsOnly.markSaved()
+        toolsOnly.updateListing(grown)
+        #expect(toolsOnly.servers.first { $0.name == "fresh" }?.state == .on)
+        #expect(toolsOnly.serversToSend == nil && toolsOnly.toolsToSend == nil)
+    }
+
     @Test func nothingChangedSendsNothing() {
         let stored: [([String]?, [String]?)] = [
             (nil, nil), (["all"], ["all"]), ([], []),

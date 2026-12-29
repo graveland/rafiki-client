@@ -139,6 +139,9 @@ public struct ClaudeToolSelection: Equatable, Sendable {
     }
 
     private let listing: ClaudeToolListing
+    /// The lists the choice was built from, kept so a newer listing can rebuild it.
+    private var storedServers: [String]?
+    private var storedTools: [String]?
     private var choices: [String: Choice]
     private var missingServers: [Missing]
     private var missingBuiltins: [Missing]
@@ -150,6 +153,8 @@ public struct ClaudeToolSelection: Equatable, Sendable {
     /// that is nil, or holds the single entry `all`, chooses everything.
     public init(listing: ClaudeToolListing, servers: [String]?, tools: [String]?) {
         self.listing = listing
+        storedServers = servers
+        storedTools = tools
         choices = [:]
         missingServers = []
         missingBuiltins = []
@@ -185,6 +190,24 @@ public struct ClaudeToolSelection: Equatable, Sendable {
 
         baselineServers = makeServerEntries()
         baselineTools = makeToolEntries()
+    }
+
+    /// Takes a newer listing from the machine, keeping the choice and what the agent holds. A
+    /// list that changed is sent as the exact choice, so a server or tool the new listing adds
+    /// is chosen only while nothing changed; an absent or `all` list chooses everything.
+    public mutating func updateListing(_ listing: ClaudeToolListing) {
+        let entries = serverEntries
+        let tools = toolEntries
+        let serversChanged = entries != baselineServers
+        let toolsChanged = tools != baselineTools
+        let heldServers = baselineServers
+        let heldTools = baselineTools
+        self = ClaudeToolSelection(
+            listing: listing,
+            servers: serversChanged ? entries : storedServers,
+            tools: toolsChanged ? tools : storedTools)
+        if serversChanged { baselineServers = heldServers }
+        if toolsChanged { baselineTools = heldTools }
     }
 
     /// When the machine answered the listing this choice came from, or nil when it did not say.
@@ -386,10 +409,15 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         return entries == baselineTools ? nil : entries
     }
 
-    /// Takes the current choice as what the agent holds, after a save took it.
+    /// Takes the current choice as what the agent holds, after a save took it. A list that
+    /// changed is now the explicit entries the save sent; one that did not stays as it was.
     public mutating func markSaved() {
-        baselineServers = makeServerEntries()
-        baselineTools = makeToolEntries()
+        let servers = makeServerEntries()
+        let tools = makeToolEntries()
+        if servers != baselineServers { storedServers = servers }
+        if tools != baselineTools { storedTools = tools }
+        baselineServers = servers
+        baselineTools = tools
     }
 
     // MARK: - Summaries

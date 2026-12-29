@@ -4,8 +4,12 @@ import SwiftUI
 /// One dialog for an agent's name, budget and settings.
 struct AgentEditView: View {
     @Bindable var form: AgentEditForm
+    /// Whether the agent has exited, so a change to Claude's own tools needs no restart notice.
+    let isExited: Bool
     let onClose: () -> Void
     @State private var isPickingModel = false
+    @State private var isPickingTools = false
+    @State private var isConfirmingRestart = false
 
     var body: some View {
         NavigationStack {
@@ -28,6 +32,15 @@ struct AgentEditView: View {
             .sheet(isPresented: $isPickingModel) {
                 ModelPickerView(form: form) { isPickingModel = false }
             }
+            .sheet(isPresented: $isPickingTools) {
+                ClaudeToolsView(form: form, isExited: isExited) { isPickingTools = false }
+            }
+            .alert("Save Claude's tools?", isPresented: $isConfirmingRestart) {
+                Button("Save") { Task { await form.save() } }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text(AgentEditForm.claudeRestartNotice)
+            }
             .navigationTitle("Edit \(form.title)")
             #if os(iOS)
                 .navigationBarTitleDisplayMode(.inline)
@@ -42,7 +55,11 @@ struct AgentEditView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
-                        Task { await form.save() }
+                        if form.claudeRestartNotice(isExited: isExited) != nil {
+                            isConfirmingRestart = true
+                        } else {
+                            Task { await form.save() }
+                        }
                     } label: {
                         if form.isSaving { ProgressView().controlSize(.small) } else { Text("Save") }
                     }
@@ -79,6 +96,22 @@ struct AgentEditView: View {
             }
         } footer: {
             if let change = form.modelChange { FormFooter(change) }
+        }
+
+        if form.isClaude {
+            Section {
+                Button {
+                    isPickingTools = true
+                } label: {
+                    ChoiceLabel(title: "Claude's own tools", value: form.claudeToolsSummary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Claude's own tools, \(form.claudeToolsSummary)")
+            } footer: {
+                FormFooter(
+                    "The MCP servers and built-in tools Claude Code loads into every turn."
+                )
+            }
         }
 
         Section {

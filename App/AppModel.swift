@@ -1167,6 +1167,18 @@ final class AppModel {
 
     // MARK: - Agent actions
 
+    /// Whether an agent has exited, so a change to it needs no restart notice.
+    func isExited(_ id: String) -> Bool {
+        guard let agent = session?.agents.tree.agent(id) else { return false }
+        return AgentRowText.isExited(agent)
+    }
+
+    /// An edit form for a claude agent, for the checklist the context view opens.
+    func claudeToolsForm(for agent: Agent) -> AgentEditForm? {
+        guard !agent.isNative, agent.kind == "claude", let session else { return nil }
+        return AgentEditForm(agent: agent, client: session.client, defaults: defaults)
+    }
+
     func requestEdit(_ agent: Agent) {
         guard !agent.isNative, let session else { return }
         agentEdit = AgentEditForm(

@@ -173,7 +173,21 @@ struct TranscriptHostView: View {
                 let store = ContextBreakdownStore(client: session.client)
                 store.load(childID: agent.id)
                 return store
-            })
+            },
+            claudeTools: claudeTools(for: agent, in: session))
+    }
+
+    /// What the context breakdown needs to change a claude agent's own tools.
+    private func claudeTools(for agent: Agent, in session: ServerSession) -> ClaudeToolsContext? {
+        guard agent.kind == "claude", !agent.isNative else { return nil }
+        return ClaudeToolsContext(
+            isExited: AgentRowText.isExited(agent),
+            makeStore: {
+                let store = ClaudeToolStore(client: session.client)
+                store.load(childID: agent.id)
+                return store
+            },
+            makeForm: { model.claudeToolsForm(for: agent) })
     }
 
     /// What this agent waits on the operator to answer.

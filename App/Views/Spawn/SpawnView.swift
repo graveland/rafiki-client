@@ -8,6 +8,7 @@ struct SpawnView: View {
     private let onCancel: () -> Void
     @State private var pendingDismiss: PendingDismiss?
     @State private var isPickingModel = false
+    @State private var isPickingTools = false
     @FocusState private var nameFocused: Bool
 
     private enum PendingDismiss: Equatable {
@@ -42,6 +43,9 @@ struct SpawnView: View {
             #endif
             .sheet(isPresented: $isPickingModel) {
                 ModelPickerView(form: form) { isPickingModel = false }
+            }
+            .sheet(isPresented: $isPickingTools) {
+                ClaudeToolsView(form: form, isExited: false) { isPickingTools = false }
             }
             .sheet(item: $form.newPreset) { preset in
                 PresetEditView(
@@ -241,6 +245,16 @@ struct SpawnView: View {
 
             Section {
                 ModelRow(title: form.modelTitle) { isPickingModel = true }
+                if form.showsClaudeToolsRow {
+                    Button {
+                        isPickingTools = true
+                    } label: {
+                        ChoiceLabel(title: "Claude's own tools", value: form.claudeToolsSummary)
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(form.claudeNeedsNewerServer)
+                    .accessibilityLabel("Claude's own tools, \(form.claudeToolsSummary)")
+                }
                 FormTextField("Budget in USD", text: $form.budget, prompt: form.emptyBudgetTitle)
                     #if os(iOS)
                         .keyboardType(.decimalPad)
@@ -250,6 +264,10 @@ struct SpawnView: View {
                 }
             } header: {
                 Text("For this agent only")
+            } footer: {
+                if form.showsClaudeToolsRow {
+                    FormFooter("The MCP servers and built-in tools Claude Code loads into every turn.")
+                }
             }
 
             if let loadError = form.loadError {

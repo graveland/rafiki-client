@@ -494,6 +494,42 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     }
 }
 
+extension AgentEditForm: ClaudeToolsChoosing {
+    public var claudeReady: Bool { isLoaded }
+    public var claudeLoadError: String? { error }
+    public var claudeListingTarget: ClaudeToolTarget? { .child(id) }
+    public var claudeListingProblem: String? { nil }
+    public var claudeBusy: Bool { isSaving }
+    public var claudeCanConfirm: Bool { isLoaded && changesClaudeTools && !isSaving }
+    public var claudeBlocksDismissal: Bool { isSaving || changesClaudeTools }
+    public var claudeConfirmTitle: String { "Save" }
+    public var claudeResetTitle: String? { nil }
+    public var claudeWarnings: [String] { warnings }
+    public var claudeError: String? { error }
+
+    public func prepareClaudeTools() async {
+        await load()
+    }
+
+    public func adoptClaudeListing(_ listing: ClaudeToolListing) {
+        guard kind == "claude" else { return }
+        if claudeSelection == nil {
+            claudeSelection = ClaudeToolSelection(
+                listing: listing, servers: stored.claudeServers, tools: stored.claudeTools)
+        } else {
+            claudeSelection?.updateListing(listing)
+        }
+    }
+
+    public func resetClaudeTools() {
+        claudeSelection?.reset()
+    }
+
+    public func confirmClaudeTools() async -> Bool {
+        await saveClaudeTools()
+    }
+}
+
 /// The unary calls, kept out of the main actor so their request closures are not isolated to it.
 private enum AgentEditCalls {
     static func executors(_ client: RafikiClient) async throws -> [Rafiki_V1_ExecutorRow] {

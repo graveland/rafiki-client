@@ -341,7 +341,11 @@ public final class PresetForm: Identifiable, ModelChoosing {
             row.clearSkills()
             row.clearContextFiles()
         }
-        if kind != "claude" { row.workspaceTools = "" }
+        if kind != "claude" {
+            row.workspaceTools = ""
+            row.clearClaudeMcpServers()
+            row.clearClaudeTools()
+        }
         if !hasModel {
             row.model = ""
             row.provider = ""

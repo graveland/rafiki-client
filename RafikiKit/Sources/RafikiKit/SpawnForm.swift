@@ -37,6 +37,7 @@ public final class SpawnForm: ModelChoosing {
             let before = Self.resolvedKind(preset: oldValue, kind: kind, presets: presets)
             let after = effectiveKind
             if after != before { reloadLists(for: after) }
+            claudeValuesChanged()
         }
     }
     /// The direct spawn kind. Ignored while a preset with a kind is chosen.
@@ -46,15 +47,26 @@ public final class SpawnForm: ModelChoosing {
             let before = Self.resolvedKind(preset: preset, kind: oldValue, presets: presets)
             let after = effectiveKind
             if after != before { reloadLists(for: after) }
+            claudeValuesChanged()
         }
     }
     public var model: String = ""
-    public var cwd: String = ""
+    public var cwd: String = "" {
+        didSet { if cwd != oldValue { claudeValuesChanged() } }
+    }
     public var name: String = ""
     public var budget: String = ""
     public var prompt: String = ""
     /// The executor to pin, or nil to let the daemon choose.
-    public var executorID: String?
+    public var executorID: String? {
+        didSet { if executorID != oldValue { claudeValuesChanged() } }
+    }
+    /// Claude Code's own tools being chosen, once a listing arrived.
+    public var claudeSelection: ClaudeToolSelection?
+    /// The daemon's answer for the planned spawn without a kept choice.
+    public private(set) var claudeChoice: ClaudeToolChoice?
+    /// Whether the server cannot answer what Claude's own tools would be.
+    public private(set) var claudeNeedsNewerServer = false
     public private(set) var presets: [Rafiki_V1_PresetRow] = []
     public private(set) var models: [Rafiki_V1_ModelRow] = []
     public private(set) var executors: [Rafiki_V1_ExecutorRow] = []
@@ -106,6 +118,18 @@ public final class SpawnForm: ModelChoosing {
     @ObservationIgnored private let server: UUID
     @ObservationIgnored private var listGeneration = 0
     @ObservationIgnored private var listTask: Task<Void, Never>?
+    /// The two lists the operator kept from the checklist, as entries to send.
+    private var claudeKept: ClaudeToolKept?
+    /// The newest listing the checklist adopted, so a discarded choice goes back to the listing.
+    private var claudeListing: ClaudeToolListing?
+    @ObservationIgnored private var claudeChoiceGeneration = 0
+    @ObservationIgnored private var claudeChoiceTask: Task<Void, Never>?
+
+    /// The two lists an operator kept from the checklist, as entries to send.
+    private struct ClaudeToolKept: Equatable {
+        var servers: [String]
+        var tools: [String]
+    }
 
     /// `source` is the agent to fork when the server still has it, which tells where it worked.
     public init(
@@ -140,6 +164,7 @@ public final class SpawnForm: ModelChoosing {
 
     isolated deinit {
         listTask?.cancel()
+        claudeChoiceTask?.cancel()
     }
 
     /// The kind the spawn will use: the preset's kind when it has one, else
@@ -226,9 +251,12 @@ public final class SpawnForm: ModelChoosing {
 
     /// Whether the form has choices that the chosen preset does not.
     public var canSavePreset: Bool {
-        (preset == nil || Self.clean(model) != nil || Self.clean(budget) != nil)
+        (preset == nil || Self.clean(model) != nil || Self.clean(budget) != nil || hasClaudeChoice)
             && Self.budgetProblem(budget) == nil
     }
+
+    /// Whether the operator kept a choice of Claude's own tools that differs from the daemon's.
+    private var hasClaudeChoice: Bool { showsClaudeToolsRow && claudeKept != nil }
 
     /// Opens the editor of a new preset with this form's choices.
     public func startPreset() {
@@ -240,6 +268,11 @@ public final class SpawnForm: ModelChoosing {
             row.provider = ""
         }
         if let cost = Self.parsedBudget(budget) { row.maxCost = cost }
+        if showsClaudeToolsRow, let kept = claudeKept {
+            let daemon = claudeChoice
+            if kept.servers != daemon?.servers { row.claudeMcpServers.items = kept.servers }
+            if kept.tools != daemon?.tools { row.claudeTools.items = kept.tools }
+        }
         newPreset = PresetForm(row, isNew: true, known: presets, client: client, defaults: defaults)
     }
 
@@ -361,6 +394,7 @@ public final class SpawnForm: ModelChoosing {
         // The lists that came are for another kind, and would drop choices that are good.
         if let reloadFor, reloadFor != kindUsed {
             reloadLists(for: reloadFor)
+            claudeValuesChanged(immediately: true)
             return
         }
         switch fetchedModels {
@@ -376,11 +410,13 @@ public final class SpawnForm: ModelChoosing {
             failures.append(failure.message)
         }
         loadError = Self.summary(failures)
+        claudeValuesChanged(immediately: true)
     }
 
     public func submit() async {
         guard !isSpawning, spawned == nil else { return }
-        guard problem == nil, let request = spawnRequest() else { return }
+        guard problem == nil else { return }
+        let request = spawnRequest()
         isSpawning = true
         error = nil
         defer { isSpawning = false }
@@ -492,8 +528,8 @@ public final class SpawnForm: ModelChoosing {
         executorsLoaded = true
     }
 
-    private func spawnRequest() -> Rafiki_V1_SpawnRequest? {
-        guard let directory = Self.clean(cwd) else { return nil }
+    private func spawnRequest(includingClaudeChoice: Bool = true) -> Rafiki_V1_SpawnRequest {
+        let directory = Self.clean(cwd) ?? ""
         var request = Rafiki_V1_SpawnRequest()
         if let record {
             request = AgentFork.request(source: record, model: "", name: "", replaces: false)
@@ -525,7 +561,96 @@ public final class SpawnForm: ModelChoosing {
         if let cost = Self.parsedBudget(budget) {
             request.maxCost = cost
         }
+        if includingClaudeChoice, showsClaudeToolsRow, let kept = claudeKept {
+            let daemon = claudeChoice
+            if kept.servers != daemon?.servers { request.claudeMcpServers.items = kept.servers }
+            if kept.tools != daemon?.tools { request.claudeTools.items = kept.tools }
+        }
         return request
+    }
+
+    // MARK: - Claude's own tools
+
+    /// Whether the form shows the row for Claude Code's own tools: a claude agent, not a fork.
+    public var showsClaudeToolsRow: Bool { fork == nil && effectiveKind == "claude" }
+
+    /// What the row shows: the operator's kept choice without a prefix, else the daemon's choice
+    /// with where it came from, else "Default" before an answer.
+    public var claudeToolsSummary: String {
+        guard showsClaudeToolsRow else { return "" }
+        if claudeNeedsNewerServer { return "Needs a newer server" }
+        if let kept = claudeKept {
+            return ClaudeToolSelection.choiceSummary(servers: kept.servers, tools: kept.tools)
+        }
+        guard let choice = claudeChoice else { return "Default" }
+        return ClaudeToolSelection.plannedSummary(
+            servers: choice.servers, tools: choice.tools, source: choice.source)
+    }
+
+    /// The machine the daemon names for the planned spawn, or "this machine" when it names none.
+    public var claudeMachine: String {
+        for name in [claudeChoice?.machine ?? "", claudeListing?.machine ?? ""] {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return "this machine"
+    }
+
+    /// The choice query asks the same planned spawn the real spawn would send, without a kept
+    /// choice so that the daemon answers its own default or preset.
+    private func claudeValuesChanged(immediately: Bool = false) {
+        claudeChoiceTask?.cancel()
+        claudeChoiceGeneration += 1
+        let generation = claudeChoiceGeneration
+        guard showsClaudeToolsRow else {
+            claudeChoice = nil
+            claudeNeedsNewerServer = false
+            return
+        }
+        let client = self.client
+        let spawn = spawnRequest(includingClaudeChoice: false)
+        claudeChoiceTask = Task { @MainActor [weak self] in
+            if !immediately {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled else { return }
+            }
+            let answer = await ClaudeToolChoiceCalls.read(client: client, spawn: spawn)
+            guard let self, self.claudeChoiceGeneration == generation else { return }
+            switch answer {
+            case .choice(let choice):
+                self.applyClaudeChoice(choice)
+            case .needsNewerServer:
+                self.claudeChoice = nil
+                self.claudeNeedsNewerServer = true
+            case .failed:
+                break
+            }
+        }
+    }
+
+    private func applyClaudeChoice(_ choice: ClaudeToolChoice) {
+        claudeChoice = choice
+        claudeNeedsNewerServer = false
+        claudeSelection?.setBaseline(servers: choice.servers, tools: choice.tools)
+    }
+
+    /// The choice a listing starts from: the operator's kept lists, else the daemon's.
+    private func makeClaudeSelection(_ listing: ClaudeToolListing) -> ClaudeToolSelection {
+        let daemon = daemonClaudeLists(listing)
+        var selection = ClaudeToolSelection(
+            listing: listing,
+            servers: claudeKept?.servers ?? daemon.servers,
+            tools: claudeKept?.tools ?? daemon.tools)
+        selection.setBaseline(servers: daemon.servers, tools: daemon.tools)
+        return selection
+    }
+
+    private func daemonClaudeLists(
+        _ listing: ClaudeToolListing
+    ) -> (servers: [String]?, tools: [String]?) {
+        if let choice = claudeChoice { return (choice.servers, choice.tools) }
+        if listing.choiceSource == "request" { return (nil, nil) }
+        return (listing.chosenServers, listing.chosenTools)
     }
 
     private func sendPrompt(childID: String, text: String) async -> String? {
@@ -676,6 +801,80 @@ public final class SpawnForm: ModelChoosing {
         if let rafiki = error as? RafikiError, !rafiki.message.isEmpty { return rafiki.message }
         let described = error.localizedDescription
         return described.isEmpty ? fallback : described
+    }
+}
+
+extension SpawnForm: ClaudeToolsChoosing {
+    public var claudeReady: Bool { true }
+    public var claudeLoadError: String? { nil }
+    public var claudeListingTarget: ClaudeToolTarget? {
+        guard showsClaudeToolsRow, Self.clean(cwd) != nil else { return nil }
+        return .planned(spawnRequest(includingClaudeChoice: true))
+    }
+    public var claudeListingProblem: String? {
+        guard showsClaudeToolsRow, Self.clean(cwd) == nil else { return nil }
+        return "Enter the working directory first."
+    }
+    public var claudeBusy: Bool { isSpawning }
+    public var claudeCanConfirm: Bool { !isSpawning }
+    public var claudeBlocksDismissal: Bool { isSpawning || workingClaudeToolsChanged }
+
+    /// Whether the checklist holds a change the operator has not kept or discarded.
+    private var workingClaudeToolsChanged: Bool {
+        guard let selection = claudeSelection else { return false }
+        if let kept = claudeKept {
+            return selection.serverEntries != kept.servers || selection.toolEntries != kept.tools
+        }
+        return selection.serversToSend != nil || selection.toolsToSend != nil
+    }
+    public var claudeConfirmTitle: String { "Done" }
+    public var claudeResetTitle: String? {
+        claudeChoice?.source == "preset" ? "Use preset" : "Use default"
+    }
+    public var claudeWarnings: [String] { [] }
+    public var claudeError: String? { nil }
+    public var showsClaudeToolsStatus: Bool { false }
+
+    public func claudeRestartNotice(isExited: Bool) -> String? { nil }
+
+    public func prepareClaudeTools() async {}
+
+    public func adoptClaudeListing(_ listing: ClaudeToolListing) {
+        guard showsClaudeToolsRow else { return }
+        claudeListing = listing
+        if claudeKept == nil, listing.choiceSource != "request" {
+            applyClaudeChoice(
+                ClaudeToolChoice(
+                    servers: listing.chosenServers, tools: listing.chosenTools,
+                    source: listing.choiceSource, machine: listing.machine))
+        }
+        if claudeSelection == nil {
+            claudeSelection = makeClaudeSelection(listing)
+        } else {
+            claudeSelection?.updateListing(listing)
+        }
+    }
+
+    public func discardClaudeTools() {
+        guard let listing = claudeListing else { return }
+        claudeSelection = makeClaudeSelection(listing)
+    }
+
+    public func resetClaudeTools() {
+        claudeKept = nil
+        guard let listing = claudeListing else { return }
+        claudeSelection = makeClaudeSelection(listing)
+    }
+
+    public func confirmClaudeTools() async -> Bool {
+        guard let selection = claudeSelection else { return true }
+        if selection.serversToSend != nil || selection.toolsToSend != nil {
+            claudeKept = ClaudeToolKept(
+                servers: selection.serverEntries, tools: selection.toolEntries)
+        } else {
+            claudeKept = nil
+        }
+        return true
     }
 }
 

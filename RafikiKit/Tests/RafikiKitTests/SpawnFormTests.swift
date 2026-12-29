@@ -785,3 +785,463 @@ private func lists(
         #expect(!form.blocksDismissal)
     }
 }
+
+private let defaultClaudeTools = ["Skill", "WebSearch", "WebFetch", "TaskStop"]
+
+private func claudeAnswer(
+    servers: [String]? = ["claude_docs"], tools: [String]? = defaultClaudeTools,
+    source: String = "default", machine: String = "", full: Bool = false
+) -> Rafiki_V1_ListClaudeToolsResponse {
+    .with {
+        if full {
+            $0.servers = [
+                .with {
+                    $0.name = "claude_docs"
+                    $0.shortName = "claude_docs"
+                    $0.status = "connected"
+                    $0.tools = [
+                        .with {
+                            $0.name = "search"
+                            $0.bytes = 400
+                        }
+                    ]
+                },
+                .with {
+                    $0.name = "claude_ai_Linear"
+                    $0.shortName = "linear"
+                    $0.status = "connected"
+                    $0.tools = [
+                        .with {
+                            $0.name = "list"
+                            $0.bytes = 400
+                        },
+                        .with {
+                            $0.name = "create"
+                            $0.bytes = 800
+                        },
+                    ]
+                },
+            ]
+            $0.builtins = defaultClaudeTools.map { name in
+                .with {
+                    $0.name = name
+                    $0.bytes = 400
+                }
+            }
+        }
+        if let servers { $0.chosenMcpServers.items = servers }
+        if let tools { $0.chosenTools.items = tools }
+        $0.choiceSource = source
+        $0.machine = machine
+    }
+}
+
+@MainActor
+@Suite struct SpawnClaudeToolsTests {
+    private func waitUntil(
+        _ timeout: Duration = .seconds(5), _ condition: @MainActor () -> Bool
+    ) async -> Bool {
+        let deadline = ContinuousClock.now + timeout
+        while ContinuousClock.now < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        return condition()
+    }
+
+    private func claudeServer(
+        presets: [Rafiki_V1_PresetRow] = [],
+        executors: [Rafiki_V1_ExecutorRow] = [executor("e1")],
+        answer: @escaping @Sendable (Rafiki_V1_ListClaudeToolsRequest) throws -> StubServer.Answer
+    ) async throws -> StubServer {
+        let plain = lists(
+            presets: presets, models: [model("anthropic/claude"), model("m")], executors: executors)
+        return try await StubServer { request in
+            switch request.method {
+            case "ListClaudeTools":
+                let ask = try request.message(Rafiki_V1_ListClaudeToolsRequest.self)
+                return try answer(ask)
+            case "Spawn":
+                return try .unary(Rafiki_V1_SpawnResponse.with { $0.childID = "c1" })
+            default:
+                return try plain(request)
+            }
+        }
+    }
+
+    private func open(_ server: StubServer, fixture: TestDefaults, id: UUID = UUID()) async throws
+        -> SpawnForm
+    {
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"), defaults: fixture.defaults,
+            server: id)
+        await form.load()
+        return form
+    }
+
+    private func loadListing(_ form: SpawnForm) async throws -> ClaudeToolListing {
+        let target = try #require(form.claudeListingTarget)
+        let store = ClaudeToolStore(client: form.client)
+        store.load(target: target)
+        #expect(
+            await waitUntil {
+                if case .loaded = store.state { return true } else { return false }
+            })
+        guard case .loaded(let listing) = store.state else {
+            throw StubListError.noListing
+        }
+        return listing
+    }
+
+    private enum StubListError: Error { case noListing }
+
+    private func spawnRequests(_ server: StubServer) throws -> [Rafiki_V1_SpawnRequest] {
+        try server.requests.filter { $0.method == "Spawn" }
+            .map { try $0.message(Rafiki_V1_SpawnRequest.self) }
+    }
+
+    private func listRequests(_ server: StubServer) throws -> [Rafiki_V1_ListClaudeToolsRequest] {
+        try server.requests.filter { $0.method == "ListClaudeTools" }
+            .map { try $0.message(Rafiki_V1_ListClaudeToolsRequest.self) }
+    }
+
+    @Test func theRowShowsTheDaemonsChoiceForAClaudeAgentOnly() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let form = SpawnForm(client: client, defaults: fixture.defaults, server: UUID())
+        await form.load()
+        #expect(!form.showsClaudeToolsRow && form.claudeToolsSummary.isEmpty)
+        form.kind = "claude"
+        #expect(form.showsClaudeToolsRow)
+        #expect(await waitUntil { form.claudeChoice != nil })
+        #expect(form.claudeToolsSummary == "Default: claude_docs, 4 built-in")
+        #expect(form.claudeMachine == "this machine")
+        #expect(!form.claudeNeedsNewerServer)
+        #expect(form.claudeResetTitle == "Use default")
+
+        let fork = SpawnForm(
+            client: client, defaults: fixture.defaults, server: UUID(),
+            fork: ForkSource(childID: "c_old", title: "old", model: "opus"))
+        #expect(!fork.showsClaudeToolsRow && fork.claudeToolsSummary.isEmpty)
+    }
+
+    @Test func aPresetNamesItselfAndTheMachine() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer(presets: [preset("seat", kind: "claude")]) { ask in
+            if ask.choiceOnly {
+                return try .unary(
+                    claudeAnswer(
+                        servers: ["linear"], tools: nil, source: "preset", machine: "tools-machine"))
+            }
+            return try .unary(claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.preset = "seat"
+        #expect(await waitUntil { form.claudeChoice?.servers == ["linear"] })
+        #expect(form.claudeToolsSummary == "Preset: linear, all built-in")
+        #expect(form.claudeMachine == "tools-machine")
+        #expect(form.claudeResetTitle == "Use preset")
+    }
+
+    @Test func anAnswerForOlderValuesIsIgnored() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let gate = DispatchSemaphore(value: 0)
+        let first = Mutex(true)
+        let server = try await GatedServer { request in
+            switch request.method {
+            case "ListPresets": return try .unary(Rafiki_V1_ListPresetsResponse())
+            case "ListModels": return try .unary(Rafiki_V1_ListModelsResponse())
+            case "ListExecutors": return try .unary(Rafiki_V1_ListExecutorsResponse())
+            case "ListClaudeTools":
+                let isFirst = first.withLock { value in
+                    defer { value = false }
+                    return value
+                }
+                if isFirst {
+                    gate.wait()
+                    return try .unary(claudeAnswer(servers: ["old"]))
+                }
+                return try .unary(claudeAnswer(servers: ["new"]))
+            default: return .proxyError(500)
+            }
+        }
+        let form = SpawnForm(
+            client: try RafikiClient(baseURL: server.url, token: "t"),
+            defaults: fixture.defaults, server: UUID())
+        await form.load()
+        form.kind = "claude"
+        #expect(await waitUntil { first.withLock { !$0 } })
+        form.cwd = "/new"
+        #expect(await waitUntil { form.claudeChoice?.servers == ["new"] })
+        gate.signal()
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(form.claudeChoice?.servers == ["new"])
+        #expect(form.claudeToolsSummary == "Default: new, 4 built-in")
+    }
+
+    @Test func anUnchangedChecklistSendsNeitherList() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        form.model = "m"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        let listing = try await loadListing(form)
+        form.adoptClaudeListing(listing)
+        #expect(form.claudeSelection != nil)
+        #expect(form.claudeSelection?.serversToSend == nil)
+        #expect(form.claudeSelection?.toolsToSend == nil)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.claudeToolsSummary == "Default: claude_docs, 4 built-in")
+        await form.submit()
+        let spawn = try #require(try spawnRequests(server).last)
+        #expect(!spawn.hasClaudeMcpServers && !spawn.hasClaudeTools)
+        let asks = try listRequests(server)
+        let full = try #require(asks.first { !$0.choiceOnly })
+        #expect(full.hasSpawn && full.spawn.cwd == "/work" && full.spawn.kind == "claude")
+        #expect(full.spawn.model == "m")
+        #expect(!full.spawn.hasClaudeMcpServers && !full.spawn.hasClaudeTools)
+        #expect(spawn.cwd == full.spawn.cwd && spawn.kind == full.spawn.kind)
+        #expect(spawn.model == full.spawn.model)
+        let choice = try #require(asks.first { $0.choiceOnly })
+        #expect(choice.hasSpawn && choice.spawn.cwd == "/work" && choice.spawn.kind == "claude")
+    }
+
+    @Test func oneChangedListSendsThatOneOnly() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(form.claudeSelection?.serversToSend == ["claude_docs", "linear"])
+        #expect(form.claudeSelection?.toolsToSend == nil)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+        if case .planned(let planned)? = form.claudeListingTarget {
+            #expect(planned.hasClaudeMcpServers)
+            #expect(planned.claudeMcpServers.items == ["claude_docs", "linear"])
+            #expect(!planned.hasClaudeTools)
+        } else {
+            Issue.record("expected a planned listing")
+        }
+        await form.submit()
+        let spawn = try #require(try spawnRequests(server).last)
+        #expect(spawn.hasClaudeMcpServers)
+        #expect(spawn.claudeMcpServers.items == ["claude_docs", "linear"])
+        #expect(!spawn.hasClaudeTools)
+    }
+
+    @Test func changingOnlyTheBuiltinsSendsOnlyThem() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchBuiltin("TaskStop", chosen: false)
+        #expect(form.claudeSelection?.serversToSend == nil)
+        #expect(
+            form.claudeSelection?.toolsToSend == ["Skill", "WebSearch", "WebFetch"])
+        #expect(await form.confirmClaudeTools())
+        #expect(form.claudeToolsSummary == "claude_docs, 3 built-in")
+        await form.submit()
+        let spawn = try #require(try spawnRequests(server).last)
+        #expect(!spawn.hasClaudeMcpServers)
+        #expect(spawn.hasClaudeTools)
+        #expect(spawn.claudeTools.items == ["Skill", "WebSearch", "WebFetch"])
+    }
+
+    @Test func anExplicitNoneIsSentAsEmptyNotAbsent() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchBuiltins(false)
+        #expect(form.claudeSelection?.toolsToSend == [])
+        #expect(await form.confirmClaudeTools())
+        await form.submit()
+        let spawn = try #require(try spawnRequests(server).last)
+        #expect(!spawn.hasClaudeMcpServers)
+        #expect(spawn.hasClaudeTools && spawn.claudeTools.items.isEmpty)
+    }
+
+    @Test func useDefaultGoesBackToTheDaemonsChoice() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+        form.resetClaudeTools()
+        #expect(form.claudeToolsSummary == "Default: claude_docs, 4 built-in")
+        #expect(form.claudeSelection?.serversToSend == nil)
+        await form.submit()
+        let spawn = try #require(try spawnRequests(server).last)
+        #expect(!spawn.hasClaudeMcpServers && !spawn.hasClaudeTools)
+    }
+
+    @Test func closingDiscardsWhatWasChangedInTheChecklist() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        form.cwd = "/work"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        let listing = try await loadListing(form)
+        form.adoptClaudeListing(listing)
+        form.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(await form.confirmClaudeTools())
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+
+        form.adoptClaudeListing(listing)
+        form.claudeSelection?.switchBuiltin("Skill", chosen: false)
+        #expect(form.claudeBlocksDismissal)
+        form.discardClaudeTools()
+        #expect(!form.claudeBlocksDismissal)
+        #expect(form.claudeSelection?.serversToSend == ["claude_docs", "linear"])
+        #expect(form.claudeSelection?.toolsToSend == nil)
+        #expect(form.claudeToolsSummary == "claude_docs, linear, 4 built-in")
+
+        form.resetClaudeTools()
+        form.claudeSelection?.switchBuiltin("Skill", chosen: false)
+        #expect(form.claudeBlocksDismissal)
+        form.discardClaudeTools()
+        #expect(!form.claudeBlocksDismissal)
+        #expect(form.claudeToolsSummary == "Default: claude_docs, 4 built-in")
+        #expect(form.claudeSelection?.toolsToSend == nil)
+    }
+
+    @Test func anOlderServerSaysTheRowNeedsANewerServer() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let plain = lists(models: [model("anthropic/claude")], executors: [executor("e1")])
+        let server = try await StubServer { request in
+            switch request.method {
+            case "ListClaudeTools": return try .error(404, code: "unimplemented")
+            default: return try plain(request)
+            }
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        #expect(await waitUntil { form.claudeNeedsNewerServer })
+        #expect(form.claudeToolsSummary == "Needs a newer server")
+        #expect(form.claudeChoice == nil)
+    }
+
+    @Test func noDirectoryStillShowsTheChoiceAndTheChecklistAsksForIt() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.kind = "claude"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        #expect(form.claudeToolsSummary == "Default: claude_docs, 4 built-in")
+        #expect(form.claudeListingTarget == nil)
+        #expect(form.claudeListingProblem == "Enter the working directory first.")
+        let choice = try #require(try listRequests(server).first { $0.choiceOnly })
+        #expect(choice.hasSpawn && choice.spawn.cwd == "" && choice.spawn.kind == "claude")
+
+        form.cwd = "/work"
+        #expect(form.claudeListingProblem == nil)
+        if case .planned(let planned)? = form.claudeListingTarget {
+            #expect(planned.cwd == "/work" && planned.kind == "claude")
+        } else {
+            Issue.record("expected a planned listing")
+        }
+    }
+
+    @Test func theListingAsksThePlannedSpawnTheSpawnSends() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer(
+            presets: [preset("seat", kind: "claude")],
+            executors: [executor("e1"), executor("e2")]
+        ) { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let form = try await open(server, fixture: fixture)
+        form.preset = "seat"
+        form.cwd = "/work"
+        form.executorID = "e2"
+        form.model = "anthropic/claude"
+        #expect(await waitUntil { form.claudeChoice != nil })
+        form.adoptClaudeListing(try await loadListing(form))
+        form.claudeSelection?.switchBuiltins(false)
+        #expect(await form.confirmClaudeTools())
+        await form.submit()
+        let full = try #require(try listRequests(server).first { !$0.choiceOnly })
+        let spawn = try #require(try spawnRequests(server).last)
+        #expect(full.spawn.preset == "seat" && spawn.preset == "seat")
+        #expect(full.spawn.cwd == "/work" && spawn.cwd == "/work")
+        #expect(full.spawn.executors == ["e2"] && spawn.executors == ["e2"])
+        #expect(full.spawn.model == "anthropic/claude" && spawn.model == "anthropic/claude")
+        #expect(full.spawn.kind == spawn.kind)
+        #expect(!full.spawn.hasClaudeTools)
+        #expect(spawn.hasClaudeTools && spawn.claudeTools.items.isEmpty)
+    }
+
+    @Test func anotherAgentFromTheFormStartsWithNoKeptChoice() async throws {
+        let fixture = TestDefaults()
+        defer { fixture.remove() }
+        let server = try await claudeServer { ask in
+            try .unary(ask.choiceOnly ? claudeAnswer() : claudeAnswer(full: true))
+        }
+        let id = UUID()
+        let first = try await open(server, fixture: fixture, id: id)
+        first.kind = "claude"
+        first.cwd = "/work"
+        #expect(await waitUntil { first.claudeChoice != nil })
+        first.adoptClaudeListing(try await loadListing(first))
+        first.claudeSelection?.switchServer("claude_ai_Linear", chosen: true)
+        #expect(await first.confirmClaudeTools())
+        await first.submit()
+        let firstSpawn = try #require(try spawnRequests(server).last)
+        #expect(firstSpawn.hasClaudeMcpServers)
+
+        let second = try await open(server, fixture: fixture, id: id)
+        #expect(second.kind == "claude" && second.showsClaudeToolsRow)
+        #expect(await waitUntil { second.claudeChoice != nil })
+        #expect(second.claudeToolsSummary == "Default: claude_docs, 4 built-in")
+        await second.submit()
+        let secondSpawn = try #require(try spawnRequests(server).last)
+        #expect(!secondSpawn.hasClaudeMcpServers && !secondSpawn.hasClaudeTools)
+    }
+}

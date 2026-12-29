@@ -588,4 +588,26 @@ private func waitUntil(
         #expect(form.claudeServers == nil && form.claudeTools == nil)
         #expect(form.claudeToolsSummary == "all")
     }
+
+    @Test func theChecklistUsesTheEditFormsOwnersValues() async throws {
+        let server = try await server(claudeChild())
+        let edit = try await form(server, kind: "claude")
+        #expect(edit.claudeReady && edit.claudeConfirmTitle == "Save")
+        #expect(edit.claudeResetTitle == nil && edit.claudeListingProblem == nil)
+        #expect(!edit.claudeCanConfirm && !edit.claudeBusy && !edit.claudeBlocksDismissal)
+        #expect(edit.claudeWarnings.isEmpty && edit.claudeError == nil)
+        if case .child(let id)? = edit.claudeListingTarget {
+            #expect(id == "c_a")
+        } else {
+            Issue.record("expected a child target")
+        }
+        edit.adoptClaudeListing(toolListing())
+        #expect(edit.claudeSelection != nil && !edit.changesClaudeTools)
+        edit.claudeSelection?.switchServer("claude_docs", chosen: false)
+        #expect(edit.claudeCanConfirm && edit.claudeBlocksDismissal)
+        #expect(await edit.confirmClaudeTools())
+        #expect(!edit.changesClaudeTools && edit.claudeServers == ["linear"])
+        edit.adoptClaudeListing(toolListing())
+        #expect(edit.claudeSelection != nil && !edit.changesClaudeTools)
+    }
 }

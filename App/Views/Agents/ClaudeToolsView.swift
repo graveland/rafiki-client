@@ -2,10 +2,10 @@ import RafikiKit
 import SwiftUI
 
 /// The checklist of Claude Code's own tools for a claude agent: its MCP servers and their tools,
-/// then its built-in tools, as the machine listed them. It edits the form's selection and saves
-/// only the two lists that changed.
-struct ClaudeToolsView: View {
-    @Bindable var form: AgentEditForm
+/// then its built-in tools, as the machine listed them. It edits the owner's selection and keeps
+/// or saves only the two lists that changed.
+struct ClaudeToolsView<Form: ClaudeToolsChoosing>: View {
+    @Bindable var form: Form
     /// Whether the agent has exited, so a save needs no restart notice.
     let isExited: Bool
     /// The server whose row opens, or nil for none.
@@ -22,7 +22,7 @@ struct ClaudeToolsView: View {
     var body: some View {
         NavigationStack {
             content
-                .disabled(form.isSaving)
+                .disabled(form.claudeBusy)
                 .safeAreaInset(edge: .bottom, spacing: 0) { status }
                 .navigationTitle("Claude's own tools")
                 #if os(iOS)
@@ -41,7 +41,7 @@ struct ClaudeToolsView: View {
         } message: {
             Text(AgentEditForm.claudeRestartNotice)
         }
-        .interactiveDismissDisabled(form.isSaving || form.changesClaudeTools)
+        .interactiveDismissDisabled(form.claudeBlocksDismissal)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -50,7 +50,7 @@ struct ClaudeToolsView: View {
                 form.discardClaudeTools()
                 onClose()
             }
-            .disabled(form.isSaving)
+            .disabled(form.claudeBusy)
             #if os(macOS)
                 .keyboardShortcut(.cancelAction)
             #endif
@@ -63,19 +63,25 @@ struct ClaudeToolsView: View {
                     Task { await save() }
                 }
             } label: {
-                if form.isSaving { ProgressView().controlSize(.small) } else { Text("Save") }
+                if form.claudeBusy {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Text(form.claudeConfirmTitle)
+                }
             }
-            .disabled(!form.isLoaded || !form.changesClaudeTools || form.isSaving)
+            .disabled(!form.claudeCanConfirm)
         }
     }
 
     @ViewBuilder private var content: some View {
-        if !form.isLoaded {
-            if let error = form.error {
+        if !form.claudeReady {
+            if let error = form.claudeLoadError {
                 failure(title: "Could not read the agent", message: error, retry: "Try again")
             } else {
                 loading
             }
+        } else if let problem = form.claudeListingProblem {
+            notice(problem)
         } else {
             switch store?.state ?? .loading {
             case .loading: loading
@@ -91,13 +97,13 @@ struct ClaudeToolsView: View {
     @ViewBuilder private var status: some View {
         if form.showsClaudeToolsStatus {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(form.warnings.enumerated()), id: \.offset) { _, warning in
+                ForEach(Array(form.claudeWarnings.enumerated()), id: \.offset) { _, warning in
                     Label(warning, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.orange)
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let error = form.error {
+                if let error = form.claudeError {
                     Text(error)
                         .foregroundStyle(.red)
                         .textSelection(.enabled)
@@ -114,12 +120,20 @@ struct ClaudeToolsView: View {
     private var loading: some View {
         VStack(spacing: 12) {
             ProgressView()
-            Text("Asking \(machine) what Claude Code has…")
+            Text("Asking \(form.claudeMachine) what Claude Code has…")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func notice(_ text: String) -> some View {
+        ContentUnavailableView {
+            Label("Claude's own tools", systemImage: "folder")
+        } description: {
+            Text(text)
+        }
     }
 
     private func failure(title: String, message: String, retry: String) -> some View {
@@ -323,6 +337,9 @@ struct ClaudeToolsView: View {
                 }
             }
             Spacer(minLength: 8)
+            if let resetTitle = form.claudeResetTitle {
+                Button(resetTitle) { form.resetClaudeTools() }
+            }
             Button("List again") { listAgain() }
         }
         .padding(.horizontal)
@@ -331,37 +348,31 @@ struct ClaudeToolsView: View {
 
     // MARK: - Loading
 
-    /// The machine whose Claude Code is asked, from what the agent holds.
-    private var machine: String { form.claudeMachine }
-
     private func start() async {
         guard store == nil else { return }
-        if !form.isLoaded {
-            await form.load()
+        if !form.claudeReady {
+            await form.prepareClaudeTools()
             guard !Task.isCancelled else { return }
         }
-        guard form.isLoaded else { return }
+        guard form.claudeReady, let target = form.claudeListingTarget else { return }
         let store = ClaudeToolStore(client: form.client)
         self.store = store
-        store.load(childID: form.id)
+        store.load(target: target)
     }
 
     private func listAgain() {
-        guard form.isLoaded else {
+        guard form.claudeReady else {
             Task { await start() }
             return
         }
-        store?.load(childID: form.id, refresh: true)
+        guard let target = form.claudeListingTarget else { return }
+        store?.load(target: target, refresh: true)
     }
 
     /// Installs a listing once, then keeps the choice across a newer listing.
     private func adopt(_ state: ClaudeToolStore.State?) {
         guard case .loaded(let listing)? = state else { return }
-        if form.claudeSelection == nil {
-            form.installClaudeListing(listing)
-        } else {
-            form.claudeSelection?.updateListing(listing)
-        }
+        form.adoptClaudeListing(listing)
         if !opened, let opensAt, listing.servers.contains(where: { $0.name == opensAt }) {
             expanded.insert(opensAt)
             opened = true
@@ -369,7 +380,7 @@ struct ClaudeToolsView: View {
     }
 
     private func save() async {
-        if await form.saveClaudeTools(), !form.hasWarnings { onClose() }
+        if await form.confirmClaudeTools(), form.claudeWarnings.isEmpty { onClose() }
     }
 
     // MARK: - Expanding

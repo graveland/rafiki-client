@@ -36,6 +36,14 @@ is an action and what should happen.
   An executor that is no longer connected has to be chosen again before the agent can be made.
 - Change the model or budget in the new agent form and choose "Save as preset": the editor
   opens with those choices, and the saved preset becomes the form's preset.
+- In the new agent form with kind claude, the row "Claude's own tools" shows what the agent will
+  get, such as `Default: claude_docs, 4 built-in` or `Preset: linear, all built-in`. Open it,
+  change a tool and press Done: the row loses its prefix and the new agent gets only what was
+  ticked. With nothing changed neither list is sent, "Use default" or "Use preset" goes back to
+  the daemon's choice, and another agent created from the form starts from the default again. A
+  fork has no such row, a form without a directory opens the checklist with a request for one,
+  and an older server shows "Needs a newer server" and does not open it. Saving the form as a
+  preset carries the changed choice, and editing that preset keeps both lists.
 - Presets, in the View menu on the Mac and in the menu on the phone: make, edit, duplicate and
   delete one. Names with a colon are worker seats, listed only when asked for. A preset that
   changed somewhere else since it was opened is not overwritten.

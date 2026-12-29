@@ -522,6 +522,63 @@ private struct Broken: LocalizedError {
         #expect(ClaudeToolSelection.summary(servers: [], tools: nil) == "no Claude servers")
     }
 
+    @Test func plannedSummariesNameTheSourceAndTheLists() {
+        let defaults = ["Skill", "WebSearch", "WebFetch", "TaskStop"]
+        #expect(
+            ClaudeToolSelection.plannedSummary(
+                servers: ["claude_docs"], tools: defaults, source: "default")
+                == "Default: claude_docs, 4 built-in")
+        #expect(
+            ClaudeToolSelection.plannedSummary(
+                servers: ["linear"], tools: nil, source: "preset")
+                == "Preset: linear, all built-in")
+        #expect(
+            ClaudeToolSelection.plannedSummary(
+                servers: ["claude_docs"], tools: ["Skill"], source: "request")
+                == "claude_docs, 1 built-in")
+        #expect(
+            ClaudeToolSelection.plannedSummary(servers: [], tools: [], source: "default")
+                == "Default: none, no built-in")
+        #expect(
+            ClaudeToolSelection.plannedSummary(servers: nil, tools: ["all"], source: "preset")
+                == "Preset: all, all built-in")
+        #expect(ClaudeToolSelection.builtinSummary(["Skill", "Skill", ""]) == "1 built-in")
+    }
+
+    @Test func aBaselineLeavesTheChoiceAndSendsOnlyWhatDiffers() {
+        var selection = ClaudeToolSelection(
+            listing: listing, servers: ["claude_docs"], tools: ["Skill"])
+        selection.setBaseline(servers: ["claude_docs"], tools: ["Skill"])
+        #expect(selection.serversToSend == nil && selection.toolsToSend == nil)
+
+        selection.setBaseline(servers: nil, tools: nil)
+        #expect(selection.serversToSend == ["claude_docs"])
+        #expect(selection.toolsToSend == ["Skill"])
+        #expect(selection.servers.map(\.state) == [.on, .off, .off])
+
+        selection.reset()
+        #expect(selection.serversToSend == nil && selection.toolsToSend == nil)
+        #expect(selection.servers.map(\.state) == [.on, .on, .on])
+    }
+
+    @Test func aListingCarriesTheDaemonsChoiceAndMachine() {
+        let absent = ClaudeToolListing(
+            Rafiki_V1_ListClaudeToolsResponse.with {
+                $0.choiceSource = "default"
+                $0.machine = "tools-machine"
+            })
+        #expect(absent.chosenServers == nil && absent.chosenTools == nil)
+        #expect(absent.choiceSource == "default" && absent.machine == "tools-machine")
+        let empty = ClaudeToolListing(
+            Rafiki_V1_ListClaudeToolsResponse.with {
+                $0.chosenMcpServers.items = []
+                $0.chosenTools.items = ["Skill"]
+                $0.choiceSource = "preset"
+            })
+        #expect(empty.chosenServers == [] && empty.chosenTools == ["Skill"])
+        #expect(empty.choiceSource == "preset")
+    }
+
     @Test func theTreeKeepsBothClaudeListsAndWhetherTheyWerePresent() {
         var tree = AgentTree()
         tree.seed([
@@ -721,5 +778,51 @@ private func listingResponse() -> Rafiki_V1_ListClaudeToolsResponse {
             return
         }
         #expect(listing.builtins.map(\.name) == ["Skill", "Bash"])
+    }
+
+    @Test func aPlannedSpawnListingAsksTheSpawnAndCarriesItsChoice() async throws {
+        let daemon = try await StubServer { request in
+            switch request.method {
+            case "ListClaudeTools":
+                return try .unary(
+                    Rafiki_V1_ListClaudeToolsResponse.with {
+                        $0.servers = [
+                            .with {
+                                $0.name = "claude_docs"
+                                $0.shortName = "claude_docs"
+                                $0.status = "connected"
+                            }
+                        ]
+                        $0.chosenMcpServers.items = ["claude_docs"]
+                        $0.chosenTools.items = ["Skill"]
+                        $0.choiceSource = "preset"
+                        $0.machine = "tools-machine"
+                    })
+            default: return try .error(404, code: "not_found")
+            }
+        }
+        let client = try RafikiClient(baseURL: daemon.url, token: "token")
+        defer { client.shutdown() }
+        let store = ClaudeToolStore(client: client)
+        let spawn = Rafiki_V1_SpawnRequest.with {
+            $0.cwd = "/work"
+            $0.preset = "seat"
+            $0.executors = ["e2"]
+        }
+        store.load(target: .planned(spawn))
+        #expect(
+            await waitUntil {
+                if case .loaded = store.state { return true } else { return false }
+            })
+        guard case .loaded(let listing) = store.state else {
+            Issue.record("expected a listing")
+            return
+        }
+        #expect(listing.chosenServers == ["claude_docs"] && listing.chosenTools == ["Skill"])
+        #expect(listing.choiceSource == "preset" && listing.machine == "tools-machine")
+        let asked = try daemon.requests[0].message(Rafiki_V1_ListClaudeToolsRequest.self)
+        #expect(asked.childID.isEmpty && asked.hasSpawn && !asked.choiceOnly && !asked.refresh)
+        #expect(asked.spawn.cwd == "/work" && asked.spawn.preset == "seat")
+        #expect(asked.spawn.executors == ["e2"])
     }
 }

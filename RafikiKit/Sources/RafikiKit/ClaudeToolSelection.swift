@@ -45,11 +45,26 @@ public struct ClaudeToolListing: Equatable, Sendable {
     public let builtins: [Tool]
     /// When the machine answered the listing, or nil when it did not say.
     public let listedAt: Date?
+    /// What the daemon answered for the agent or planned spawn: nil when a list is absent.
+    public let chosenServers: [String]?
+    public let chosenTools: [String]?
+    /// "default", "preset" or "request" for a planned spawn, empty for a child.
+    public let choiceSource: String
+    /// The machine asked or that would be asked, empty for the daemon's own host.
+    public let machine: String
 
-    public init(servers: [Server], builtins: [Tool], listedAt: Date? = nil) {
+    public init(
+        servers: [Server], builtins: [Tool], listedAt: Date? = nil,
+        chosenServers: [String]? = nil, chosenTools: [String]? = nil,
+        choiceSource: String = "", machine: String = ""
+    ) {
         self.servers = servers
         self.builtins = builtins
         self.listedAt = listedAt
+        self.chosenServers = chosenServers
+        self.chosenTools = chosenTools
+        self.choiceSource = choiceSource
+        self.machine = machine
     }
 
     public init(_ response: Rafiki_V1_ListClaudeToolsResponse) {
@@ -60,6 +75,10 @@ public struct ClaudeToolListing: Equatable, Sendable {
         }
         builtins = response.builtins.map { Tool(name: $0.name, bytes: $0.bytes) }
         listedAt = response.hasListedAt ? response.listedAt.date : nil
+        chosenServers = response.hasChosenMcpServers ? response.chosenMcpServers.items : nil
+        chosenTools = response.hasChosenTools ? response.chosenTools.items : nil
+        choiceSource = response.choiceSource
+        machine = response.machine
     }
 
     /// Whether a context breakdown tools group is one of Claude Code's own servers: the group is
@@ -450,6 +469,17 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         self = ClaudeToolSelection(listing: listing, servers: storedServers, tools: storedTools)
     }
 
+    /// Takes `servers` and `tools` as what the daemon chose for this agent, leaving the current
+    /// choice as it is: a list that does not differ from them is not sent, and `reset` goes back
+    /// to them.
+    public mutating func setBaseline(servers: [String]?, tools: [String]?) {
+        let daemon = ClaudeToolSelection(listing: listing, servers: servers, tools: tools)
+        storedServers = servers
+        storedTools = tools
+        baselineServers = daemon.serverEntries
+        baselineTools = daemon.toolEntries
+    }
+
     // MARK: - Summaries
 
     /// A stored claude_mcp_servers list in one line, such as "claude_docs, linear (4 tools)",
@@ -486,6 +516,34 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         guard !tools.isEmpty else { return "none" }
         var seen: Set<String> = []
         return tools.filter { !$0.isEmpty && seen.insert($0).inserted }.joined(separator: ", ")
+    }
+
+    /// The built-in part of a planned spawn's summary: "all built-in", "no built-in", or how many
+    /// names it has, such as "4 built-in".
+    public static func builtinSummary(_ tools: [String]?) -> String {
+        guard let tools, !tools.contains("all") else { return "all built-in" }
+        let names = Set(tools.filter { !$0.isEmpty })
+        guard !names.isEmpty else { return "no built-in" }
+        return "\(names.count) built-in"
+    }
+
+    /// What a planned spawn would get in one line, such as "claude_docs, 4 built-in".
+    public static func choiceSummary(servers: [String]?, tools: [String]?) -> String {
+        "\(serverSummary(servers)), \(builtinSummary(tools))"
+    }
+
+    /// The row of a new agent: what it would get, with where the lists came from as a prefix when
+    /// the daemon chose them, such as "Default: claude_docs, 4 built-in" or "Preset: linear, all
+    /// built-in". An operator's own choice has no prefix.
+    public static func plannedSummary(
+        servers: [String]?, tools: [String]?, source: String
+    ) -> String {
+        let body = choiceSummary(servers: servers, tools: tools)
+        switch source {
+        case "default": return "Default: \(body)"
+        case "preset": return "Preset: \(body)"
+        default: return body
+        }
     }
 
     /// A claude child's own tool choice in one line for the edit form: "all", "none", or what it
@@ -667,6 +725,116 @@ public enum ClaudeToolMachine {
     }
 }
 
+/// What a planned spawn would get from the daemon without asking the machine: the two lists it
+/// would start with, where they came from, and the machine that would run it.
+public struct ClaudeToolChoice: Equatable, Sendable {
+    /// The lists the daemon answered: nil when a list is absent (Claude Code decides).
+    public let servers: [String]?
+    public let tools: [String]?
+    /// "default", "preset" or "request".
+    public let source: String
+    /// The machine's name, or empty for the daemon's own host.
+    public let machine: String
+
+    public init(servers: [String]?, tools: [String]?, source: String, machine: String) {
+        self.servers = servers
+        self.tools = tools
+        self.source = source
+        self.machine = machine
+    }
+
+    public init(_ response: Rafiki_V1_ListClaudeToolsResponse) {
+        servers = response.hasChosenMcpServers ? response.chosenMcpServers.items : nil
+        tools = response.hasChosenTools ? response.chosenTools.items : nil
+        source = response.choiceSource
+        machine = response.machine
+    }
+}
+
+/// The answer of the choice_only query a new-agent form asks for its row.
+public enum ClaudeToolChoiceAnswer: Equatable, Sendable {
+    case choice(ClaudeToolChoice)
+    case needsNewerServer
+    case failed
+}
+
+/// The unary call kept off the main actor so its request closure is not isolated to it.
+enum ClaudeToolChoiceCalls {
+    static func read(
+        client: RafikiClient, spawn: Rafiki_V1_SpawnRequest
+    ) async -> ClaudeToolChoiceAnswer {
+        do {
+            let response: Rafiki_V1_ListClaudeToolsResponse = try await client.call { control in
+                await control.listClaudeTools(
+                    request: .with {
+                        $0.spawn = spawn
+                        $0.choiceOnly = true
+                    })
+            }
+            return .choice(ClaudeToolChoice(response))
+        } catch let rafiki as RafikiError {
+            if case .other(.unimplemented) = rafiki.kind { return .needsNewerServer }
+            return .failed
+        } catch {
+            return .failed
+        }
+    }
+}
+
+/// A form that owns a claude child's choice of Claude Code's own tools: the edit form of a
+/// running agent and the new-agent form. The checklist draws the listing and edits the choice.
+@MainActor
+public protocol ClaudeToolsChoosing: AnyObject, Observable {
+    /// The client a listing is asked with.
+    var client: RafikiClient { get }
+    /// The choice being edited, once a listing arrived.
+    var claudeSelection: ClaudeToolSelection? { get set }
+    /// Whether the owner has read what a listing needs; false while it reads the agent.
+    var claudeReady: Bool { get }
+    /// Why the owner could not read what a listing needs, or nil.
+    var claudeLoadError: String? { get }
+    /// What a listing asks: a child or a planned spawn.
+    var claudeListingTarget: ClaudeToolTarget? { get }
+    /// Why a listing cannot be asked yet, such as a missing directory, or nil.
+    var claudeListingProblem: String? { get }
+    /// The machine the listing names, as the asking line shows it.
+    var claudeMachine: String { get }
+    /// Whether a save or confirmation is in flight.
+    var claudeBusy: Bool { get }
+    /// Whether the confirm button can act.
+    var claudeCanConfirm: Bool { get }
+    /// Whether the checklist must not be dismissed by a swipe or Escape.
+    var claudeBlocksDismissal: Bool { get }
+    /// The confirm button's title.
+    var claudeConfirmTitle: String { get }
+    /// The button that goes back to the daemon's choice, or nil when the owner has none.
+    var claudeResetTitle: String? { get }
+    /// The warnings of a stored change, kept until the form closes.
+    var claudeWarnings: [String] { get }
+    /// The error of the last call, or nil.
+    var claudeError: String? { get }
+    /// Whether the checklist's status inset shows the warnings and the error.
+    var showsClaudeToolsStatus: Bool { get }
+    /// The line shown before a save that needs a restart, or nil.
+    func claudeRestartNotice(isExited: Bool) -> String?
+    /// Reads what a listing needs, once.
+    func prepareClaudeTools() async
+    /// Installs a listing, or updates the choice with a newer one.
+    func adoptClaudeListing(_ listing: ClaudeToolListing)
+    /// Drops the choice and closes.
+    func discardClaudeTools()
+    /// Goes back to the daemon's choice.
+    func resetClaudeTools()
+    /// Keeps or stores the choice. Returns true when the checklist can close.
+    func confirmClaudeTools() async -> Bool
+}
+
+/// What a Claude tools listing asks: a claude child, or a planned spawn that does not exist yet.
+public enum ClaudeToolTarget: Sendable {
+    case child(String)
+    case planned(Rafiki_V1_SpawnRequest)
+}
+
 /// Reads what Claude Code would load for a claude child, and holds the answer of the newest load
 /// only.
 @MainActor @Observable
@@ -691,6 +859,12 @@ public final class ClaudeToolStore {
     /// Starts a listing for `childID`, replacing any that is running. `refresh` asks the machine
     /// again instead of answering from the last listing. The newest one is the one shown.
     public func load(childID: String, refresh: Bool = false) {
+        load(target: .child(childID), refresh: refresh)
+    }
+
+    /// Starts a listing for a child or a planned spawn, replacing any that is running. `refresh`
+    /// asks the machine again instead of answering from the last listing.
+    public func load(target: ClaudeToolTarget, refresh: Bool = false) {
         loads += 1
         let mine = loads
         state = .loading
@@ -698,7 +872,7 @@ public final class ClaudeToolStore {
         let client = client
         task = Task { @MainActor [weak self] in
             do {
-                let response = try await Self.read(client, childID: childID, refresh: refresh)
+                let response = try await Self.read(client, target: target, refresh: refresh)
                 guard let self, mine == loads else { return }
                 state = .loaded(ClaudeToolListing(response))
             } catch {
@@ -726,14 +900,23 @@ public final class ClaudeToolStore {
 
     /// Kept off the main actor so the request closure is not isolated to it.
     private nonisolated static func read(
-        _ client: RafikiClient, childID: String, refresh: Bool
+        _ client: RafikiClient, target: ClaudeToolTarget, refresh: Bool
     ) async throws -> Rafiki_V1_ListClaudeToolsResponse {
         try await client.call {
-            await $0.listClaudeTools(
-                request: .with {
-                    $0.childID = childID
-                    $0.refresh = refresh
-                })
+            switch target {
+            case .child(let childID):
+                await $0.listClaudeTools(
+                    request: .with {
+                        $0.childID = childID
+                        $0.refresh = refresh
+                    })
+            case .planned(let spawn):
+                await $0.listClaudeTools(
+                    request: .with {
+                        $0.spawn = spawn
+                        $0.refresh = refresh
+                    })
+            }
         }
     }
 }

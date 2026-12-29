@@ -24,8 +24,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/graveland/rafiki.git",
       "state" : {
-        "revision" : "e20d2ccb8010448369c9f190655c264810d4522f",
-        "version" : "0.9.27"
+        "revision" : "edfe12f0def0948a4b299a52207372e25e3e6c37",
+        "version" : "0.9.28"
       }
     },
     {

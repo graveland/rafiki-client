@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.10-137
+
+- **Version numbers:** the app now has the first two parts of rafiki's version, and a build number that rises with every release. This is 0.10, build 137. "About Rafiki" also names the exact rafiki release the app was built for.
+
 ## 0.9.29-1
 
 - **Presets, choosing names:** "Only these" for tools, skills, MCP servers and secrets now opens one list with checkboxes and a search field, on the phone and on the Mac. Type a name or a pattern that is not in the list to add it.

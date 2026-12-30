@@ -67,7 +67,7 @@ upload: released archive ## Build for the phone and upload to TestFlight.
 
 deploy: deploy-macos deploy-ios
 
-tag: ## Tag this commit as the next release for the pinned rafiki version, unless it has one.
+tag: ## Tag this commit as a release, v<app version>-<build number>, unless it has the tag.
 	@scripts/tag.sh
 
 deploy-ios: upload

@@ -20,12 +20,17 @@ list to go through against a real daemon.
 
 ## Versions
 
-The app has the version of the rafiki release that its SDK comes from: app 0.9.29 is built and
-tested against `rafikid` v0.9.29. The app's own releases for one rafiki version are numbered: `make
-tag` tags the commit `v0.9.29-1`, then `v0.9.29-2`, and About shows that name. Apple allows no
-suffix, so TestFlight shows 0.9.29 and the build number, which is the number of commits. It has to
-rise with every release: an installed Mac app compares only this number to find an update. The app
-also works with older and newer servers: each side has an API level and refuses only a peer below its own
+The version of the app is the first two parts of the rafiki release that its SDK comes from: app
+0.9 is built and tested against `rafikid` v0.9.29. Apple reviews each new version for external
+testers, so a new rafiki patch release changes only the build. The build number is the number of
+commits. It has to rise with every release: an installed Mac app compares only this number to find an
+update. About and TestFlight show both, as in 0.10 (140), and About names the exact rafiki release.
+
+`make tag` tags the commit with both, as in `v0.10-140`, and wants a section of that name at the top of
+`CHANGELOG.md`. The commit that adds the section counts too, so its number is
+`git rev-list --count HEAD` plus one before that commit is made.
+
+The app also works with older and newer servers: each side has an API level and refuses only a peer below its own
 minimum (`RafikiProtocol.minDaemonLevel` for the app). Both also need the same protocol epoch, which
 rafiki changes only as a last resort. When one side refuses the other, the app says which is older
 and which release it was built for.
@@ -59,7 +64,7 @@ changes the `Package.resolved` files; do not commit that.
 | `make deploy-ios` | Release build for the phone, uploaded to TestFlight |
 | `make deploy-macos` | Release build installed in `/Applications` on this Mac, then started or restarted |
 | `make deploy` | Both |
-| `make tag` | Tags the commit as the next release for the pinned rafiki version, once `CHANGELOG.md` has its section |
+| `make tag` | Tags the commit as a release, `v<version>-<build>`, once `CHANGELOG.md` has its section |
 | `make sideload` | Release build on a connected phone, without TestFlight |
 | `make licenses` | Copies the licenses of the linked libraries to `App/Licenses` |
 | `make icon` | Renders the app icon from the drawings in `scripts/icon` |

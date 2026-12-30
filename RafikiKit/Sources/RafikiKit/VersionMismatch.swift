@@ -39,7 +39,7 @@ public enum VersionMismatch: Equatable, Sendable {
 
     /// Which side is older, and the rafiki release that fits this app.
     public func summary(
-        version: String = BuildStamp(info: Bundle.main.infoDictionary ?? [:]).version
+        version: String = BuildStamp(info: Bundle.main.infoDictionary ?? [:]).rafikiRelease
     ) -> String {
         isAppOlder
             ? "This app is older than the server. Update the app, which is built for rafiki \(version)."

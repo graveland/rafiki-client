@@ -1,7 +1,7 @@
 #!/bin/sh
-# Writes into the built Info.plist the app commit, the rafiki commit of the SDK and, as the app's
-# version, the rafiki release of the SDK. Apple allows only numbers and dots in that version, so
-# the app's own release, such as 0.9.20-2, is a key of its own. A dirty tree is marked.
+# Writes into the built Info.plist the app commit, the rafiki commit and release of the SDK and, as
+# the app's version, the first two parts of that release: a new version needs a review by Apple, and
+# a new rafiki patch release should not. A dirty tree is marked.
 set -eu
 stamp() {
 	commit=$(git -C "$1" rev-parse --short=8 HEAD 2>/dev/null) || { echo unknown; return; }
@@ -24,8 +24,8 @@ print(next(p["state"][sys.argv[1]] for p in json.load(sys.stdin) if p["identity"
 	rafiki=$(pin revision | cut -c1-8)
 	version=$(pin version)
 fi
-release=$(git -C "$SRCROOT" describe --tags --exact-match --match "v${version#v}-*" 2>/dev/null) || release=$version
-set_key RafikiClientRelease "${release#v}"
+version=${version#v}
 set_key RafikiClientCommit "$(stamp "$SRCROOT" .)"
 set_key RafikiCommit "$rafiki"
-set_key CFBundleShortVersionString "${version#v}"
+set_key RafikiRelease "$version"
+set_key CFBundleShortVersionString "$(echo "$version" | cut -d. -f1,2)"

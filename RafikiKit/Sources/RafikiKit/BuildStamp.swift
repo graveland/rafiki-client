@@ -3,12 +3,13 @@ import RafikiSDK
 
 /// What this app was built from, for the About screen.
 public struct BuildStamp: Sendable, Equatable {
-    /// The rafiki release this app is built on, which is its version for Apple.
+    /// The app's version, which is the first two parts of `rafikiRelease`.
     public let version: String
-    /// The app's own release for that version, such as `0.9.20-2`.
-    public let release: String
+    /// The number of commits, which tells the builds of one version apart.
     public let build: String
     public let appCommit: String
+    /// The rafiki release this app is built on, such as `0.10.0`.
+    public let rafikiRelease: String
     public let rafikiCommit: String
     public let epoch: Int
 
@@ -19,10 +20,9 @@ public struct BuildStamp: Sendable, Equatable {
             return value
         }
         version = value("CFBundleShortVersionString")
-        let named = value("RafikiClientRelease")
-        release = named == "unknown" ? version : named
         build = value("CFBundleVersion")
         appCommit = value("RafikiClientCommit")
+        rafikiRelease = value("RafikiRelease")
         rafikiCommit = value("RafikiCommit")
         epoch = RafikiProtocol.epoch
     }

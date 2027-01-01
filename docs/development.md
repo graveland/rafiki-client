@@ -21,7 +21,7 @@ list to go through against a real daemon.
 ## Versions
 
 The version of the app is the first two parts of the rafiki release that its SDK comes from: app
-0.10 is built and tested against `rafikid` v0.10.0. Apple reviews each new version for external
+0.10 is built and tested against `rafikid` v0.10.3. Apple reviews each new version for external
 testers, so a new rafiki patch release changes only the build. The build number is the number of
 commits. It has to rise with every release: an installed Mac app compares only this number to find an
 update. About and TestFlight show both, as in 0.10 (140), and About names the exact rafiki release.

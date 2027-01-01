@@ -210,6 +210,8 @@ final class AppModel {
         @ObservationIgnored private var wantsRailFocus = false
         /// Whether the agent list holds the keyboard, as the list itself reports it.
         @ObservationIgnored var agentListHasKeyboard = false
+        /// The same when the main window last lost the keyboard.
+        @ObservationIgnored private var agentListHadKeyboard = false
         /// The open agent went away by itself, so the one opened in its place was not chosen.
         @ObservationIgnored private var openAgentWentAway = false
         /// What the library window shows.
@@ -360,7 +362,21 @@ final class AppModel {
         /// Takes the question back when its window loses the keyboard, so that it cannot take a
         /// key typed there later.
         func windowLostKeyboard(_ window: NSWindow?) {
-            if endPrompt != nil, mac.isMainWindow(window) { endPrompt = nil }
+            guard mac.isMainWindow(window) else { return }
+            if endPrompt != nil { endPrompt = nil }
+            agentListHadKeyboard = agentListHasKeyboard
+        }
+
+        /// Gives the keyboard back to the pane that had it, because SwiftUI lets go of it when
+        /// another window of the app takes over. A click that brought the window forward has
+        /// chosen by the time this looks, and keeps its choice.
+        func windowGotKeyboard(_ window: NSWindow?) {
+            guard mac.isMainWindow(window) else { return }
+            let toAgentList = agentListHadKeyboard
+            Task { @MainActor [weak self] in
+                guard let self, mac.mainWindowIsBare, !mac.mainWindowHasSheet else { return }
+                if toAgentList { focusAgentList() } else { focusMessageBox() }
+            }
         }
 
         /// Ends the agent the way the answer asked.
@@ -402,6 +418,10 @@ final class AppModel {
                 if let agent = selectedAgent { requestEdit(agent) }
             case .toggleProtection:
                 if let agent = selectedAgent { Task { await toggleCloseProtection(agent) } }
+            case .secrets:
+                mac.openLibrary(.secrets)
+            case .presets:
+                mac.openLibrary(.presets)
             }
         }
 

@@ -69,6 +69,9 @@
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) {
                 model.windowLostKeyboard($0.object as? NSWindow)
             }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) {
+                model.windowGotKeyboard($0.object as? NSWindow)
+            }
             .onChange(of: model.agentToOpen, initial: true) { _, agent in
                 if let agent { model.openAgentToOpen(agent) }
             }

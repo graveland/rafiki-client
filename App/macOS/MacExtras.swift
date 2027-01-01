@@ -119,6 +119,12 @@
             window != nil && window === mainWindow
         }
 
+        /// Whether nothing in the main window holds its keyboard.
+        var mainWindowIsBare: Bool {
+            guard let mainWindow else { return false }
+            return mainWindow.firstResponder === mainWindow
+        }
+
         /// Whether a sheet or an alert is in front of the main window.
         var mainWindowHasSheet: Bool { mainWindow?.attachedSheet != nil }
 
@@ -297,9 +303,11 @@
             NSApp.isActive && mainWindow?.isVisible == true && isPersonAtMac
         }
 
-        func openApprovals() {
+        func openApprovals() { openLibrary(.approvals) }
+
+        func openLibrary(_ section: LibrarySection) {
             NSApp.activate(ignoringOtherApps: true)
-            owner?.librarySection = .approvals
+            owner?.librarySection = section
             libraryOpener?()
         }
 

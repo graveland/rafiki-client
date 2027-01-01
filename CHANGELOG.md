@@ -3,8 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
-## 0.10-144
+## 0.10-146
 
+- **Keys for the library on the Mac:** Option-Command-3 to Option-Command-7 open Tasks, Memory, Memory approvals, Presets and Secrets. In the agent list, `s` opens the secrets and `p` the presets, as in the cockpit.
+- **Coming back from another window** puts the cursor where it was, in the message box or the agent list.
 - **`x` twice** in the agent list stops or closes the selected agent, whether or not it has subagents. The cockpit does the same.
 - **Every tool in a preset:** the tools of a preset are chosen from all the built-in tools of the server, each with a line on what it does, and no longer only from the names other presets use. Needs rafiki with API level 10.
 - **Close protection** works with rafiki at API level 10. A protected agent is refused before it is stopped, closing others says which ones stayed, and changing its model keeps the protection.

@@ -19,6 +19,7 @@
 | n, r, e in the agent list | New agent; resume the selected exited agent; edit the selected agent |
 | x in the agent list | Stop the selected agent, or close it when it has exited |
 | X in the agent list | Close every exited agent |
+| s, p in the agent list | Open the secrets or the presets |
 | l in the agent list | Protect the selected agent from being closed, or clear that |
 | Right, Left | Expand or collapse the selected agent, and open the parent of a row that has none |
 | Command-Right, Command-Left | The same, in the agent list |
@@ -26,6 +27,7 @@
 | Option-Command-Right, Option-Command-Left | Expand or collapse every agent |
 | Shift-Command-E | Hide or show exited agents. A pinned or open one, or one with a running subagent, stays |
 | Option-Command-1, Option-Command-2 | The server's agents or questions |
+| Option-Command-3 to Option-Command-7 | Tasks, Memory, Memory approvals, Presets and Secrets, in the library window |
 | Control-1 to Control-9 | Switch to that server and the agent that was open there last, else its first pinned one, else the first of its list |
 | Command-1 to Command-9 | Open that pinned agent, ready to type |
 | Command-P | Pin or unpin the agent |

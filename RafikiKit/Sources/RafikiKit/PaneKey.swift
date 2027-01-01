@@ -42,6 +42,10 @@ public enum PaneKey {
         case edit
         /// `l`: protect the agent from close, or clear that.
         case toggleProtection
+        /// `s`: open the secrets.
+        case secrets
+        /// `p`: open the presets.
+        case presets
 
         public init?(letter: Character) {
             switch letter {
@@ -51,6 +55,8 @@ public enum PaneKey {
             case "r": self = .resume
             case "e": self = .edit
             case "l": self = .toggleProtection
+            case "s": self = .secrets
+            case "p": self = .presets
             default: return nil
             }
         }

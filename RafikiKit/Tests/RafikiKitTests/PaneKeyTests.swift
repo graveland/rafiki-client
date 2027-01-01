@@ -23,13 +23,15 @@ import Testing
         #expect(PaneKey.action(for: .letter("r"), in: .agentList) == .railVerb(.resume))
         #expect(PaneKey.action(for: .letter("e"), in: .agentList) == .railVerb(.edit))
         #expect(PaneKey.action(for: .letter("l"), in: .agentList) == .railVerb(.toggleProtection))
+        #expect(PaneKey.action(for: .letter("s"), in: .agentList) == .railVerb(.secrets))
+        #expect(PaneKey.action(for: .letter("p"), in: .agentList) == .railVerb(.presets))
         // A letter whose verb the app does not have is not the window's key.
         #expect(PaneKey.action(for: .letter("q"), in: .agentList) == nil)
         #expect(PaneKey.action(for: .letter("t"), in: .agentList) == nil)
     }
 
     @Test func theMessageBoxKeepsLetters() {
-        for letter in ["n", "x", "X", "r", "e", "l"] as [Character] {
+        for letter in ["n", "x", "X", "r", "e", "l", "s", "p"] as [Character] {
             #expect(PaneKey.action(for: .letter(letter), in: .messageBox) == nil, "\(letter)")
         }
     }

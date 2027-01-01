@@ -50,18 +50,23 @@
                 Button("Tasks") {
                     openLibrary(.tasks)
                 }
+                .keyboardShortcut("3", modifiers: [.command, .option])
                 Button("Memory") {
                     openLibrary(.memory)
                 }
+                .keyboardShortcut("4", modifiers: [.command, .option])
                 Button("Memory approvals") {
                     openLibrary(.approvals)
                 }
+                .keyboardShortcut("5", modifiers: [.command, .option])
                 Button("Presets") {
                     openLibrary(.presets)
                 }
+                .keyboardShortcut("6", modifiers: [.command, .option])
                 Button("Secrets") {
                     openLibrary(.secrets)
                 }
+                .keyboardShortcut("7", modifiers: [.command, .option])
                 Divider()
                 Button("Expand all agents") { model.setAllExpanded(true) }
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .option])

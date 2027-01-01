@@ -108,18 +108,18 @@
                     }
                 }
                 Button("Pin or unpin agent") { if let selected { model.togglePin(selected) } }
-                    .keyboardShortcut("p", modifiers: .command)
+                    .agentShortcut(.pin)
                 Button("Edit agent") { if let selected { model.requestEdit(selected) } }
-                    .keyboardShortcut("e", modifiers: .command)
+                    .agentShortcut(.edit)
                 Button("Resume") {
                     if let selected, AgentRowText.isExited(selected) {
                         Task { await model.resume(selected) }
                     }
                 }
                 Button("Stop agent") { if let selected { model.requestStop(selected) } }
-                    .keyboardShortcut("k", modifiers: .command)
+                    .agentShortcut(.stop)
                 Button("Close agent") { if let selected { model.requestClose(selected) } }
-                    .keyboardShortcut(.delete, modifiers: [.command, .shift])
+                    .agentShortcut(.close)
             }
             CommandMenu("Questions") {
                 Button("Next question") {

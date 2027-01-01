@@ -26,6 +26,7 @@
 | Command-E | Edit the agent |
 | Command-K | Stop the agent. It keeps its conversation and resumes later |
 | Shift-Command-Delete | Close the agent |
+| Right click an agent | The open agent's menu shows these keys beside Pin, Edit, Stop agent and Close |
 | Command-V in the message box | Attach the image on the clipboard |
 | Shift-Return in the message box | Start a new line |
 | Escape | Close the question or form |

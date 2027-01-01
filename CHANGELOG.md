@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.10-140
+
+- **Keys in an agent's context menu on the Mac:** a right click on an agent shows the key beside Pin, Edit, Stop agent and Close when that agent is the open one. Clone, Compact, Clear and Resume have no key, so they show none.
+
 ## 0.10-139
 
 - **Shortcuts on the Mac:** Command-P pins and unpins the open agent, Command-K stops it (it resumes later), Command-R moves the keyboard to the agent list, and Command-Up and Command-Down switch agents. In the agent list, Command-Right and Command-Left expand and collapse the way the arrow keys do.

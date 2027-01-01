@@ -14,6 +14,8 @@ public struct Agent: Identifiable, Equatable, Sendable {
     public var cwd: String
     public var parentID: String?
     public var isNative: Bool
+    /// Protected from close: the daemon refuses to close it and the sweep skips it.
+    public var isCloseProtected = false
     /// The machine status. It is never drawn; `display` is what the eye sees.
     public var status: String
     public var display: Display
@@ -296,10 +298,13 @@ public struct AgentTree: Sendable {
     }
 
     /// The agents a fleet-wide close takes: the exited ones, leaving out the native subagents,
-    /// which close with their parent and that sweep never touches. The daemon's sweep is the
-    /// authority and answers with what it closed; this is what the confirmation names.
+    /// which close with their parent and that sweep never touches, and the agents protected
+    /// from close, which the sweep skips. The daemon's sweep is the authority and answers with
+    /// what it closed; this is what the confirmation names.
     public func closableExited() -> [Agent] {
-        rows(expanded: nil).map(\.agent).filter { !$0.isNative && $0.display == .exited }
+        rows(expanded: nil).map(\.agent).filter {
+            !$0.isNative && !$0.isCloseProtected && $0.display == .exited
+        }
     }
 
     /// Every held agent below `id`, depth first.
@@ -354,6 +359,7 @@ public struct AgentTree: Sendable {
                 summary.hasClaudeMcpServers ? summary.claudeMcpServers.items : nil
             entry.agent.claudeTools = summary.hasClaudeTools ? summary.claudeTools.items : nil
             entry.agent.isNative = summary.labels[Self.nativeLabel] == "1"
+            entry.agent.isCloseProtected = CloseProtection.isProtected(summary.labels)
 
             if summary.hasLatestOrdinal {
                 entry.ordinal = max(entry.ordinal ?? summary.latestOrdinal, summary.latestOrdinal)

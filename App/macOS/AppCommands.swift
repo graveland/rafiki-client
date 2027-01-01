@@ -120,6 +120,10 @@
                     .agentShortcut(.stop)
                 Button("Close agent") { if let selected { model.requestClose(selected) } }
                     .agentShortcut(.close)
+                Button(selected?.isCloseProtected == true ? "Unprotect from close" : "Protect from close") {
+                    if let selected { Task { await model.toggleCloseProtection(selected) } }
+                }
+                .agentShortcut(.protect)
                 Button("Close all exited agents") { model.requestCloseExited() }
                     .agentShortcut(.closeExited)
             }

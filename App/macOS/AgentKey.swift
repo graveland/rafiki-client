@@ -10,10 +10,11 @@
         case stop
         case close
         case closeExited
+        case protect
 
         var key: KeyEquivalent {
             switch self {
-            case .pin: return "p"
+            case .pin, .protect: return "p"
             case .edit: return "e"
             case .stop: return "k"
             case .close, .closeExited: return .delete
@@ -24,6 +25,7 @@
             switch self {
             case .close: return [.command, .shift]
             case .closeExited: return [.command, .shift, .option]
+            case .protect: return [.command, .shift]
             case .pin, .edit, .stop: return .command
             }
         }

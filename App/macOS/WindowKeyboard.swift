@@ -32,8 +32,15 @@
             case UInt16(kVK_DownArrow):
                 return .down
             default:
-                return nil
+                return character(event).map(PaneKey.Key.letter)
             }
+        }
+
+        /// The character a key press types, which is what a question answered with letters reads.
+        /// Escape and the arrows type nothing. Case is kept: `X` is not `x` in the agent list.
+        static func character(_ event: NSEvent) -> Character? {
+            guard let characters = event.characters, characters.count == 1 else { return nil }
+            return characters.first
         }
     }
 #endif

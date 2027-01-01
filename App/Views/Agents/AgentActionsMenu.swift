@@ -53,6 +53,12 @@ struct AgentActionsMenu: View {
                     .agentShortcut(showsKeys ? .stop : nil)
                 #endif
             }
+            Button(agent.isCloseProtected ? "Unprotect from close" : "Protect from close") {
+                Task { await model.toggleCloseProtection(agent) }
+            }
+            #if os(macOS)
+                .agentShortcut(showsKeys ? .protect : nil)
+            #endif
             Button("Close", role: .destructive) {
                 model.requestClose(agent)
             }

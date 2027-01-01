@@ -16,6 +16,10 @@
 | Command-Period | Stop turn |
 | Up, Down | Move through the agent list, which keeps the keyboard |
 | Return, Escape in the agent list | Go back to the message box of the selected agent |
+| n, r, e in the agent list | New agent; resume the selected exited agent; edit the selected agent |
+| x in the agent list | Stop the selected agent, or close it when it has exited |
+| X in the agent list | Close every exited agent |
+| l in the agent list | Protect the selected agent from being closed, or clear that |
 | Right, Left | Expand or collapse the selected agent, and open the parent of a row that has none |
 | Command-Right, Command-Left | The same, in the agent list |
 | Command-Up, Command-Down | Previous or next agent, from anywhere |
@@ -28,8 +32,10 @@
 | Command-E | Edit the agent |
 | Command-K | Stop the agent. It keeps its conversation and resumes later |
 | Shift-Command-Delete | Close the agent |
+| Shift-Command-P | Protect the agent from being closed, or clear that |
 | Option-Shift-Command-Delete | Close every exited agent, after asking |
-| Right click an agent | The open agent's menu shows these keys beside Pin, Edit, Stop agent and Close |
+| Right click an agent | The open agent's menu shows these keys beside Pin, Edit, Stop agent, Protect and Close |
+| A letter in the stop or close question | `a` takes the subagents too, `o` only the agent, `k` only its subagents, `e` closes only the subagents that have exited, and `y` answers an agent with no subagents. Any other key cancels |
 | Command-V in the message box | Attach the image on the clipboard |
 | Shift-Return in the message box | Start a new line |
 | Escape | Close the question or form |

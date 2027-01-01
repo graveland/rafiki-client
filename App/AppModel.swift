@@ -304,6 +304,72 @@ final class AppModel {
             selectedAgentID.flatMap(composer(for:))?.requestFocus()
         }
 
+        /// The question a stop or a close asks, waiting for its answer key. While it is up every
+        /// key belongs to it.
+        private(set) var endPrompt: EndPrompt?
+
+        /// Asks before ending `agent`, the way the cockpit's `x` does: the outcome follows the
+        /// row's state, one letter per answer, and any other key cancels.
+        private func askToEnd(_ agent: Agent, verb: EndPrompt.Verb) {
+            let below = session?.agents.tree.descendants(of: agent.id) ?? []
+            endPrompt = EndPrompt(
+                agentID: agent.id, name: agent.title, verb: verb,
+                liveSubagents: below.filter { $0.display != .exited }.count,
+                exitedSubagents: below.filter { $0.display == .exited }.count)
+        }
+
+        /// Answers the open question with the key pressed. Returns whether a question was waiting:
+        /// while one is, every key belongs to it.
+        func answerEndPrompt(_ key: Character?) -> Bool {
+            guard let prompt = endPrompt else { return false }
+            endPrompt = nil
+            guard let key, let action = prompt.action(for: key) else { return true }
+            Task { await performEnd(prompt.agentID, action: action) }
+            return true
+        }
+
+        /// Ends the agent the way the answer asked.
+        func performEnd(_ id: String, action: EndPrompt.Action) async {
+            guard let session, let agent = session.agents.tree.agent(id), !agent.isNative else {
+                return
+            }
+            do {
+                switch action.verb {
+                case .stop:
+                    try await session.actions.kill(id, scope: action.scope)
+                case .close:
+                    let warning = try await session.actions.close(id, scope: action.scope)
+                    if let warning {
+                        showMessage(title: "Close \(agent.title)", message: warning)
+                    }
+                }
+            } catch {
+                showMessage(
+                    title: "Could not \(action.verb.word) \(agent.title)",
+                    message: message(for: error))
+            }
+            pruneSelection()
+        }
+
+        /// Runs one of the agent list's bare letters.
+        private func perform(_ verb: PaneKey.RailVerb) {
+            switch verb {
+            case .newAgent:
+                presentSpawn()
+            case .endAgent:
+                endSelected()
+            case .closeExited:
+                requestCloseExited()
+            case .resume:
+                guard let agent = selectedAgent, AgentRowText.isExited(agent) else { return }
+                Task { await resume(agent) }
+            case .edit:
+                if let agent = selectedAgent { requestEdit(agent) }
+            case .toggleProtection:
+                if let agent = selectedAgent { Task { await toggleCloseProtection(agent) } }
+            }
+        }
+
         /// Gives the keyboard to the agent list, where the arrow keys move through the rows and
         /// expand or collapse them.
         func focusAgentList() {
@@ -344,6 +410,7 @@ final class AppModel {
             case .focus(.messageBox): focusMessageBox()
             case .focus(.agentList): focusAgentList()
             case .moveSelection(let by): moveSelection(by: by)
+            case .railVerb(let verb): perform(verb)
             }
         }
 
@@ -765,6 +832,7 @@ final class AppModel {
         setSelectedAgent(id)
         ensureComposer(for: id)
         #if os(macOS)
+            endPrompt = nil
             if !selectionIsFromTheAgentListKeys { focusMessageBox() }
         #endif
     }
@@ -1305,12 +1373,45 @@ final class AppModel {
 
     func requestStop(_ agent: Agent) {
         guard !agent.isNative, agent.display != .exited else { return }
-        dialog = .confirmStop(agent: agent, subagentCount: subagentCount(for: agent))
+        #if os(macOS)
+            askToEnd(agent, verb: .stop)
+        #else
+            dialog = .confirmStop(agent: agent, subagentCount: subagentCount(for: agent))
+        #endif
     }
 
     func requestClose(_ agent: Agent) {
         guard !agent.isNative else { return }
-        dialog = .confirmClose(agent: agent, subagentCount: subagentCount(for: agent))
+        #if os(macOS)
+            askToEnd(agent, verb: .close)
+        #else
+            dialog = .confirmClose(agent: agent, subagentCount: subagentCount(for: agent))
+        #endif
+    }
+
+    /// Stops the open agent, or closes it when it has exited, after asking with letters.
+    func endSelected() {
+        guard let agent = selectedAgent, !agent.isNative else { return }
+        #if os(macOS)
+            askToEnd(agent, verb: AgentRowText.isExited(agent) ? .close : .stop)
+        #endif
+    }
+
+    /// Protects the agent from being closed, or clears that. The label is the daemon's: a server
+    /// that does not know it yet refuses the write, and says so.
+    func toggleCloseProtection(_ agent: Agent) async {
+        guard let session, !agent.isNative else { return }
+        do {
+            try await session.actions.setCloseProtection(agent.id, on: !agent.isCloseProtected)
+        } catch let error as RafikiError where error.reason == "invalid_args" {
+            showMessage(
+                title: "Close protection needs a newer server",
+                message: "This server does not let an operator protect an agent from being closed yet.")
+        } catch {
+            showMessage(
+                title: "Could not change the close protection of \(agent.title)",
+                message: message(for: error))
+        }
     }
 
     /// Asks before closing every exited agent on the server: the daemon's own sweep is the

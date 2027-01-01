@@ -49,6 +49,10 @@
             }
             .onChange(of: model.openAgent, initial: true) { _, _ in model.leaveGoneAgent() }
             .onWindowKeyDown { event in
+                guard event.type == .keyDown else { return false }
+                if model.endPrompt != nil {
+                    return model.answerEndPrompt(WindowKeyboard.character(event))
+                }
                 guard let key = WindowKeyboard.key(event),
                     let action = PaneKey.action(
                         for: key, in: WindowKeyboard.isInTextField ? .messageBox : .agentList)
@@ -144,6 +148,9 @@
 
         @ViewBuilder private var detailColumn: some View {
             VStack(spacing: 0) {
+                if let prompt = model.endPrompt {
+                    EndPromptBar(text: prompt.text)
+                }
                 SessionProblemBanner(model: model)
                 OfflineBanner(cachedAt: model.session?.cachedAt)
                 detailContent

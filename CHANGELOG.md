@@ -3,6 +3,12 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.10-142
+
+- **Agent verbs as letters on the Mac:** in the agent list, `n` starts a new agent, `x` stops the selected one (or closes it when it has exited), `X` closes every exited agent, `r` resumes an exited one, `e` edits it and `l` protects it from being closed.
+- **Answers with letters:** stopping or closing an agent now asks with one key per answer instead of a button: `a` takes the subagents too, `o` only this agent, `k` only its subagents, `e` closes only the subagents that have exited, and any other key cancels.
+- **Close protection:** Shift-Command-P, `l` in the agent list, or the agent's own menu marks an agent that close must not touch. It shows a lock beside its row and `X` leaves it alone. Needs a server that knows the label; an older one says so.
+
 ## 0.10-141
 
 - **Tab now moves between the message box and the agent list on the Mac,** instead of landing on a button. In the agent list the arrow keys move and open/collapse rows, Return opens the selected agent's message box and Escape goes back to it.

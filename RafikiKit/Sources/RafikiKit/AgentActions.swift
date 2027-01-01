@@ -23,9 +23,30 @@ import RafikiSDK
     }
 
     public func kill(_ id: String, includingDescendants: Bool) async throws {
-        let scope = Self.scope(includingDescendants)
+        try await kill(id, scope: includingDescendants ? .targetAndDescendants : .targetOnly)
+    }
+
+    /// Stops the agent, and whatever the scope takes with it. The daemon refuses
+    /// `.exitedDescendantsOnly`: killing something already exited is meaningless.
+    public func kill(_ id: String, scope: AgentScope) async throws {
         do {
-            _ = try await AgentActionCalls.kill(client: client, id: id, scope: scope)
+            _ = try await AgentActionCalls.kill(
+                client: client, id: id, scope: Self.proto(scope))
+        } catch {
+            await agents.refresh()
+            throw error
+        }
+        await agents.refresh()
+    }
+
+    /// Protects the agent from being closed, or clears that. Only a user credential may write
+    /// this label; a server that does not know it yet refuses the write.
+    public func setCloseProtection(_ id: String, on: Bool) async throws {
+        do {
+            try await AgentActionCalls.setLabels(
+                client: client, id: id,
+                set: on ? [CloseProtection.label: CloseProtection.setValue] : [:],
+                remove: on ? [] : [CloseProtection.label])
         } catch {
             await agents.refresh()
             throw error
@@ -52,12 +73,18 @@ import RafikiSDK
         return closed
     }
 
-    /// A live agent is stopped first. Returns a warning when the stop could not be confirmed.
+    /// A live agent is stopped first, as the cockpit's close does. Returns a warning when the
+    /// stop could not be confirmed.
     public func close(_ id: String, includingDescendants: Bool) async throws -> String? {
-        let scope = Self.scope(includingDescendants)
+        try await close(id, scope: includingDescendants ? .targetAndDescendants : .targetOnly)
+    }
+
+    /// Closes the agent with the scope asked for. A scope that takes the target or its
+    /// descendants stops first; one that takes only exited rows stops nothing.
+    public func close(_ id: String, scope: AgentScope) async throws -> String? {
         do {
-            let warning = try await stopIfLive(id: id, scope: scope)
-            try await AgentActionCalls.close(client: client, id: id, scope: scope)
+            let warning = try await stopForClose(id: id, scope: scope)
+            try await AgentActionCalls.close(client: client, id: id, scope: Self.proto(scope))
             await agents.refresh()
             return warning
         } catch {
@@ -66,15 +93,25 @@ import RafikiSDK
         }
     }
 
-    private func stopIfLive(id: String, scope: Rafiki_V1_DescendantScope) async throws -> String? {
-        if agents.tree.agent(id)?.display == .exited {
-            guard scope == .targetAndDescendants else { return nil }
-            guard agents.tree.descendants(of: id).contains(where: { $0.display != .exited }) else {
-                return nil
-            }
+    /// The stop a close sends before it closes, as the cockpit's close does: the target when the
+    /// scope includes it, the descendants when it includes them, and nothing at all for a close
+    /// that takes only exited rows (`rafiki close` stops a live target first, though: `x` on a
+    /// live agent is a stop, the GUI's Close is a close of whatever it names).
+    private func stopForClose(id: String, scope: AgentScope) async throws -> String? {
+        guard scope != .exitedDescendantsOnly else { return nil }
+        let targetLive = agents.tree.agent(id)?.display != .exited
+        let liveBelow = agents.tree.descendants(of: id).contains { $0.display != .exited }
+        let stops: Bool
+        switch scope {
+        case .targetOnly: stops = targetLive
+        case .targetAndDescendants: stops = targetLive || liveBelow
+        case .descendantsOnly: stops = liveBelow
+        case .exitedDescendantsOnly: stops = false
         }
+        guard stops else { return nil }
         do {
-            let response = try await AgentActionCalls.kill(client: client, id: id, scope: scope)
+            let response = try await AgentActionCalls.kill(
+                client: client, id: id, scope: Self.proto(scope))
             if !response.stopUnconfirmedIds.isEmpty {
                 return Self.unconfirmedWarning(response.stopUnconfirmedIds)
             }
@@ -94,8 +131,13 @@ import RafikiSDK
             : "the stops of \(ids.count) agents could not be confirmed"
     }
 
-    private static func scope(_ includingDescendants: Bool) -> Rafiki_V1_DescendantScope {
-        includingDescendants ? .targetAndDescendants : .targetOnly
+    private static func proto(_ scope: AgentScope) -> Rafiki_V1_DescendantScope {
+        switch scope {
+        case .targetOnly: return .targetOnly
+        case .targetAndDescendants: return .targetAndDescendants
+        case .descendantsOnly: return .descendantsOnly
+        case .exitedDescendantsOnly: return .exitedDescendantsOnly
+        }
     }
 }
 
@@ -128,6 +170,21 @@ private enum AgentActionCalls {
                 request: .with {
                     $0.childID = id
                     $0.scope = scope
+                })
+        }
+    }
+
+    /// Sets and removes labels on one child. The caller has already decided which keys it may
+    /// write: close protection is the one reserved key an operator may set, and only from here.
+    static func setLabels(
+        client: RafikiClient, id: String, set: [String: String], remove: [String]
+    ) async throws {
+        _ = try await client.call { control in
+            await control.setLabels(
+                request: .with {
+                    $0.childID = id
+                    $0.set = set
+                    $0.remove = remove
                 })
         }
     }

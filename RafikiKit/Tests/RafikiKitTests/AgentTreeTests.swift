@@ -717,6 +717,18 @@ private func ids(_ rows: [AgentRow]) -> [String] {
         #expect(rows(warning: "Overhead grew by 40k since the last turn.") == rows(warning: ""))
     }
 
+    @Test func aProtectedAgentIsReadFromItsLabelAndKeptOutOfTheSweep() {
+        var tree = AgentTree()
+        var protected = summary("kept", "kept", status: "exited")
+        protected.labels["rafiki/close-protection"] = "1"
+        var unprotected = summary("gone", "gone", status: "exited")
+        unprotected.labels["rafiki/close-protection"] = "0"
+        tree.seed([protected, unprotected])
+        #expect(tree.agent("kept")?.isCloseProtected == true)
+        #expect(tree.agent("gone")?.isCloseProtected == false)
+        #expect(tree.closableExited().map(\.id) == ["gone"])
+    }
+
     @Test func aFleetCloseCountsOnlyExitedAgentsThatAreNotNative() {
         var tree = AgentTree()
         tree.seed([

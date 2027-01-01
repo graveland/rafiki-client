@@ -114,6 +114,12 @@ private struct AgentRowContent: View {
                         .font(.body)
                         .fontWeight(agent.needsOperator ? .semibold : .regular)
                         .lineLimit(lineLimit)
+                    if agent.isCloseProtected {
+                        Image(systemName: "lock.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .accessibilityLabel("Protected from close")
+                    }
                     if hiddenCount > 0 {
                         Text("\(hiddenCount)")
                             .font(.caption2)

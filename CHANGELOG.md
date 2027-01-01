@@ -3,6 +3,11 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.10-141
+
+- **Tab now moves between the message box and the agent list on the Mac,** instead of landing on a button. In the agent list the arrow keys move and open/collapse rows, Return opens the selected agent's message box and Escape goes back to it.
+- **Close all exited agents:** Option-Shift-Command-Delete, or the Agent menu, closes every exited agent on the server after asking. Nothing running is stopped; transcripts are kept.
+
 ## 0.10-140
 
 - **Keys in an agent's context menu on the Mac:** a right click on an agent shows the key beside Pin, Edit, Stop agent and Close when that agent is the open one. Clone, Compact, Clear and Resume have no key, so they show none.

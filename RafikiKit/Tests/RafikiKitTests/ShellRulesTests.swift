@@ -155,6 +155,15 @@ import Testing
         #expect(AgentActionText.stopMessage(parent, subagentCount: 0) == "This stops alpha.")
     }
 
+    @Test func theFleetCloseNamesItsCount() {
+        #expect(AgentActionText.exitedPhrase(1) == "1 exited agent")
+        #expect(AgentActionText.exitedPhrase(4) == "4 exited agents")
+        #expect(AgentActionText.closeExitedTitle(1) == "Close 1 exited agent?")
+        #expect(AgentActionText.closeExitedTitle(3) == "Close 3 exited agents?")
+        #expect(AgentActionText.closeExitedButton(2) == "Close 2 exited agents")
+        #expect(AgentActionText.closeExitedMessage.contains("transcript is kept"))
+    }
+
     @Test func cachedAgeReadsAsAPhrase() {
         let now = Date(timeIntervalSince1970: 1_000_000)
         func at(_ seconds: TimeInterval) -> Date { now.addingTimeInterval(-seconds) }

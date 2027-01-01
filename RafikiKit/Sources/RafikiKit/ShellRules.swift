@@ -291,6 +291,22 @@ public enum AgentActionText {
     public static func closeWithSubagents(_ agent: Agent, subagentCount: Int) -> String {
         "Close \(agent.title) and its \(subagentPhrase(subagentCount))"
     }
+
+    public static func closeExitedTitle(_ count: Int) -> String {
+        "Close \(exitedPhrase(count))?"
+    }
+
+    public static let closeExitedMessage =
+        "Every exited agent closes, whichever agent it hangs under. A closed agent cannot be resumed; its transcript is kept."
+
+    public static func closeExitedButton(_ count: Int) -> String {
+        "Close \(exitedPhrase(count))"
+    }
+
+    /// The count the fleet-wide close names: a sweep of one still names one.
+    public static func exitedPhrase(_ count: Int) -> String {
+        count == 1 ? "1 exited agent" : "\(count) exited agents"
+    }
 }
 
 /// The wording of the sign-out and remove confirmations.

@@ -48,6 +48,14 @@
                 }
             }
             .onChange(of: model.openAgent, initial: true) { _, _ in model.leaveGoneAgent() }
+            .onWindowKeyDown { event in
+                guard let key = WindowKeyboard.key(event),
+                    let action = PaneKey.action(
+                        for: key, in: WindowKeyboard.isInTextField ? .messageBox : .agentList)
+                else { return false }
+                model.performPaneAction(action)
+                return true
+            }
             .onChange(of: model.agentToOpen, initial: true) { _, agent in
                 if let agent { model.selectAgent(agent) }
             }

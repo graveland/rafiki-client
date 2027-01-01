@@ -38,6 +38,7 @@ enum AppDialog {
     case confirmClear(agent: Agent)
     case confirmStop(agent: Agent, subagentCount: Int)
     case confirmClose(agent: Agent, subagentCount: Int)
+    case confirmCloseExited(count: Int)
     case confirmSignOut(server: ServerProfile)
     case confirmRemove(server: ServerProfile)
 
@@ -51,6 +52,8 @@ enum AppDialog {
             return AgentActionText.clearTitle(agent)
         case .confirmClose(let agent, _):
             return AgentActionText.closeTitle(agent)
+        case .confirmCloseExited(let count):
+            return AgentActionText.closeExitedTitle(count)
         case .confirmSignOut(let server):
             return ServerActionText.signOutTitle(server)
         case .confirmRemove(let server):
@@ -68,6 +71,8 @@ enum AppDialog {
             return AgentActionText.clearMessage
         case .confirmClose(let agent, let count):
             return AgentActionText.closeMessage(agent, subagentCount: count)
+        case .confirmCloseExited:
+            return AgentActionText.closeExitedMessage
         case .confirmSignOut(let server):
             return ServerActionText.signOutMessage(server)
         case .confirmRemove(let server):
@@ -315,19 +320,30 @@ final class AppModel {
             return wantsRailFocus
         }
 
-        /// Whether the keystroke being handled is the agent list's own arrow keys: bare Up and Down,
-        /// which move through the rows, and Left, which collapses them or opens the parent, bare or
-        /// with Command. The keyboard stays in the list then; every other selection, a click, a form
-        /// that made the agent, a server that opened it, Command with an arrow or a digit, goes to
-        /// the message box. An arrow key carries the number pad and function flags, which no one
-        /// holds, so only the four modifiers count.
+        /// Whether the keystroke being handled is the agent list's own movement: Up and Down,
+        /// which move through the rows and switch agent with Command, and Left, which folds a row
+        /// or opens its parent. The keyboard stays in the list then; every other selection, a
+        /// click, a new agent, a form that made it, Command with a digit or a server that opened
+        /// one, goes to the message box. An arrow key carries the number pad and function flags,
+        /// which no one holds, so only the four modifiers count.
         private var selectionIsFromTheAgentListKeys: Bool {
-            guard let event = NSApp.currentEvent, event.type == .keyDown else { return false }
+            guard let event = NSApp.currentEvent, event.type == .keyDown,
+                !WindowKeyboard.isInTextField
+            else { return false }
             let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
             switch event.specialKey {
-            case .upArrow, .downArrow: return modifiers.isEmpty
+            case .upArrow, .downArrow: return modifiers.isEmpty || modifiers == .command
             case .leftArrow: return modifiers.isEmpty || modifiers == .command
             default: return false
+            }
+        }
+
+        /// Does what a pane key asks, as `PaneKey.action` decided it.
+        func performPaneAction(_ action: PaneKey.Action) {
+            switch action {
+            case .focus(.messageBox): focusMessageBox()
+            case .focus(.agentList): focusAgentList()
+            case .moveSelection(let by): moveSelection(by: by)
             }
         }
 
@@ -1295,6 +1311,36 @@ final class AppModel {
     func requestClose(_ agent: Agent) {
         guard !agent.isNative else { return }
         dialog = .confirmClose(agent: agent, subagentCount: subagentCount(for: agent))
+    }
+
+    /// Asks before closing every exited agent on the server: the daemon's own sweep is the
+    /// authority on what it takes, and this names what the list holds.
+    func requestCloseExited() {
+        guard let session else { return }
+        let count = session.agents.tree.closableExited().count
+        guard count > 0 else {
+            showMessage(title: "No exited agents", message: "There is nothing to close.")
+            return
+        }
+        dialog = .confirmCloseExited(count: count)
+    }
+
+    /// Closes every exited agent the caller owns. Nothing is stopped: the daemon sweeps only
+    /// rows that have already exited.
+    func closeAllExited() async {
+        guard let session else { return }
+        do {
+            let closed = try await session.actions.closeAllExited()
+            guard !closed.isEmpty else {
+                showMessage(title: "No exited agents", message: "There is nothing to close.")
+                return
+            }
+            showMessage(
+                title: "Closed \(AgentActionText.exitedPhrase(closed.count))",
+                message: "Their transcripts are kept.")
+        } catch {
+            showMessage(title: "Could not close the exited agents", message: message(for: error))
+        }
     }
 
     func requestSignOut(_ server: ServerProfile) {

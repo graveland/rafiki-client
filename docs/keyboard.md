@@ -10,10 +10,12 @@
 | Shift-Command-F | Search all conversations, in the library window |
 | Command-J | Next question |
 | Click an agent, or make one | Open it with the cursor in its message box |
+| Tab, Shift-Tab | Switch the keyboard between the message box and the agent list |
 | Command-L | Write a message |
 | Command-R | Move to the agent list, where the arrow keys move, expand and collapse |
 | Command-Period | Stop turn |
 | Up, Down | Move through the agent list, which keeps the keyboard |
+| Return, Escape in the agent list | Go back to the message box of the selected agent |
 | Right, Left | Expand or collapse the selected agent, and open the parent of a row that has none |
 | Command-Right, Command-Left | The same, in the agent list |
 | Command-Up, Command-Down | Previous or next agent, from anywhere |
@@ -26,6 +28,7 @@
 | Command-E | Edit the agent |
 | Command-K | Stop the agent. It keeps its conversation and resumes later |
 | Shift-Command-Delete | Close the agent |
+| Option-Shift-Command-Delete | Close every exited agent, after asking |
 | Right click an agent | The open agent's menu shows these keys beside Pin, Edit, Stop agent and Close |
 | Command-V in the message box | Attach the image on the clipboard |
 | Shift-Return in the message box | Start a new line |

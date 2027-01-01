@@ -295,6 +295,13 @@ public struct AgentTree: Sendable {
         return out
     }
 
+    /// The agents a fleet-wide close takes: the exited ones, leaving out the native subagents,
+    /// which close with their parent and that sweep never touches. The daemon's sweep is the
+    /// authority and answers with what it closed; this is what the confirmation names.
+    public func closableExited() -> [Agent] {
+        rows(expanded: nil).map(\.agent).filter { !$0.isNative && $0.display == .exited }
+    }
+
     /// Every held agent below `id`, depth first.
     public func descendants(of id: String) -> [Agent] {
         guard entries[id] != nil else { return [] }

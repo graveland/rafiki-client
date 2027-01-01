@@ -38,6 +38,20 @@ import RafikiSDK
         try await AgentModels.command(client, id: id, text)
     }
 
+    /// Closes every exited agent the caller owns, and answers the ids it closed. The sweep never
+    /// stops a running agent, and every transcript is kept.
+    public func closeAllExited() async throws -> [String] {
+        let closed: [String]
+        do {
+            closed = try await AgentActionCalls.closeAllExited(client: client)
+        } catch {
+            await agents.refresh()
+            throw error
+        }
+        await agents.refresh()
+        return closed
+    }
+
     /// A live agent is stopped first. Returns a warning when the stop could not be confirmed.
     public func close(_ id: String, includingDescendants: Bool) async throws -> String? {
         let scope = Self.scope(includingDescendants)
@@ -116,5 +130,13 @@ private enum AgentActionCalls {
                     $0.scope = scope
                 })
         }
+    }
+
+    /// The whole fleet the caller owns, no age filter: every exited agent goes.
+    static func closeAllExited(client: RafikiClient) async throws -> [String] {
+        let response: Rafiki_V1_CloseAllExitedResponse = try await client.call { control in
+            await control.closeAllExited(request: .with { _ in })
+        }
+        return response.childIds
     }
 }

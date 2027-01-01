@@ -716,4 +716,15 @@ private func ids(_ rows: [AgentRow]) -> [String] {
         }
         #expect(rows(warning: "Overhead grew by 40k since the last turn.") == rows(warning: ""))
     }
+
+    @Test func aFleetCloseCountsOnlyExitedAgentsThatAreNotNative() {
+        var tree = AgentTree()
+        tree.seed([
+            summary("idle", "alpha", status: "idle"),
+            summary("done", "beta", status: "exited"),
+            summary("native", "sub", parent: "idle", status: "exited", native: true),
+            summary("child", "sub2", parent: "idle", status: "exited"),
+        ])
+        #expect(Set(tree.closableExited().map(\.id)) == ["done", "child"])
+    }
 }

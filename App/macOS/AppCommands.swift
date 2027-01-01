@@ -120,6 +120,8 @@
                     .agentShortcut(.stop)
                 Button("Close agent") { if let selected { model.requestClose(selected) } }
                     .agentShortcut(.close)
+                Button("Close all exited agents") { model.requestCloseExited() }
+                    .agentShortcut(.closeExited)
             }
             CommandMenu("Questions") {
                 Button("Next question") {

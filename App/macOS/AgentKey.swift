@@ -9,19 +9,21 @@
         case edit
         case stop
         case close
+        case closeExited
 
         var key: KeyEquivalent {
             switch self {
             case .pin: return "p"
             case .edit: return "e"
             case .stop: return "k"
-            case .close: return .delete
+            case .close, .closeExited: return .delete
             }
         }
 
         var modifiers: EventModifiers {
             switch self {
             case .close: return [.command, .shift]
+            case .closeExited: return [.command, .shift, .option]
             case .pin, .edit, .stop: return .command
             }
         }

@@ -4,6 +4,11 @@ import SwiftUI
 /// The agent tree for the active server.
 struct AgentListView: View {
     @Bindable var model: AppModel
+    #if os(macOS)
+        /// The agent list takes the keyboard when Command-R asks for it, and keeps it while the
+        /// arrow keys move through the rows.
+        @FocusState private var listFocused: Bool
+    #endif
 
     var body: some View {
         Group {
@@ -132,17 +137,22 @@ struct AgentListView: View {
             ) {
                 self.rows(pinned, rest, serverID: serverID, expanded: expanded)
             }
-            .onKeyPress(.rightArrow) {
-                guard let item = rows.first(where: { $0.id == model.selectedAgentID }),
+            .focused($listFocused)
+            .onChange(of: model.railFocusRequests, initial: true) { _, _ in
+                if model.takeRailFocusRequest() { listFocused = true }
+            }
+            .onKeyPress(.rightArrow, phases: .down) { press in
+                guard ListArrowKeys.accepts(press.modifiers),
+                    let item = rows.first(where: { $0.id == model.selectedAgentID }),
                     item.childCount > 0, !expanded.contains(item.id)
                 else { return .ignored }
                 model.setExpanded(true, serverID: serverID, agentID: item.id)
                 return .handled
             }
-            .onKeyPress(.leftArrow) {
-                guard let item = rows.first(where: { $0.id == model.selectedAgentID }) else {
-                    return .ignored
-                }
+            .onKeyPress(.leftArrow, phases: .down) { press in
+                guard ListArrowKeys.accepts(press.modifiers),
+                    let item = rows.first(where: { $0.id == model.selectedAgentID })
+                else { return .ignored }
                 if item.childCount > 0, expanded.contains(item.id) {
                     model.setExpanded(false, serverID: serverID, agentID: item.id)
                     return .handled
@@ -162,3 +172,14 @@ struct AgentListView: View {
         }
     #endif
 }
+
+#if os(macOS)
+    /// The agent list's own arrow keys: nothing held, or Command alone. An arrow key also reports
+    /// the number pad and function flags, which nobody holds, so only the four modifiers count.
+    private enum ListArrowKeys {
+        static func accepts(_ modifiers: EventModifiers) -> Bool {
+            let held = modifiers.intersection([.command, .shift, .control, .option])
+            return held.isEmpty || held == .command
+        }
+    }
+#endif

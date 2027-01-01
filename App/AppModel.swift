@@ -199,6 +199,10 @@ final class AppModel {
         }
 
         var sidebar: SidebarItem?
+        /// Counts the requests for the agent list to take the keyboard.
+        private(set) var railFocusRequests = 0
+        /// A request no agent list has taken yet, for one that is not on screen.
+        @ObservationIgnored private var wantsRailFocus = false
         /// What the library window shows.
         var librarySection = LibrarySection.search
         /// Counts the requests for the search field, to give it the keyboard again.
@@ -283,24 +287,46 @@ final class AppModel {
             mac.revealMainWindow()
         }
 
+        /// Whether a question or a form is in front of the conversation, which owns the keyboard
+        /// while it is up.
+        private var sheetIsUp: Bool {
+            shownQuestion != nil || openSpawn != nil || agentEdit != nil || agentClone != nil
+        }
+
         /// Gives the keyboard to the open agent's message box, unless a sheet is in front of it.
         func focusMessageBox() {
-            guard shownQuestion == nil, openSpawn == nil, agentEdit == nil,
-                agentClone == nil
-            else { return }
+            guard !sheetIsUp else { return }
             selectedAgentID.flatMap(composer(for:))?.requestFocus()
         }
 
-        /// Whether the keystroke being handled is a bare arrow key, which is how the agent list
-        /// moves its selection and expands or collapses it. The keyboard stays in the list then;
-        /// every other selection, a click, a form that made the agent, a server that opened it
-        /// or a menu shortcut, goes to the message box.
+        /// Gives the keyboard to the agent list, where the arrow keys move through the rows and
+        /// expand or collapse them.
+        func focusAgentList() {
+            guard !sheetIsUp else { return }
+            if let session { sidebar = .agents(session.server.id) }
+            wantsRailFocus = true
+            railFocusRequests += 1
+        }
+
+        /// Whether the manager of the agent list must give it the keyboard. Each request is
+        /// answered once.
+        func takeRailFocusRequest() -> Bool {
+            defer { wantsRailFocus = false }
+            return wantsRailFocus
+        }
+
+        /// Whether the keystroke being handled is the agent list's own arrow keys: bare Up and Down,
+        /// which move through the rows, and Left, which collapses them or opens the parent, bare or
+        /// with Command. The keyboard stays in the list then; every other selection, a click, a form
+        /// that made the agent, a server that opened it, Command with an arrow or a digit, goes to
+        /// the message box. An arrow key carries the number pad and function flags, which no one
+        /// holds, so only the four modifiers count.
         private var selectionIsFromTheAgentListKeys: Bool {
-            guard let event = NSApp.currentEvent, event.type == .keyDown,
-                event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
-            else { return false }
+            guard let event = NSApp.currentEvent, event.type == .keyDown else { return false }
+            let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
             switch event.specialKey {
-            case .upArrow, .downArrow, .leftArrow: return true
+            case .upArrow, .downArrow: return modifiers.isEmpty
+            case .leftArrow: return modifiers.isEmpty || modifiers == .command
             default: return false
             }
         }

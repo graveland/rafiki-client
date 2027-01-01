@@ -72,7 +72,9 @@ is an action and what should happen.
   message box.
 - On the Mac click an agent in the list and then create one: the cursor is in its message box
   each time. Move through the list with Up and Down: the selection moves and the keyboard stays
-  in the list.
+  in the list. Command-R puts the keyboard in the list, Command-Right and Command-Left expand
+  and collapse the rows there, Command-Up and Command-Down switch agents, Command-P pins the
+  open agent and Command-K stops it after asking.
 - Watch an agent work: its row and the line above the message box move, the line names what
   runs, a command that exits non-zero is orange with its code, and a call that did not go
   through is red.

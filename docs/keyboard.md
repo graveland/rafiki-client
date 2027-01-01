@@ -11,18 +11,20 @@
 | Command-J | Next question |
 | Click an agent, or make one | Open it with the cursor in its message box |
 | Command-L | Write a message |
+| Command-R | Move to the agent list, where the arrow keys move, expand and collapse |
 | Command-Period | Stop turn |
 | Up, Down | Move through the agent list, which keeps the keyboard |
-| Right, Left | Expand or collapse the selected agent |
-| Option-Command-Up, Option-Command-Down | Previous or next agent, from anywhere |
+| Right, Left | Expand or collapse the selected agent, and open the parent of a row that has none |
+| Command-Right, Command-Left | The same, in the agent list |
+| Command-Up, Command-Down | Previous or next agent, from anywhere |
 | Option-Command-Right, Option-Command-Left | Expand or collapse every agent |
 | Shift-Command-E | Hide or show exited agents. A pinned or open one, or one with a running subagent, stays |
 | Option-Command-1, Option-Command-2 | The server's agents or questions |
 | Control-1 to Control-9 | Switch to that server and the agent that was open there last, else its first pinned one, else the first of its list |
 | Command-1 to Command-9 | Open that pinned agent, ready to type |
-| Shift-Command-P | Pin or unpin the agent |
+| Command-P | Pin or unpin the agent |
 | Command-E | Edit the agent |
-| Shift-Command-Period | Stop the agent |
+| Command-K | Stop the agent. It keeps its conversation and resumes later |
 | Shift-Command-Delete | Close the agent |
 | Command-V in the message box | Attach the image on the clipboard |
 | Shift-Return in the message box | Start a new line |

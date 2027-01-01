@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.10-139
+
+- **Shortcuts on the Mac:** Command-P pins and unpins the open agent, Command-K stops it (it resumes later), Command-R moves the keyboard to the agent list, and Command-Up and Command-Down switch agents. In the agent list, Command-Right and Command-Left expand and collapse the way the arrow keys do.
+
 ## 0.10-138
 
 - **The cursor follows the agent on the Mac:** choosing an agent in the list, or making one, puts the cursor in its message box, as Command with a digit already did. Moving through the list with the arrow keys keeps the keyboard in the list.

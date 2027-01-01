@@ -86,15 +86,19 @@
                     model.focusMessageBox()
                 }
                 .keyboardShortcut("l", modifiers: .command)
+                Button("Move to the agent list") {
+                    model.focusAgentList()
+                }
+                .keyboardShortcut("r", modifiers: .command)
                 Button("Stop turn") {
                     model.stopTurn()
                 }
                 .keyboardShortcut(".", modifiers: .command)
                 Divider()
                 Button("Previous agent") { model.moveSelection(by: -1) }
-                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+                    .keyboardShortcut(.upArrow, modifiers: .command)
                 Button("Next agent") { model.moveSelection(by: 1) }
-                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+                    .keyboardShortcut(.downArrow, modifiers: .command)
                 Divider()
                 Menu("Pinned agents") {
                     ForEach(1...PinnedAgents.shortcutCount, id: \.self) { number in
@@ -104,7 +108,7 @@
                     }
                 }
                 Button("Pin or unpin agent") { if let selected { model.togglePin(selected) } }
-                    .keyboardShortcut("p", modifiers: [.command, .shift])
+                    .keyboardShortcut("p", modifiers: .command)
                 Button("Edit agent") { if let selected { model.requestEdit(selected) } }
                     .keyboardShortcut("e", modifiers: .command)
                 Button("Resume") {
@@ -113,7 +117,7 @@
                     }
                 }
                 Button("Stop agent") { if let selected { model.requestStop(selected) } }
-                    .keyboardShortcut(".", modifiers: [.command, .shift])
+                    .keyboardShortcut("k", modifiers: .command)
                 Button("Close agent") { if let selected { model.requestClose(selected) } }
                     .keyboardShortcut(.delete, modifiers: [.command, .shift])
             }

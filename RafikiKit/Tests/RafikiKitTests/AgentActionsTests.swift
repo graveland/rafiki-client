@@ -95,6 +95,29 @@ private func liveServer() async throws -> StubServer {
         store.stop()
     }
 
+    @Test func aProtectedAgentIsRefusedBeforeAnythingStops() async throws {
+        var held = summary("c1")
+        held.labels = [CloseProtection.label: CloseProtection.setValue]
+        let server = try await StubServer { request in
+            if isMethod(request, "kill") { return try .unary(Rafiki_V1_KillResponse()) }
+            if isMethod(request, "close") {
+                return try .unary(Rafiki_V1_CloseResponse.with { $0.keptDescendantIds = ["c3"] })
+            }
+            return try .error(404, code: "not_found")
+        }
+        let client = try RafikiClient(baseURL: server.url, token: "t")
+        let store = AgentStore(client: client, held: listing([held, summary("c2", parent: "c1")]))
+        let actions = AgentActions(client: client, agents: store)
+        for scope in [AgentScope.targetOnly, .targetAndDescendants] {
+            await #expect(throws: RafikiError.self) { _ = try await actions.close("c1", scope: scope) }
+        }
+        #expect(server.requests.isEmpty)
+
+        // Its subagents can still be closed, and what stayed is told.
+        let note = try await actions.close("c1", scope: .descendantsOnly)
+        #expect(note == CloseProtection.keptSubagents(1))
+    }
+
     @Test func aKillThatFindsItExitedStillCloses() async throws {
         let server = try await StubServer { request in
             if isMethod(request, "kill") {

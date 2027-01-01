@@ -81,6 +81,34 @@ private final class Daemon: Sendable {
             defaults: UserDefaults(suiteName: "preset.\(UUID())")!, server: UUID())
     }
 
+    @Test func theToolsOfTheServerReplaceTheExamples() async throws {
+        let row = Rafiki_V1_PresetRow.with {
+            $0.name = "work"
+            $0.kind = "fundi"
+            $0.tools.items = ["read"]
+        }
+        let old = try form(row, on: try await Daemon(nil).serve())
+        await old.load()
+        #expect(old.toolNames == ["read"] && !old.knowsEveryTool)
+
+        let server = try await StubServer { request in
+            guard request.method == "ListBuiltinTools" else { return .proxyError(500) }
+            return try .unary(
+                Rafiki_V1_ListBuiltinToolsResponse.with {
+                    $0.tools = ["bash", "read"].map { name in
+                        .with {
+                            $0.name = name
+                            $0.summary = "Does \(name)."
+                        }
+                    }
+                })
+        }
+        let new = try form(row, on: server)
+        await new.load()
+        #expect(new.toolNames == ["bash", "read"] && new.knowsEveryTool)
+        #expect(new.toolSummaries["bash"] == "Does bash." && !new.hasChanges)
+    }
+
     @Test func anUntouchedPresetGoesBackAsItCame() async throws {
         let server = try await Daemon(nil).serve()
         #expect(try form(full(), on: server).row == full())

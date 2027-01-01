@@ -8,17 +8,20 @@ struct NameChecklistView: View {
     let title: String
     @Binding var list: PresetList
     let known: [String]
+    let details: [String: String]
     let onClose: () -> Void
     @State private var checklist: NameChecklist
     @State private var search = ""
 
     init(
-        title: String, list: Binding<PresetList>, known: [String], isComplete: Bool,
+        title: String, list: Binding<PresetList>, known: [String], details: [String: String] = [:],
+        isComplete: Bool,
         onClose: @escaping () -> Void
     ) {
         self.title = title
         self._list = list
         self.known = known
+        self.details = details
         self.onClose = onClose
         self._checklist = State(
             initialValue: NameChecklist(
@@ -113,7 +116,8 @@ struct NameChecklistView: View {
                 }
                 ForEach(matches) { row in
                     NameCheckRow(
-                        name: row.name, isChosen: list.names.contains(row.name), note: row.note
+                        name: row.name, detail: details[row.name],
+                        isChosen: list.names.contains(row.name), note: row.note
                     ) {
                         list.toggle(row.name)
                     }
@@ -133,6 +137,7 @@ struct NameChecklistView: View {
 /// A name in the checklist: a plain button with a checkmark and the selected trait.
 private struct NameCheckRow: View {
     let name: String
+    let detail: String?
     let isChosen: Bool
     let note: String?
     let action: () -> Void
@@ -143,7 +148,13 @@ private struct NameCheckRow: View {
                 Image(systemName: isChosen ? "checkmark.square.fill" : "square")
                     .foregroundStyle(isChosen ? Color.accentColor : Color.secondary)
                     .accessibilityHidden(true)
-                Text(name).font(.callout.monospaced()).lineLimit(1)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).font(.callout.monospaced()).lineLimit(1)
+                    if let detail {
+                        Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                    }
+                }
                 Spacer(minLength: 8)
                 if let note {
                     Text(note).font(.caption).foregroundStyle(.secondary)
@@ -158,6 +169,7 @@ private struct NameCheckRow: View {
 
     private var label: String {
         var parts = [name, isChosen ? "chosen" : "not chosen"]
+        if let detail { parts.append(detail) }
         if let note { parts.append(note) }
         return parts.joined(separator: ", ")
     }

@@ -129,7 +129,8 @@ public enum AgentFork {
         return try await AgentForkCalls.spawn(client, request)
     }
 
-    /// Finishes a replacement: closes the source and gives the new agent its name and what a spawn
+    /// Finishes a replacement: closes the source, whose close protection the new agent already
+    /// carries, and gives the new agent its name and what a spawn
     /// cannot carry. Both agents exist until the close, so a step that fails is told and the rest
     /// still runs, except that the name is free only once the source is closed.
     static func replace(
@@ -147,6 +148,10 @@ public enum AgentFork {
             }
         }
         let closed = await step("The old agent is still open") {
+            // Before the stop: a close refused after it would leave the agent stopped.
+            if CloseProtection.isProtected(source.labels) {
+                try await AgentForkCalls.unprotect(client, id: source.childID)
+            }
             try await AgentForkCalls.close(client, id: source.childID)
         }
         if closed, !source.name.isEmpty {
@@ -218,6 +223,16 @@ private enum AgentForkCalls {
                 request: .with {
                     $0.childID = id
                     $0.scope = .targetOnly
+                })
+        }
+    }
+
+    static func unprotect(_ client: RafikiClient, id: String) async throws {
+        _ = try await client.call { control in
+            await control.setLabels(
+                request: .with {
+                    $0.childID = id
+                    $0.remove = [CloseProtection.label]
                 })
         }
     }

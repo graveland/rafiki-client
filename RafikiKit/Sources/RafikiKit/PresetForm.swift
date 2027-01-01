@@ -214,8 +214,13 @@ public final class PresetForm: Identifiable, ModelChoosing, ClaudeToolsChoosing 
     public private(set) var secretNames: [String] = []
     /// The names of the operator's keys, for each provider with one.
     public private(set) var keyNames: [String: [String]] = [:]
-    /// The tools that any preset names: the daemon has no list of tools to ask for.
-    public let toolNames: [String]
+    /// The built-in tools of the server. From a server that does not list them, the names that any
+    /// preset holds.
+    public private(set) var toolNames: [String]
+    /// What each tool does, for the ones the server lists.
+    public private(set) var toolSummaries: [String: String] = [:]
+    /// Whether `toolNames` is every tool there is, not only examples.
+    public var knowsEveryTool: Bool { !toolSummaries.isEmpty }
     public private(set) var isSaving = false
     /// The preset as the daemon stored it.
     public private(set) var saved: Rafiki_V1_PresetRow?
@@ -278,11 +283,17 @@ public final class PresetForm: Identifiable, ModelChoosing, ClaudeToolsChoosing 
         async let skills = PresetCalls.skills(client)
         async let servers = PresetCalls.servers(client)
         async let secrets = PresetCalls.secrets(client)
+        async let tools = PresetCalls.tools(client)
         async let keys = PresetCalls.keys(client)
         await loadModels()
         skillNames = await skills
         serverNames = await servers
         secretNames = await secrets
+        let listed = await tools
+        if !listed.isEmpty {
+            toolNames = listed.map(\.name)
+            toolSummaries = Dictionary(listed.map { ($0.name, $0.summary) }) { first, _ in first }
+        }
         keyNames = await keys
         claudeValuesChanged(immediately: true)
     }
@@ -744,6 +755,13 @@ enum PresetCalls {
             await control.listSkills(request: .init())
         }
         return (response?.rows ?? []).filter { !$0.shadowed }.map { "\($0.namespace):\($0.name)" }.sorted()
+    }
+
+    static func tools(_ client: RafikiClient) async -> [Rafiki_V1_BuiltinTool] {
+        let response: Rafiki_V1_ListBuiltinToolsResponse? = try? await client.call { control in
+            await control.listBuiltinTools(request: .init())
+        }
+        return response?.tools ?? []
     }
 
     static func servers(_ client: RafikiClient) async -> [String] {

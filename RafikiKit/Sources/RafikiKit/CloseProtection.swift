@@ -13,6 +13,26 @@ public enum CloseProtection {
     public static func isProtected(_ labels: [String: String]) -> Bool {
         labels[label] == setValue
     }
+
+    /// Why a protected agent is not closed. Nothing was stopped either.
+    public static func refusal(_ title: String) -> String {
+        "\(title) is protected from close. Choose Unprotect from close first. Nothing was stopped."
+    }
+
+    public static func keptSubagents(_ count: Int) -> String {
+        count == 1
+            ? "1 subagent stays, because it is protected from close."
+            : "\(count) subagents stay, because they are protected from close."
+    }
+
+    /// What a sweep left alone, or nil when that is nothing.
+    public static func keptExited(_ count: Int) -> String? {
+        switch count {
+        case 0: nil
+        case 1: "1 exited agent stays, because it is protected from close."
+        default: "\(count) exited agents stay, because they are protected from close."
+        }
+    }
 }
 
 /// What a stop or a close takes with it, as the daemon's `DescendantScope` names it.

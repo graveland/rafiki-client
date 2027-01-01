@@ -59,18 +59,25 @@ import RafikiSDK
         try await AgentModels.command(client, id: id, text)
     }
 
-    /// Closes every exited agent the caller owns, and answers the ids it closed. The sweep never
-    /// stops a running agent, and every transcript is kept.
-    public func closeAllExited() async throws -> [String] {
-        let closed: [String]
+    /// What a sweep did: the agents it closed, and the exited ones it left alone because they are
+    /// protected from close.
+    public struct Sweep: Equatable, Sendable {
+        public let closed: [String]
+        public let kept: [String]
+    }
+
+    /// Closes every exited agent the caller owns. The sweep never stops a running agent, and every
+    /// transcript is kept.
+    public func closeAllExited() async throws -> Sweep {
+        let sweep: Sweep
         do {
-            closed = try await AgentActionCalls.closeAllExited(client: client)
+            sweep = try await AgentActionCalls.closeAllExited(client: client)
         } catch {
             await agents.refresh()
             throw error
         }
         await agents.refresh()
-        return closed
+        return sweep
     }
 
     /// A live agent is stopped first, as the cockpit's close does. Returns a warning when the
@@ -80,13 +87,22 @@ import RafikiSDK
     }
 
     /// Closes the agent with the scope asked for. A scope that takes the target or its
-    /// descendants stops first; one that takes only exited rows stops nothing.
+    /// descendants stops first; one that takes only exited rows stops nothing. A protected target
+    /// is refused before anything is stopped, because the server would refuse the close after it.
     public func close(_ id: String, scope: AgentScope) async throws -> String? {
+        let takesTarget = scope == .targetOnly || scope == .targetAndDescendants
+        if takesTarget, let agent = agents.tree.agent(id), agent.isCloseProtected {
+            throw RafikiError(
+                .other(.failedPrecondition), message: CloseProtection.refusal(agent.title))
+        }
         do {
             let warning = try await stopForClose(id: id, scope: scope)
-            try await AgentActionCalls.close(client: client, id: id, scope: Self.proto(scope))
+            let kept = try await AgentActionCalls.close(
+                client: client, id: id, scope: Self.proto(scope))
             await agents.refresh()
-            return warning
+            let notes = [warning, kept.isEmpty ? nil : CloseProtection.keptSubagents(kept.count)]
+            let text = notes.compactMap(\.self).joined(separator: "\n")
+            return text.isEmpty ? nil : text
         } catch {
             await agents.refresh()
             throw error
@@ -162,16 +178,18 @@ private enum AgentActionCalls {
         }
     }
 
+    /// Returns the subagents that stayed because they are protected from close.
     static func close(client: RafikiClient, id: String, scope: Rafiki_V1_DescendantScope)
-        async throws
+        async throws -> [String]
     {
-        _ = try await client.call { control in
+        let response: Rafiki_V1_CloseResponse = try await client.call { control in
             await control.close(
                 request: .with {
                     $0.childID = id
                     $0.scope = scope
                 })
         }
+        return response.keptDescendantIds
     }
 
     /// Sets and removes labels on one child. The caller has already decided which keys it may
@@ -190,10 +208,10 @@ private enum AgentActionCalls {
     }
 
     /// The whole fleet the caller owns, no age filter: every exited agent goes.
-    static func closeAllExited(client: RafikiClient) async throws -> [String] {
+    static func closeAllExited(client: RafikiClient) async throws -> AgentActions.Sweep {
         let response: Rafiki_V1_CloseAllExitedResponse = try await client.call { control in
             await control.closeAllExited(request: .with { _ in })
         }
-        return response.childIds
+        return .init(closed: response.childIds, kept: response.keptChildIds)
     }
 }

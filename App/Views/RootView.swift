@@ -104,7 +104,7 @@ struct RootView: View {
                 Task { await model.close(agent, includingDescendants: false) }
             }
             Button("Cancel", role: .cancel) {}
-        case .confirmCloseExited(let count):
+        case .confirmCloseExited(let count, _):
             Button(AgentActionText.closeExitedButton(count), role: .destructive) {
                 Task { await model.closeAllExited() }
             }

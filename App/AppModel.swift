@@ -38,7 +38,7 @@ enum AppDialog {
     case confirmClear(agent: Agent)
     case confirmStop(agent: Agent, subagentCount: Int)
     case confirmClose(agent: Agent, subagentCount: Int)
-    case confirmCloseExited(count: Int)
+    case confirmCloseExited(count: Int, kept: String?)
     case confirmSignOut(server: ServerProfile)
     case confirmRemove(server: ServerProfile)
 
@@ -52,7 +52,7 @@ enum AppDialog {
             return AgentActionText.clearTitle(agent)
         case .confirmClose(let agent, _):
             return AgentActionText.closeTitle(agent)
-        case .confirmCloseExited(let count):
+        case .confirmCloseExited(let count, _):
             return AgentActionText.closeExitedTitle(count)
         case .confirmSignOut(let server):
             return ServerActionText.signOutTitle(server)
@@ -71,8 +71,8 @@ enum AppDialog {
             return AgentActionText.clearMessage
         case .confirmClose(let agent, let count):
             return AgentActionText.closeMessage(agent, subagentCount: count)
-        case .confirmCloseExited:
-            return AgentActionText.closeExitedMessage
+        case .confirmCloseExited(_, let kept):
+            return [AgentActionText.closeExitedMessage, kept].compactMap(\.self).joined(separator: "\n")
         case .confirmSignOut(let server):
             return ServerActionText.signOutMessage(server)
         case .confirmRemove(let server):
@@ -1433,7 +1433,7 @@ final class AppModel {
     }
 
     func requestClose(_ agent: Agent) {
-        guard !agent.isNative else { return }
+        guard !agent.isNative, !refusesClose(agent) else { return }
         #if os(macOS)
             askToEnd(agent, verb: .close)
         #else
@@ -1441,9 +1441,17 @@ final class AppModel {
         #endif
     }
 
+    /// Says why a protected agent is not closed. Returns whether it is one.
+    private func refusesClose(_ agent: Agent) -> Bool {
+        guard agent.isCloseProtected else { return false }
+        showMessage(title: "Close \(agent.title)", message: CloseProtection.refusal(agent.title))
+        return true
+    }
+
     /// Stops the open agent, or closes it when it has exited, after asking with letters.
     func endSelected() {
         guard let agent = selectedAgent, !agent.isNative else { return }
+        if AgentRowText.isExited(agent), refusesClose(agent) { return }
         #if os(macOS)
             askToEnd(agent, verb: AgentRowText.isExited(agent) ? .close : .stop)
         #endif
@@ -1471,11 +1479,13 @@ final class AppModel {
     func requestCloseExited() {
         guard let session else { return }
         let count = session.agents.tree.closableExited().count
+        let kept = CloseProtection.keptExited(session.agents.tree.protectedExited().count)
         guard count > 0 else {
-            showMessage(title: "No exited agents", message: "There is nothing to close.")
+            showMessage(
+                title: "No exited agents to close", message: kept ?? "There is nothing to close.")
             return
         }
-        dialog = .confirmCloseExited(count: count)
+        dialog = .confirmCloseExited(count: count, kept: kept)
     }
 
     /// Closes every exited agent the caller owns. Nothing is stopped: the daemon sweeps only
@@ -1483,14 +1493,17 @@ final class AppModel {
     func closeAllExited() async {
         guard let session else { return }
         do {
-            let closed = try await session.actions.closeAllExited()
-            guard !closed.isEmpty else {
-                showMessage(title: "No exited agents", message: "There is nothing to close.")
+            let sweep = try await session.actions.closeAllExited()
+            let kept = CloseProtection.keptExited(sweep.kept.count)
+            guard !sweep.closed.isEmpty else {
+                showMessage(
+                    title: "No exited agents to close", message: kept ?? "There is nothing to close.")
                 return
             }
             showMessage(
-                title: "Closed \(AgentActionText.exitedPhrase(closed.count))",
-                message: "Their transcripts are kept.")
+                title: "Closed \(AgentActionText.exitedPhrase(sweep.closed.count))",
+                message: ["Their transcripts are kept.", kept].compactMap(\.self)
+                    .joined(separator: "\n"))
         } catch {
             showMessage(title: "Could not close the exited agents", message: message(for: error))
         }

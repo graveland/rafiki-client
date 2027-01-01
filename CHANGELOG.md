@@ -3,6 +3,11 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.10-144
+
+- **Every tool in a preset:** the tools of a preset are chosen from all the built-in tools of the server, each with a line on what it does, and no longer only from the names other presets use. Needs rafiki with API level 10.
+- **Close protection** works with rafiki at API level 10. A protected agent is refused before it is stopped, closing others says which ones stayed, and changing its model keeps the protection.
+
 ## 0.10-143
 
 - **Keys go where you mean them on the Mac:** letters act on agents only while the agent list has the keyboard, holding Command-K down no longer answers its own question, and an agent that opens because yours was closed elsewhere no longer takes what you are typing.

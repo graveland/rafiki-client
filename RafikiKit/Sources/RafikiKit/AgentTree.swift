@@ -307,6 +307,13 @@ public struct AgentTree: Sendable {
         }
     }
 
+    /// The exited agents that a fleet-wide close leaves alone.
+    public func protectedExited() -> [Agent] {
+        rows(expanded: nil).map(\.agent).filter {
+            !$0.isNative && $0.isCloseProtected && $0.display == .exited
+        }
+    }
+
     /// Every held agent below `id`, depth first.
     public func descendants(of id: String) -> [Agent] {
         guard entries[id] != nil else { return [] }

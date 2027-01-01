@@ -64,6 +64,7 @@ private func server(
         case "Send": return try .unary(Rafiki_V1_SendResponse())
         case "Kill": return try .error(409, code: "failed_precondition", reason: "child_exited")
         case "Close": return try .unary(Rafiki_V1_CloseResponse())
+        case "SetLabels": return try .unary(Rafiki_V1_SetLabelsResponse())
         case "Rename": return try .unary(Rafiki_V1_RenameResponse())
         case "SetSettings":
             return try .unary(Rafiki_V1_SetSettingsResponse.with { $0.warnings = warnings })
@@ -74,7 +75,7 @@ private func server(
 }
 
 private let steps: Set<String> = [
-    "Send", "Spawn", "Kill", "Close", "Rename", "SetSettings", "SetRouting",
+    "Send", "Spawn", "SetLabels", "Kill", "Close", "Rename", "SetSettings", "SetRouting",
 ]
 
 private func written(_ server: StubServer) -> [String] {
@@ -237,6 +238,25 @@ private func defaults() -> UserDefaults { UserDefaults(suiteName: "fork.\(UUID()
         #expect(form.isDone && form.replacement == "c_new")
         #expect(form.notices.contains { $0.hasPrefix("The old agent is still open") })
         #expect(!written(server).contains("Rename"))
+    }
+
+    @Test func aProtectedSourceIsUnprotectedBeforeItIsStopped() async throws {
+        let protected = source { $0.labels[CloseProtection.label] = CloseProtection.setValue }
+        let refusing = try await server(protected, refuse: "SetLabels")
+        let server = try await server(protected)
+        let form = try await edit(server)
+        form.model = "openrouter/z/glm"
+        await form.save()
+        #expect(Array(written(server).prefix(5)) == ["Spawn", "SetLabels", "Kill", "Close", "Rename"])
+        let labels = try #require(server.requests.first { $0.method == "SetLabels" })
+            .message(Rafiki_V1_SetLabelsRequest.self)
+        #expect(labels.childID == "c_a" && labels.remove == [CloseProtection.label])
+
+        let second = try await edit(refusing)
+        second.model = "openrouter/z/glm"
+        await second.save()
+        #expect(second.notices.contains { $0.hasPrefix("The old agent is still open") })
+        #expect(!written(refusing).contains("Kill") && !written(refusing).contains("Rename"))
     }
 
     @Test func aConversationThatDoesNotFitIsNotForked() async throws {

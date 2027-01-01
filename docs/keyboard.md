@@ -35,7 +35,7 @@
 | Shift-Command-P | Protect the agent from being closed, or clear that |
 | Option-Shift-Command-Delete | Close every exited agent, after asking |
 | Right click an agent | The open agent's menu shows these keys beside Pin, Edit, Stop agent, Protect and Close |
-| A letter in the stop or close question | `a` takes the subagents too, `o` only the agent, `k` only its subagents, `e` closes only the subagents that have exited, and `y` answers an agent with no subagents. Any other key cancels, and so does leaving the window. The answers can be clicked too |
+| A letter in the stop or close question | `a` takes the subagents too, `o` only the agent, `k` only its subagents, `e` closes only the subagents that have exited, `y` answers an agent with no subagents, and a second `x` always takes the agent alone. Any other key cancels, and so does leaving the window. The answers can be clicked too |
 | Command-V in the message box | Attach the image on the clipboard |
 | Shift-Return in the message box | Start a new line |
 | Escape | Close the question or form |

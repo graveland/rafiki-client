@@ -360,7 +360,7 @@ final class AppModel {
         /// Takes the question back when its window loses the keyboard, so that it cannot take a
         /// key typed there later.
         func windowLostKeyboard(_ window: NSWindow?) {
-            if mac.isMainWindow(window) { endPrompt = nil }
+            if endPrompt != nil, mac.isMainWindow(window) { endPrompt = nil }
         }
 
         /// Ends the agent the way the answer asked.

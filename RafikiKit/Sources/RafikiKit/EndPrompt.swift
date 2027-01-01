@@ -28,8 +28,12 @@ public struct EndPrompt: Equatable, Sendable {
         public let key: Character
         public let text: String
         public let answer: Answer
+        /// Another key with the same answer, named first because it is the one that asked.
+        public var again: Character?
 
-        public var label: String { "\(key) = \(text)" }
+        public var label: String { (again.map { "\($0) or " } ?? "") + "\(key) = \(text)" }
+
+        func takes(_ key: Character) -> Bool { key == self.key || key == again }
     }
 
     /// What an answer runs: the verb it sends and the scope it sends it with.
@@ -64,6 +68,10 @@ public struct EndPrompt: Equatable, Sendable {
         case cancelAndPass
         case run(Action)
     }
+
+    /// The agent list's key that raises the question. Pressed again it ends the agent alone, with
+    /// or without subagents, as in the cockpit.
+    public static let askingKey: Character = "x"
 
     public let agentID: String
     public let name: String
@@ -102,22 +110,27 @@ public struct EndPrompt: Equatable, Sendable {
     public var options: [Option] {
         var out: [Option] = []
         if subagents == 0 {
-            out.append(Option(key: "y", text: verb.word, answer: .onlyTarget))
+            out.append(Option(key: "y", text: verb.word, answer: .onlyTarget, again: Self.askingKey))
             return out
         }
         if takesSubagents {
             out.append(Option(key: "a", text: "\(verb.word) them too", answer: .themToo))
-            out.append(Option(key: "o", text: "\(verb.word) only \(name)", answer: .onlyTarget))
+            out.append(onlyTarget)
             out.append(
                 Option(key: "k", text: "\(verb.word) only its subagents", answer: .onlySubagents))
         } else {
-            out.append(Option(key: "o", text: "\(verb.word) only \(name)", answer: .onlyTarget))
+            out.append(onlyTarget)
         }
         if exitedSubagents > 0 {
             out.append(
                 Option(key: "e", text: "close only its exited ones", answer: .onlyExitedSubagents))
         }
         return out
+    }
+
+    private var onlyTarget: Option {
+        Option(
+            key: "o", text: "\(verb.word) only \(name)", answer: .onlyTarget, again: Self.askingKey)
     }
 
     /// The whole question as one sentence.
@@ -137,7 +150,7 @@ public struct EndPrompt: Equatable, Sendable {
 
     /// The answer `key` gives. Anything that is not one of the printed keys cancels.
     public func answer(for key: Character) -> Answer {
-        options.first { $0.key == key }?.answer ?? .cancel
+        options.first { $0.takes(key) }?.answer ?? .cancel
     }
 
     /// What a key press does. Only a fresh press of a printed letter answers: the repeat of the

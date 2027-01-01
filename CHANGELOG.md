@@ -5,6 +5,7 @@ the top. The GitHub release and the update window show every section since the l
 
 ## 0.10-144
 
+- **`x` twice** in the agent list stops or closes the selected agent, whether or not it has subagents. The cockpit does the same.
 - **Every tool in a preset:** the tools of a preset are chosen from all the built-in tools of the server, each with a line on what it does, and no longer only from the names other presets use. Needs rafiki with API level 10.
 - **Close protection** works with rafiki at API level 10. A protected agent is refused before it is stopped, closing others says which ones stayed, and changing its model keeps the protection.
 

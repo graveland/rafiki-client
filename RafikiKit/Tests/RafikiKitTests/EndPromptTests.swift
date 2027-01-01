@@ -54,15 +54,26 @@ import Testing
         #expect(plain.options.map(\.key) == ["y"])
         #expect(plain.action(for: "y") == EndPrompt.Action(verb: .stop, scope: .targetOnly))
         #expect(plain.action(for: "a") == nil)
-        #expect(plain.text == "Stop alpha? y = stop, any other key cancels")
-        #expect(prompt(verb: .close).text == "Close alpha? y = close, any other key cancels")
+        #expect(plain.text == "Stop alpha? x or y = stop, any other key cancels")
+        #expect(prompt(verb: .close).text == "Close alpha? x or y = close, any other key cancels")
+    }
+
+    @Test func theAskingKeyPressedAgainEndsTheAgentAlone() {
+        for verb in [EndPrompt.Verb.stop, .close] {
+            for (live, exited) in [(0, 0), (2, 0), (0, 2), (1, 1)] {
+                let asked = prompt(verb: verb, live: live, exited: exited)
+                #expect(asked.action(for: "x") == EndPrompt.Action(verb: verb, scope: .targetOnly))
+                #expect(asked.reply(to: press("x", isRepeat: true)) == .wait)
+            }
+        }
+        #expect(PaneKey.RailVerb(letter: EndPrompt.askingKey) == .endAgent)
     }
 
     @Test func theSentencePrintsEveryAnswer() {
         let text = prompt(verb: .stop, live: 2, exited: 1).text
         #expect(text.hasPrefix("alpha has 3 subagents (1 exited): "))
         #expect(text.contains("a = stop them too"))
-        #expect(text.contains("o = stop only alpha"))
+        #expect(text.contains("x or o = stop only alpha"))
         #expect(text.contains("k = stop only its subagents"))
         #expect(text.contains("e = close only its exited ones"))
         #expect(text.hasSuffix("any other key cancels"))

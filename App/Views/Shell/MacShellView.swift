@@ -50,18 +50,27 @@
             .onChange(of: model.openAgent, initial: true) { _, _ in model.leaveGoneAgent() }
             .onWindowKeyDown { event in
                 guard event.type == .keyDown else { return false }
+                // The sign-in over the window has text fields of its own.
+                guard model.gate == .none else {
+                    model.cancelEndPrompt()
+                    return false
+                }
                 if model.endPrompt != nil {
-                    return model.answerEndPrompt(WindowKeyboard.character(event))
+                    return model.answerEndPrompt(WindowKeyboard.press(event))
                 }
                 guard let key = WindowKeyboard.key(event),
                     let action = PaneKey.action(
-                        for: key, in: WindowKeyboard.isInTextField ? .messageBox : .agentList)
+                        for: key, in: model.agentListHasKeyboard ? .agentList : .messageBox)
                 else { return false }
-                model.performPaneAction(action)
+                // A letter held down is one verb, not one per repeat.
+                if !event.isARepeat { model.performPaneAction(action) }
                 return true
             }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) {
+                model.windowLostKeyboard($0.object as? NSWindow)
+            }
             .onChange(of: model.agentToOpen, initial: true) { _, agent in
-                if let agent { model.selectAgent(agent) }
+                if let agent { model.openAgentToOpen(agent) }
             }
             .onChange(of: model.openSpawn != nil) { _, hasSpawn in
                 if hasSpawn, let id = model.servers.activeID {
@@ -149,7 +158,9 @@
         @ViewBuilder private var detailColumn: some View {
             VStack(spacing: 0) {
                 if let prompt = model.endPrompt {
-                    EndPromptBar(text: prompt.text)
+                    EndPromptBar(
+                        prompt: prompt, onAnswer: { model.answerEndPrompt($0) },
+                        onCancel: { model.cancelEndPrompt() })
                 }
                 SessionProblemBanner(model: model)
                 OfflineBanner(cachedAt: model.session?.cachedAt)

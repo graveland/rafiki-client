@@ -115,6 +115,13 @@
             mainWindow = window
         }
 
+        func isMainWindow(_ window: NSWindow?) -> Bool {
+            window != nil && window === mainWindow
+        }
+
+        /// Whether a sheet or an alert is in front of the main window.
+        var mainWindowHasSheet: Bool { mainWindow?.attachedSheet != nil }
+
         func revealMainWindow() {
             NSApp.activate(ignoringOtherApps: true)
             windowOpener?()
@@ -151,7 +158,7 @@
         }
 
         /// Whether the key window is the main one or a sheet on it.
-        private var mainWindowHasKeyboard: Bool {
+        var mainWindowHasKeyboard: Bool {
             guard NSApp.isActive, let mainWindow, mainWindow.isVisible else { return false }
             var window = NSApp.keyWindow
             while let current = window {

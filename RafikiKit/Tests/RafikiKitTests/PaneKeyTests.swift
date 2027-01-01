@@ -11,7 +11,7 @@ import Testing
     }
 
     @Test func theMessageBoxKeepsItsOwnKeys() {
-        for key in [PaneKey.Key.up, .down, .enter, .escape] {
+        for key in [PaneKey.Key.enter, .escape] {
             #expect(PaneKey.action(for: key, in: .messageBox) == nil, "\(key) belongs to the message box")
         }
     }
@@ -34,9 +34,7 @@ import Testing
         }
     }
 
-    @Test func theAgentListMovesAndHandsBackTheKeyboard() {
-        #expect(PaneKey.action(for: .up, in: .agentList) == .moveSelection(-1))
-        #expect(PaneKey.action(for: .down, in: .agentList) == .moveSelection(1))
+    @Test func theAgentListHandsBackTheKeyboard() {
         #expect(PaneKey.action(for: .enter, in: .agentList) == .focus(.messageBox))
         #expect(PaneKey.action(for: .escape, in: .agentList) == .focus(.messageBox))
     }

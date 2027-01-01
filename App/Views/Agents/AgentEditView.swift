@@ -9,6 +9,7 @@ struct AgentEditView: View {
     let onClose: () -> Void
     @State private var isPickingModel = false
     @State private var isPickingTools = false
+    @State private var isPickingSecrets = false
     @State private var isConfirmingRestart = false
 
     var body: some View {
@@ -156,15 +157,25 @@ struct AgentEditView: View {
                     Text(AgentEditForm.contextWarningTitle($0)).tag($0)
                 }
             }
-            FormTextField("Secrets", text: $form.secrets, prompt: "None")
-                .autocorrectionDisabled()
-                #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                #endif
+            Button {
+                isPickingSecrets = true
+            } label: {
+                ChoiceLabel(title: "Secrets", value: form.secretsSummary)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Secrets, \(form.secretsSummary)")
+            .sheet(isPresented: $isPickingSecrets) {
+                NameChecklistView(
+                    title: "Secrets", list: $form.secrets, known: form.secretNames,
+                    isComplete: !form.secretNames.isEmpty
+                ) {
+                    isPickingSecrets = false
+                }
+            }
         } header: {
             Text("Settings")
         } footer: {
-            FormFooter("Secrets are names or patterns, separated by commas.")
+            FormFooter("Secrets can also be patterns such as aws-*, or all. Type one in the list to add it.")
         }
 
         Section {

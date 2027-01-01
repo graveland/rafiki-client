@@ -122,8 +122,20 @@ struct AgentListView: View {
     }
 
     #if os(macOS)
-        /// A selectable list, for the arrow keys.
+        /// A selectable list, for the arrow keys. It follows the selection, which an arrow key or a
+        /// menu can move past the rows on screen.
         private func list(
+            _ pinned: [AgentRow], _ rest: [AgentRow], serverID: UUID, expanded: Set<String>
+        ) -> some View {
+            ScrollViewReader { proxy in
+                selectableList(pinned, rest, serverID: serverID, expanded: expanded)
+                    .onChange(of: model.selectedAgentID) { _, id in
+                        if let id { proxy.scrollTo(id) }
+                    }
+            }
+        }
+
+        private func selectableList(
             _ pinned: [AgentRow], _ rest: [AgentRow], serverID: UUID, expanded: Set<String>
         ) -> some View {
             let rows = pinned + rest
@@ -138,6 +150,10 @@ struct AgentListView: View {
                 self.rows(pinned, rest, serverID: serverID, expanded: expanded)
             }
             .focused($listFocused)
+            .onChange(of: listFocused, initial: true) { _, focused in
+                model.agentListHasKeyboard = focused
+            }
+            .onDisappear { model.agentListHasKeyboard = false }
             .onChange(of: model.railFocusRequests, initial: true) { _, _ in
                 if model.takeRailFocusRequest() { listFocused = true }
             }

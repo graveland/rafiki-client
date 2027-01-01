@@ -28,12 +28,41 @@ public struct EndPrompt: Equatable, Sendable {
         public let key: Character
         public let text: String
         public let answer: Answer
+
+        public var label: String { "\(key) = \(text)" }
     }
 
     /// What an answer runs: the verb it sends and the scope it sends it with.
     public struct Action: Equatable, Sendable {
         public let verb: Verb
         public let scope: AgentScope
+    }
+
+    /// A key press while the question is up.
+    public struct Press: Equatable, Sendable {
+        public let character: Character?
+        public let isRepeat: Bool
+        /// Command or Control is held, which makes it a menu's key.
+        public let isShortcut: Bool
+        public let hasOption: Bool
+
+        public init(character: Character?, isRepeat: Bool, isShortcut: Bool, hasOption: Bool) {
+            self.character = character
+            self.isRepeat = isRepeat
+            self.isShortcut = isShortcut
+            self.hasOption = hasOption
+        }
+    }
+
+    /// What a key press does to the question.
+    public enum Reply: Equatable, Sendable {
+        /// The question stays and the key is dropped.
+        case wait
+        /// The question goes and the key with it.
+        case cancel
+        /// The question goes and the key reaches the menu.
+        case cancelAndPass
+        case run(Action)
     }
 
     public let agentID: String
@@ -91,22 +120,35 @@ public struct EndPrompt: Equatable, Sendable {
         return out
     }
 
-    /// The sentence the prompt shows.
+    /// The whole question as one sentence.
     public var text: String {
-        let answers = options.map { "\($0.key) = \($0.text)" }.joined(separator: ", ")
-        guard subagents > 0 else {
-            return "\(verb == .stop ? "Stop" : "Close") \(name)? \(answers), any other key cancels"
-        }
+        "\(question) \(options.map(\.label).joined(separator: ", ")), any other key cancels"
+    }
+
+    /// What is asked, without the answers.
+    public var question: String {
+        guard subagents > 0 else { return "\(verb == .stop ? "Stop" : "Close") \(name)?" }
         var count = "\(subagents) \(subagents == 1 ? "subagent" : "subagents")"
         if exitedSubagents > 0 {
             count += exitedSubagents == subagents ? " (all exited)" : " (\(exitedSubagents) exited)"
         }
-        return "\(name) has \(count): \(answers), any other key cancels"
+        return "\(name) has \(count):"
     }
 
     /// The answer `key` gives. Anything that is not one of the printed keys cancels.
     public func answer(for key: Character) -> Answer {
         options.first { $0.key == key }?.answer ?? .cancel
+    }
+
+    /// What a key press does. Only a fresh press of a printed letter answers: the repeat of the
+    /// key that raised the question is not an answer, and neither is a menu's shortcut.
+    public func reply(to press: Press) -> Reply {
+        if press.isRepeat { return .wait }
+        if press.isShortcut { return .cancelAndPass }
+        guard !press.hasOption, let key = press.character, let action = action(for: key) else {
+            return .cancel
+        }
+        return .run(action)
     }
 
     /// What `key` runs, or nil when it cancels.

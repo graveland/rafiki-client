@@ -326,6 +326,12 @@ public struct AgentTree: Sendable {
         return out
     }
 
+    /// The agents below `id` that a stop or a close can take. Native subagents are left out, as
+    /// the daemon's cascade leaves them out: they end and close with their parent.
+    public func subagents(of id: String) -> [Agent] {
+        descendants(of: id).filter { !$0.isNative }
+    }
+
     /// Each agent's highest ordinal seen, for the follow cursor.
     public var cursor: [String: Int32] {
         var out: [String: Int32] = [:]

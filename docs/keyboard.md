@@ -22,7 +22,7 @@
 | l in the agent list | Protect the selected agent from being closed, or clear that |
 | Right, Left | Expand or collapse the selected agent, and open the parent of a row that has none |
 | Command-Right, Command-Left | The same, in the agent list |
-| Command-Up, Command-Down | Previous or next agent, from anywhere |
+| Option-Command-Up, Option-Command-Down | Previous or next agent, from anywhere |
 | Option-Command-Right, Option-Command-Left | Expand or collapse every agent |
 | Shift-Command-E | Hide or show exited agents. A pinned or open one, or one with a running subagent, stays |
 | Option-Command-1, Option-Command-2 | The server's agents or questions |
@@ -35,7 +35,7 @@
 | Shift-Command-P | Protect the agent from being closed, or clear that |
 | Option-Shift-Command-Delete | Close every exited agent, after asking |
 | Right click an agent | The open agent's menu shows these keys beside Pin, Edit, Stop agent, Protect and Close |
-| A letter in the stop or close question | `a` takes the subagents too, `o` only the agent, `k` only its subagents, `e` closes only the subagents that have exited, and `y` answers an agent with no subagents. Any other key cancels |
+| A letter in the stop or close question | `a` takes the subagents too, `o` only the agent, `k` only its subagents, `e` closes only the subagents that have exited, and `y` answers an agent with no subagents. Any other key cancels, and so does leaving the window. The answers can be clicked too |
 | Command-V in the message box | Attach the image on the clipboard |
 | Shift-Return in the message box | Start a new line |
 | Escape | Close the question or form |

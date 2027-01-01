@@ -70,6 +70,28 @@ import Testing
         #expect(prompt(verb: .stop, live: 1).text.hasPrefix("alpha has 1 subagent: "))
     }
 
+    private func press(
+        _ character: Character?, isRepeat: Bool = false, isShortcut: Bool = false,
+        hasOption: Bool = false
+    ) -> EndPrompt.Press {
+        EndPrompt.Press(
+            character: character, isRepeat: isRepeat, isShortcut: isShortcut, hasOption: hasOption)
+    }
+
+    @Test func onlyAFreshBareLetterAnswers() {
+        let live = prompt(verb: .stop, live: 2)
+        let stopBelow = EndPrompt.Action(verb: .stop, scope: .descendantsOnly)
+        #expect(live.reply(to: press("k")) == .run(stopBelow))
+        // Command-K held down: its repeats must not read as the printed `k`.
+        #expect(live.reply(to: press("k", isRepeat: true, isShortcut: true)) == .wait)
+        #expect(live.reply(to: press("k", isRepeat: true)) == .wait)
+        #expect(live.reply(to: press("k", isShortcut: true)) == .cancelAndPass)
+        #expect(live.reply(to: press("a", isShortcut: true)) == .cancelAndPass)
+        #expect(live.reply(to: press("a", hasOption: true)) == .cancel)
+        #expect(live.reply(to: press("z")) == .cancel)
+        #expect(live.reply(to: press(nil)) == .cancel)
+    }
+
     private func agent(_ id: String, _ name: String, status: String) -> Agent {
         var value = Rafiki_V1_ChildSummary()
         value.childID = id

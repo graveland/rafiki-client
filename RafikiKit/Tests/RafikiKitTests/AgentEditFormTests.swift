@@ -71,6 +71,11 @@ private func server(
                         }
                     }
                 })
+        case "ListSecretDefinitions":
+            return try .unary(
+                Rafiki_V1_ListSecretDefinitionsResponse.with {
+                    $0.rows = ["npm", "gh", "aws"].map { name in .with { $0.name = name } }
+                })
         case "ListProviderKeys":
             return try .unary(
                 Rafiki_V1_ListProviderKeysResponse.with {
@@ -126,7 +131,8 @@ private func waitUntil(
         #expect(form.isLoaded && !form.hasChanges && form.problem == nil)
         #expect(form.closeTitle == "Cancel" && !form.blocksDismissal)
         #expect(form.name == "alpha" && form.budget == "5" && form.maxChildren == "10")
-        #expect(form.secrets == "gh, npm" && form.chosenExecutors == ["e1"] && !form.allExecutors)
+        #expect(form.secrets.names == ["gh", "npm"] && form.secretsSummary == "gh, npm")
+        #expect(form.chosenExecutors == ["e1"] && !form.allExecutors)
         #expect(form.executors.map(\.title) == ["m-e1", "m-e2"])
         #expect(form.keyNames == ["openrouter": ["home", "work"]])
         #expect(form.contextWarning == "default" && !form.onlyResults)
@@ -146,13 +152,28 @@ private func waitUntil(
         #expect(request.hasMaxCost && request.maxCost == 0 && !request.hasMaxChildren)
     }
 
+    @Test func theSecretsOfTheServerCanBeTicked() async throws {
+        let server = try await server()
+        let form = try await form(server)
+        #expect(form.secretNames == ["aws", "gh", "npm"])
+        // Unticked and ticked again is no change, although the order is another.
+        form.secrets.toggle("gh")
+        form.secrets.toggle("gh")
+        #expect(form.secrets.names == ["npm", "gh"] && !form.hasChanges)
+        form.secrets.toggle("aws")
+        await form.save()
+        let sent = try writes(server)[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(sent.secrets.items == ["npm", "gh", "aws"])
+    }
+
     @Test func everythingCanChangeInOneSave() async throws {
         let server = try await server()
         let form = try await form(server)
         form.name = " beta "
         form.maxChildren = "0"
         form.setExecutor("e2", chosen: true)
-        form.secrets = ""
+        form.secrets.names = []
+        #expect(form.secretsSummary == "None")
         form.onlyResults = true
         form.contextWarning = "0.6"
         form.providerKeys["openrouter"] = "home"

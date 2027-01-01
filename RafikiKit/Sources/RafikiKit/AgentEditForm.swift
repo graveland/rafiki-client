@@ -55,8 +55,8 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         didSet { if allExecutors != oldValue { executorsTouched = true } }
     }
     public private(set) var chosenExecutors: Set<String> = []
-    /// Names and patterns, separated by commas.
-    public var secrets = ""
+    /// The names and patterns of the secrets the agent may use. None is an empty list.
+    public var secrets = PresetList(.init())
     public var onlyResults = false
     public var contextWarning = "default"
     public var providerKeys: [String: String] = [:]
@@ -80,6 +80,8 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     public private(set) var executors: [Executor] = []
     /// The names of the operator's keys, for each provider with one.
     public private(set) var keyNames: [String: [String]] = [:]
+    /// The names of the operator's secrets. Empty when the server did not say.
+    public private(set) var secretNames: [String] = []
     public private(set) var isLoaded = false
     public private(set) var isSaving = false
     public private(set) var isDone = false
@@ -131,10 +133,12 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         let id = id
         async let machines = try? AgentEditCalls.executors(client)
         async let keys = try? AgentEditCalls.providerKeys(client)
+        async let secrets = PresetCalls.secrets(client)
         async let fundi = AgentModels.list(client, kind: "fundi")
         do {
             let child = try await AgentModels.child(client, id: id)
             install(child, machines: await machines ?? [], keys: await keys ?? [])
+            secretNames = await secrets
             var listed = await fundi
             if child.kind == "claude" {
                 let known = Set(listed.rows.map(\.id))
@@ -181,7 +185,7 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         maxChildren = values.maxChildren.map { String($0) } ?? ""
         allExecutors = values.allExecutors ?? false
         chosenExecutors = values.executors
-        secrets = values.secrets.joined(separator: ", ")
+        secrets = PresetList(.with { $0.items = values.secrets })
         onlyResults = values.onlyResults
         contextWarning = values.contextWarning
         providerKeys = values.providerKeys
@@ -330,10 +334,8 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     private var typedChildren: Int32? {
         Int32(maxChildren.trimmingCharacters(in: .whitespaces)).flatMap { $0 >= 0 ? $0 : nil }
     }
-    private var typedSecrets: [String] {
-        secrets.split(separator: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
-    }
+    /// What the secrets row shows.
+    public var secretsSummary: String { secrets.names.isEmpty ? "None" : secrets.summary }
 
     private var nameChange: String? { cleanName == stored.name ? nil : cleanName }
     /// The daemon's 0 is "no limit".
@@ -355,8 +357,8 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         {
             request.executors.items = allExecutors ? ["all"] : chosenExecutors.sorted()
         }
-        if typedSecrets != stored.secrets {
-            request.secrets = .with { $0.items = typedSecrets }
+        if Set(secrets.names) != Set(stored.secrets) {
+            request.secrets = .with { $0.items = secrets.names }
         }
         if onlyResults != stored.onlyResults { request.notify = onlyResults ? "result" : "all" }
         if contextWarning != stored.contextWarning { request.contextWarning = contextWarning }

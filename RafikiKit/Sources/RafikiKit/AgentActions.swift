@@ -100,7 +100,7 @@ import RafikiSDK
     private func stopForClose(id: String, scope: AgentScope) async throws -> String? {
         guard scope != .exitedDescendantsOnly else { return nil }
         let targetLive = agents.tree.agent(id)?.display != .exited
-        let liveBelow = agents.tree.descendants(of: id).contains { $0.display != .exited }
+        let liveBelow = agents.tree.subagents(of: id).contains { $0.display != .exited }
         let stops: Bool
         switch scope {
         case .targetOnly: stops = targetLive

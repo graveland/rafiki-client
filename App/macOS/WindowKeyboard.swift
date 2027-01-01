@@ -3,15 +3,8 @@
     import Carbon.HIToolbox
     import RafikiKit
 
-    /// Reads the main window's keyboard state for the pane keys: which pane holds the keyboard,
-    /// and which key an event is.
+    /// Reads which key an event is, for the pane keys and for a question answered with letters.
     enum WindowKeyboard {
-        /// Whether a text field holds the keyboard, which in the main window is the open agent's
-        /// message box. The agent list, a button and the bare window hold it otherwise.
-        static var isInTextField: Bool {
-            (NSApp.keyWindow?.firstResponder as? NSTextView) != nil
-        }
-
         /// The pane key `event` is, or nil when it is not one the window answers itself. Command,
         /// Control and Option belong to menus and the text, so those go past; Shift is allowed on
         /// Tab, which then toggles the panes the same way.
@@ -27,20 +20,48 @@
                 return event.modifierFlags.contains(.shift) ? nil : .enter
             case UInt16(kVK_Escape):
                 return .escape
-            case UInt16(kVK_UpArrow):
-                return .up
-            case UInt16(kVK_DownArrow):
-                return .down
             default:
                 return character(event).map(PaneKey.Key.letter)
             }
         }
 
-        /// The character a key press types, which is what a question answered with letters reads.
-        /// Escape and the arrows type nothing. Case is kept: `X` is not `x` in the agent list.
+        /// The key press as a question reads it.
+        static func press(_ event: NSEvent) -> EndPrompt.Press {
+            EndPrompt.Press(
+                character: character(event), isRepeat: event.isARepeat,
+                isShortcut: !event.modifierFlags.isDisjoint(with: [.command, .control]),
+                hasOption: event.modifierFlags.contains(.option))
+        }
+
+        /// The character a key press types. Case is kept: `X` is not `x` in the agent list. A
+        /// letter of another alphabet becomes the one the key has on the person's Latin layout,
+        /// as it does for the shortcuts of a menu.
         static func character(_ event: NSEvent) -> Character? {
-            guard let characters = event.characters, characters.count == 1 else { return nil }
-            return characters.first
+            guard let characters = event.characters, characters.count == 1,
+                let character = characters.first
+            else { return nil }
+            guard character.isLetter, !character.isASCII else { return character }
+            return latinCharacter(event) ?? character
+        }
+
+        private static func latinCharacter(_ event: NSEvent) -> Character? {
+            guard
+                let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+                let property = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+            else { return nil }
+            let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+            let shift = event.modifierFlags.contains(.shift) ? UInt32(shiftKey >> 8) : 0
+            var deadKeys: UInt32 = 0
+            var length = 0
+            var units = [UniChar](repeating: 0, count: 4)
+            let status = data.withUnsafeBytes { bytes in
+                UCKeyTranslate(
+                    bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress, event.keyCode,
+                    UInt16(kUCKeyActionDown), shift, UInt32(LMGetKbdType()),
+                    OptionBits(kUCKeyTranslateNoDeadKeysMask), &deadKeys, units.count, &length, &units)
+            }
+            guard status == noErr, length == 1 else { return nil }
+            return String(utf16CodeUnits: units, count: length).first
         }
     }
 #endif

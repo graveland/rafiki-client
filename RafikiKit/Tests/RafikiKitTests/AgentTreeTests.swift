@@ -560,6 +560,16 @@ private func ids(_ rows: [AgentRow]) -> [String] {
         #expect(tree.descendants(of: "unknown").isEmpty)
     }
 
+    @Test func nativeSubagentsAreNotAStopsToTake() {
+        var tree = AgentTree()
+        tree.seed([
+            summary("root", "root"), summary("task", "task", parent: "root", native: true),
+            summary("a", "a", parent: "root"),
+        ])
+        #expect(Set(tree.descendants(of: "root").map(\.id)) == ["task", "a"])
+        #expect(tree.subagents(of: "root").map(\.id) == ["a"])
+    }
+
     @Test func cursorHoldsTheHighestOrdinalSeen() {
         var tree = AgentTree()
         tree.seed([

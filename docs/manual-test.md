@@ -73,8 +73,14 @@ is an action and what should happen.
 - On the Mac click an agent in the list and then create one: the cursor is in its message box
   each time. Move through the list with Up and Down: the selection moves and the keyboard stays
   in the list. Command-R puts the keyboard in the list, Command-Right and Command-Left expand
-  and collapse the rows there, Command-Up and Command-Down switch agents, Command-P pins the
+  and collapse the rows there, Option-Command-Up and Option-Command-Down switch agents, Command-P pins the
   open agent and Command-K stops it after asking.
+- On the Mac hold Command-K down on an agent with running subagents: the question stays and
+  nothing stops. Ask from the library window: the main window comes forward with the question,
+  and switching to another window takes it back.
+- On the Mac close the open agent from the cockpit while typing to it: another agent opens and
+  its message box stays empty. Stop the server while typing: letters do nothing until the
+  agent list has the keyboard.
 - Watch an agent work: its row and the line above the message box move, the line names what
   runs, a command that exits non-zero is orange with its code, and a call that did not go
   through is red.

@@ -3,6 +3,12 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.10-143
+
+- **Keys go where you mean them on the Mac:** letters act on agents only while the agent list has the keyboard, holding Command-K down no longer answers its own question, and an agent that opens because yours was closed elsewhere no longer takes what you are typing.
+- **The stop and close question** can be answered with a click and on any keyboard layout, comes forward when asked from another window, goes away when you leave the window, and no longer counts the Task subagents of Claude Code, which end with their agent.
+- **Secrets of an agent:** the edit dialog lists your secrets to tick, as the preset editor does, in place of a text field. A pattern can still be typed.
+
 ## 0.10-142
 
 - **Agent verbs as letters on the Mac:** in the agent list, `n` starts a new agent, `x` stops the selected one (or closes it when it has exited), `X` closes every exited agent, `r` resumes an exited one, `e` edits it and `l` protects it from being closed.
@@ -20,7 +26,7 @@ the top. The GitHub release and the update window show every section since the l
 
 ## 0.10-139
 
-- **Shortcuts on the Mac:** Command-P pins and unpins the open agent, Command-K stops it (it resumes later), Command-R moves the keyboard to the agent list, and Command-Up and Command-Down switch agents. In the agent list, Command-Right and Command-Left expand and collapse the way the arrow keys do.
+- **Shortcuts on the Mac:** Command-P pins and unpins the open agent, Command-K stops it (it resumes later), Command-R moves the keyboard to the agent list, and Option-Command-Up and Option-Command-Down still switch agents. In the agent list, Command-Right and Command-Left expand and collapse the way the arrow keys do.
 
 ## 0.10-138
 

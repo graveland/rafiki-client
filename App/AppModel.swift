@@ -208,6 +208,10 @@ final class AppModel {
         private(set) var railFocusRequests = 0
         /// A request no agent list has taken yet, for one that is not on screen.
         @ObservationIgnored private var wantsRailFocus = false
+        /// Whether the agent list holds the keyboard, as the list itself reports it.
+        @ObservationIgnored var agentListHasKeyboard = false
+        /// The open agent went away by itself, so the one opened in its place was not chosen.
+        @ObservationIgnored private var openAgentWentAway = false
         /// What the library window shows.
         var librarySection = LibrarySection.search
         /// Counts the requests for the search field, to give it the keyboard again.
@@ -300,7 +304,7 @@ final class AppModel {
 
         /// Gives the keyboard to the open agent's message box, unless a sheet is in front of it.
         func focusMessageBox() {
-            guard !sheetIsUp else { return }
+            guard !sheetIsUp, gate == .none else { return }
             selectedAgentID.flatMap(composer(for:))?.requestFocus()
         }
 
@@ -309,23 +313,54 @@ final class AppModel {
         private(set) var endPrompt: EndPrompt?
 
         /// Asks before ending `agent`, the way the cockpit's `x` does: the outcome follows the
-        /// row's state, one letter per answer, and any other key cancels.
+        /// row's state, one letter per answer, and any other key cancels. The main window shows the
+        /// question and takes its answer, so it comes forward, and nothing is asked while a sheet
+        /// or the sign-in covers it.
         private func askToEnd(_ agent: Agent, verb: EndPrompt.Verb) {
-            let below = session?.agents.tree.descendants(of: agent.id) ?? []
+            guard !sheetIsUp, gate == .none, !mac.mainWindowHasSheet else { return }
+            if !mac.mainWindowHasKeyboard { mac.revealMainWindow() }
+            let below = session?.agents.tree.subagents(of: agent.id) ?? []
             endPrompt = EndPrompt(
                 agentID: agent.id, name: agent.title, verb: verb,
                 liveSubagents: below.filter { $0.display != .exited }.count,
                 exitedSubagents: below.filter { $0.display == .exited }.count)
         }
 
-        /// Answers the open question with the key pressed. Returns whether a question was waiting:
-        /// while one is, every key belongs to it.
-        func answerEndPrompt(_ key: Character?) -> Bool {
+        /// Answers the open question with a key press. Returns whether the key was the question's.
+        func answerEndPrompt(_ press: EndPrompt.Press) -> Bool {
             guard let prompt = endPrompt else { return false }
+            switch prompt.reply(to: press) {
+            case .wait:
+                return true
+            case .cancel:
+                endPrompt = nil
+                return true
+            case .cancelAndPass:
+                endPrompt = nil
+                return false
+            case .run(let action):
+                endPrompt = nil
+                Task { await performEnd(prompt.agentID, action: action) }
+                return true
+            }
+        }
+
+        /// Answers the open question with a click on one of its answers.
+        func answerEndPrompt(_ option: EndPrompt.Option) {
+            guard let prompt = endPrompt else { return }
             endPrompt = nil
-            guard let key, let action = prompt.action(for: key) else { return true }
+            guard let action = prompt.action(for: option.key) else { return }
             Task { await performEnd(prompt.agentID, action: action) }
-            return true
+        }
+
+        func cancelEndPrompt() {
+            endPrompt = nil
+        }
+
+        /// Takes the question back when its window loses the keyboard, so that it cannot take a
+        /// key typed there later.
+        func windowLostKeyboard(_ window: NSWindow?) {
+            if mac.isMainWindow(window) { endPrompt = nil }
         }
 
         /// Ends the agent the way the answer asked.
@@ -373,7 +408,7 @@ final class AppModel {
         /// Gives the keyboard to the agent list, where the arrow keys move through the rows and
         /// expand or collapse them.
         func focusAgentList() {
-            guard !sheetIsUp else { return }
+            guard !sheetIsUp, gate == .none else { return }
             if let session { sidebar = .agents(session.server.id) }
             wantsRailFocus = true
             railFocusRequests += 1
@@ -387,18 +422,18 @@ final class AppModel {
         }
 
         /// Whether the keystroke being handled is the agent list's own movement: Up and Down,
-        /// which move through the rows and switch agent with Command, and Left, which folds a row
+        /// which move through the rows and switch agent with Option-Command, and Left, which folds a row
         /// or opens its parent. The keyboard stays in the list then; every other selection, a
         /// click, a new agent, a form that made it, Command with a digit or a server that opened
         /// one, goes to the message box. An arrow key carries the number pad and function flags,
         /// which no one holds, so only the four modifiers count.
         private var selectionIsFromTheAgentListKeys: Bool {
             guard let event = NSApp.currentEvent, event.type == .keyDown,
-                !WindowKeyboard.isInTextField
+                agentListHasKeyboard
             else { return false }
             let modifiers = event.modifierFlags.intersection([.command, .shift, .control, .option])
             switch event.specialKey {
-            case .upArrow, .downArrow: return modifiers.isEmpty || modifiers == .command
+            case .upArrow, .downArrow: return modifiers.isEmpty || modifiers == [.command, .option]
             case .leftArrow: return modifiers.isEmpty || modifiers == .command
             default: return false
             }
@@ -409,7 +444,6 @@ final class AppModel {
             switch action {
             case .focus(.messageBox): focusMessageBox()
             case .focus(.agentList): focusAgentList()
-            case .moveSelection(let by): moveSelection(by: by)
             case .railVerb(let verb): perform(verb)
             }
         }
@@ -714,8 +748,15 @@ final class AppModel {
         if lastAgents.isGone(
             selectedAgentID, from: session.agents.tree, isCurrent: session.agents.state == .live)
         {
-            setSelectedAgent(nil)
+            dropGoneAgent()
         }
+    }
+
+    private func dropGoneAgent() {
+        setSelectedAgent(nil)
+        #if os(macOS)
+            openAgentWentAway = true
+        #endif
     }
 
     #if os(macOS)
@@ -729,6 +770,12 @@ final class AppModel {
             return lastAgents.choice(
                 server: session.server.id, in: session.agents.tree,
                 isCurrent: session.agents.state == .live, rows: pinned + rest)
+        }
+
+        /// Opens `agentToOpen`. In the place of an agent that went away it leaves the keyboard
+        /// alone: what the person is typing was not meant for this one.
+        func openAgentToOpen(_ id: String) {
+            selectAgent(id, focusesMessageBox: !openAgentWentAway)
         }
     #endif
 
@@ -824,6 +871,10 @@ final class AppModel {
     // MARK: - Selection and sheets
 
     func selectAgent(_ id: String?) {
+        selectAgent(id, focusesMessageBox: true)
+    }
+
+    private func selectAgent(_ id: String?, focusesMessageBox: Bool) {
         if let id, let session {
             for parent in session.agents.tree.ancestors(of: id) {
                 setExpanded(true, serverID: session.server.id, agentID: parent)
@@ -833,7 +884,8 @@ final class AppModel {
         ensureComposer(for: id)
         #if os(macOS)
             endPrompt = nil
-            if !selectionIsFromTheAgentListKeys { focusMessageBox() }
+            openAgentWentAway = false
+            if focusesMessageBox, !selectionIsFromTheAgentListKeys { focusMessageBox() }
         #endif
     }
 
@@ -1490,13 +1542,13 @@ final class AppModel {
     }
 
     private func subagentCount(for agent: Agent) -> Int {
-        session?.agents.tree.descendants(of: agent.id).count ?? 0
+        session?.agents.tree.subagents(of: agent.id).count ?? 0
     }
 
     private func pruneSelection() {
         guard let selectedAgentID, let session else { return }
         if session.agents.tree.agent(selectedAgentID) == nil {
-            setSelectedAgent(nil)
+            dropGoneAgent()
         }
     }
 

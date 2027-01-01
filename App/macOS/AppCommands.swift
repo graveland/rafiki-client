@@ -96,9 +96,9 @@
                 .keyboardShortcut(".", modifiers: .command)
                 Divider()
                 Button("Previous agent") { model.moveSelection(by: -1) }
-                    .keyboardShortcut(.upArrow, modifiers: .command)
+                    .keyboardShortcut(.upArrow, modifiers: [.command, .option])
                 Button("Next agent") { model.moveSelection(by: 1) }
-                    .keyboardShortcut(.downArrow, modifiers: .command)
+                    .keyboardShortcut(.downArrow, modifiers: [.command, .option])
                 Divider()
                 Menu("Pinned agents") {
                     ForEach(1...PinnedAgents.shortcutCount, id: \.self) { number in

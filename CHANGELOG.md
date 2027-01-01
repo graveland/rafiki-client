@@ -3,6 +3,10 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.10-138
+
+- **The cursor follows the agent on the Mac:** choosing an agent in the list, or making one, puts the cursor in its message box, as Command with a digit already did. Moving through the list with the arrow keys keeps the keyboard in the list.
+
 ## 0.10-137
 
 - **Version numbers:** the app now has the first two parts of rafiki's version, and a build number that rises with every release. This is 0.10, build 137. "About Rafiki" also names the exact rafiki release the app was built for.

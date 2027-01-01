@@ -103,6 +103,19 @@ private func accepted() throws -> StubServer.Answer {
         #expect(composer.text.isEmpty)
     }
 
+    @Test func aFocusRequestIsAnsweredOnce() async throws {
+        let server = try await StubServer { _ in try accepted() }
+        let composer = Composer(client: try client(server), childID: "c1")
+        #expect(composer.takeFocusRequest() == false)
+        composer.requestFocus()
+        #expect(composer.takeFocusRequest() == true)
+        #expect(composer.takeFocusRequest() == false)
+        composer.requestFocus()
+        composer.requestFocus()
+        #expect(composer.takeFocusRequest() == true)
+        #expect(composer.takeFocusRequest() == false)
+    }
+
     @Test func aLostSendSaysItMayHaveArrived() async throws {
         for answer in [
             StubServer.Answer.proxyError(503),

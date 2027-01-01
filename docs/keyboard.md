@@ -9,9 +9,10 @@
 | Command-Comma | Settings: shortcuts, alerts and updates |
 | Shift-Command-F | Search all conversations, in the library window |
 | Command-J | Next question |
+| Click an agent, or make one | Open it with the cursor in its message box |
 | Command-L | Write a message |
 | Command-Period | Stop turn |
-| Up, Down | Move through the agent list |
+| Up, Down | Move through the agent list, which keeps the keyboard |
 | Right, Left | Expand or collapse the selected agent |
 | Option-Command-Up, Option-Command-Down | Previous or next agent, from anywhere |
 | Option-Command-Right, Option-Command-Left | Expand or collapse every agent |

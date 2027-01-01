@@ -291,6 +291,20 @@ final class AppModel {
             selectedAgentID.flatMap(composer(for:))?.requestFocus()
         }
 
+        /// Whether the keystroke being handled is a bare arrow key, which is how the agent list
+        /// moves its selection and expands or collapses it. The keyboard stays in the list then;
+        /// every other selection, a click, a form that made the agent, a server that opened it
+        /// or a menu shortcut, goes to the message box.
+        private var selectionIsFromTheAgentListKeys: Bool {
+            guard let event = NSApp.currentEvent, event.type == .keyDown,
+                event.modifierFlags.intersection(.deviceIndependentFlagsMask).isEmpty
+            else { return false }
+            switch event.specialKey {
+            case .upArrow, .downArrow, .leftArrow: return true
+            default: return false
+            }
+        }
+
         /// Opens the pinned agent with this number, ready to type.
         func openPinned(_ number: Int) {
             guard shownQuestion == nil, openSpawn == nil, agentEdit == nil,
@@ -301,7 +315,6 @@ final class AppModel {
             guard pinned.indices.contains(number - 1) else { return }
             sidebar = .agents(session.server.id)
             selectAgent(pinned[number - 1])
-            focusMessageBox()
         }
 
         func openQuickPrompt() {
@@ -709,6 +722,9 @@ final class AppModel {
         }
         setSelectedAgent(id)
         ensureComposer(for: id)
+        #if os(macOS)
+            if !selectionIsFromTheAgentListKeys { focusMessageBox() }
+        #endif
     }
 
     private func setSelectedAgent(_ id: String?) {

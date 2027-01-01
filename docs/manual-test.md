@@ -70,6 +70,9 @@ is an action and what should happen.
 - Pin three agents, one with subagents: they move to the top, a drag puts them in order, the
   order survives a restart, and Command-1 to Command-3 open them with the cursor in the
   message box.
+- On the Mac click an agent in the list and then create one: the cursor is in its message box
+  each time. Move through the list with Up and Down: the selection moves and the keyboard stays
+  in the list.
 - Watch an agent work: its row and the line above the message box move, the line names what
   runs, a command that exits non-zero is orange with its code, and a call that did not go
   through is red.

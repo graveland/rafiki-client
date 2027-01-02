@@ -39,7 +39,7 @@ struct AgentToolsView: View {
         } message: {
             Text(form.agentToolsNotice(isExited: isExited) ?? "")
         }
-        .interactiveDismissDisabled(form.blocksDismissal)
+        .interactiveDismissDisabled(form.agentToolsBlocksDismissal)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -67,13 +67,9 @@ struct AgentToolsView: View {
                     Text("Save")
                 }
             }
-            .disabled(!canConfirm)
+            .disabled(!form.agentToolsCanConfirm)
         }
     }
-
-    /// Whether there is a change to store: the form read the agent, the choice differs from what
-    /// the agent holds, and no save is in flight.
-    private var canConfirm: Bool { form.isLoaded && form.changesAgentTools && !form.isSaving }
 
     @ViewBuilder private var content: some View {
         if !form.isLoaded {
@@ -120,7 +116,7 @@ struct AgentToolsView: View {
                         .padding(.vertical, 6)
                 }
                 Divider()
-                footer(selection)
+                footer
             }
         } else {
             loading
@@ -334,10 +330,10 @@ struct AgentToolsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func footer(_ selection: AgentToolSelection) -> some View {
+    private var footer: some View {
         HStack(alignment: .firstTextBaseline, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(footerSummary(selection))
+                Text(form.agentToolsFooterSummary)
                     .font(.callout)
                     .monospacedDigit()
                 Text("Sizes are estimates.")
@@ -349,20 +345,6 @@ struct AgentToolsView: View {
         }
         .padding(.horizontal)
         .padding(.vertical, 10)
-    }
-
-    /// The chosen tools and skills in one line with the estimated size they take.
-    private func footerSummary(_ selection: AgentToolSelection) -> String {
-        var parts = [
-            "\(ToolsChecklistLabel.count(selection.chosenCount, selection.totalCount, noun: "tool")) chosen"
-        ]
-        if selection.skillCount > 0 {
-            let skills = ToolsChecklistLabel.count(
-                selection.chosenSkillCount, selection.skillCount, noun: "skill")
-            parts.append("\(skills) chosen")
-        }
-        parts.append("\(selection.chosenSizeText) tokens estimated")
-        return parts.joined(separator: ", ")
     }
 
     // MARK: - Loading

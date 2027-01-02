@@ -710,6 +710,45 @@ private func waitUntil(
         #expect(writes(server).count == 1)
     }
 
+    @Test func theAgentToolsChecklistDecidesWhenItCanSaveAndDismiss() async throws {
+        let server = try await server()
+        let form = try await form(server)
+        #expect(!form.agentToolsCanConfirm && !form.agentToolsBlocksDismissal)
+        #expect(form.agentToolsFooterSummary.isEmpty)
+
+        form.adoptAgentListing(agentToolsListing())
+        #expect(!form.agentToolsCanConfirm && !form.agentToolsBlocksDismissal)
+        #expect(
+            form.agentToolsFooterSummary
+                == "3 of 4 tools chosen, 1 of 1 skill chosen, ~3k tokens estimated")
+
+        // An edit elsewhere in the dialog holds the dialog, not the checklist.
+        form.name = "renamed"
+        #expect(form.blocksDismissal && !form.agentToolsBlocksDismissal)
+        #expect(!form.agentToolsCanConfirm)
+
+        form.agentSelection?.switchServer("beta", chosen: true)
+        #expect(form.agentToolsCanConfirm && form.agentToolsBlocksDismissal)
+        #expect(
+            form.agentToolsFooterSummary
+                == "4 of 4 tools chosen, 1 of 1 skill chosen, ~3k tokens estimated")
+        #expect(await form.saveAgentTools())
+        #expect(!form.agentToolsCanConfirm && !form.agentToolsBlocksDismissal)
+    }
+
+    @Test func aClaudeAgentsToolsChecklistCountsItsRafikiServersAlone() async throws {
+        let form = try await form(server(claudeChild()), kind: "claude")
+        form.adoptAgentListing(
+            AgentToolListing(
+                tools: agentToolsListing().tools, servers: agentToolsListing().servers, skills: [],
+                chosenTools: ["all"], chosenServers: ["alpha"], chosenSkills: ["all"]))
+        #expect(form.agentToolsFooterSummary == "1 of 2 tools chosen, ~100 tokens estimated")
+        #expect(!form.agentToolsCanConfirm && !form.agentToolsBlocksDismissal)
+        form.agentSelection?.switchServer("beta", chosen: true)
+        #expect(form.agentToolsCanConfirm && form.agentToolsBlocksDismissal)
+        #expect(form.agentToolsFooterSummary == "2 of 2 tools chosen, ~200 tokens estimated")
+    }
+
     @Test func eachAgentToolsSectionAloneSendsOnlyItsOwnList() async throws {
         let skillServer = try await server()
         let skillForm = try await form(skillServer)

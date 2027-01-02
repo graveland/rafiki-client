@@ -284,6 +284,36 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
             || agentSelection?.skillsToSend != nil
     }
 
+    /// Whether the tools checklist has a change to store: the form read the agent, the choice
+    /// differs from what the agent holds, and no save is in flight.
+    public var agentToolsCanConfirm: Bool { isLoaded && changesAgentTools && !isSaving }
+
+    /// Whether the tools checklist must not be dismissed by a swipe or Escape: while saving, or
+    /// with a tool change that is not stored.
+    public var agentToolsBlocksDismissal: Bool { isSaving || changesAgentTools }
+
+    /// The chosen tools and skills in one line with the estimated size they take, such as
+    /// "2 of 3 tools chosen, 1 of 2 skills chosen, ~1.2k tokens estimated". Empty before a
+    /// listing.
+    public var agentToolsFooterSummary: String {
+        guard let selection = agentSelection else { return "" }
+        var parts = [
+            "\(Self.countText(selection.chosenCount, selection.totalCount, noun: "tool")) chosen"
+        ]
+        if selection.skillCount > 0 {
+            let skills = Self.countText(
+                selection.chosenSkillCount, selection.skillCount, noun: "skill")
+            parts.append("\(skills) chosen")
+        }
+        parts.append("\(selection.chosenSizeText) tokens estimated")
+        return parts.joined(separator: ", ")
+    }
+
+    /// How many of a group's entries are chosen, such as "2 of 3 tools".
+    private static func countText(_ chosen: Int, _ total: Int, noun: String) -> String {
+        "\(chosen) of \(total) \(noun)\(total == 1 ? "" : "s")"
+    }
+
     /// The line a save must say first: a fundi agent's tools apply when the turn ends, a claude
     /// agent's rafiki servers restart it, and an exited agent says nothing. Nil when nothing
     /// changed.

@@ -765,11 +765,15 @@ public struct AgentToolSelection: Equatable, Sendable {
         normalize()
     }
 
-    /// Switches every listed built-in tool.
+    /// Switches every listed built-in tool. Unticking also unticks the stored names the listing
+    /// does not have, so the group sends none of them; those rows stay, unticked.
     public mutating func switchBuiltins(_ chosen: Bool) {
         guard kind == .fundi else { return }
         choice.toolsAll = chosen
-        if !chosen { choice.builtins = [] }
+        if !chosen {
+            choice.builtins = []
+            for index in choice.missingTools.indices { choice.missingTools[index].isChosen = false }
+        }
         normalize()
     }
 
@@ -790,11 +794,15 @@ public struct AgentToolSelection: Equatable, Sendable {
         normalize()
     }
 
-    /// Switches every listed skill.
+    /// Switches every listed skill. Unticking also unticks the stored names the listing does not
+    /// have, so the group sends none of them; those rows stay, unticked.
     public mutating func switchSkills(_ chosen: Bool) {
         guard kind == .fundi else { return }
         choice.skillsAll = chosen
-        if !chosen { choice.skills = [] }
+        if !chosen {
+            choice.skills = []
+            for index in choice.missingSkills.indices { choice.missingSkills[index].isChosen = false }
+        }
         normalize()
     }
 

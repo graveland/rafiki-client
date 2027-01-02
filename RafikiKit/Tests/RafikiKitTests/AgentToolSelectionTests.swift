@@ -351,6 +351,32 @@ private struct Broken: LocalizedError {
         #expect(all.toolsToSend == ["bash", "write"])
     }
 
+    @Test func untickingAGroupUnticksTheStoredNamesTheListingLacks() {
+        var builtins = AgentToolSelection(
+            listing: listing(tools: ["bash", "OldTool"], skills: ["all"]))
+        #expect(builtins.toolEntries == ["bash", "OldTool"])
+        #expect(builtins.toolsToSend == nil)
+        #expect(builtins.builtins.first { $0.name == "OldTool" }?.isHere == false)
+        builtins.switchBuiltins(false)
+        #expect(builtins.builtinsState == .off)
+        #expect(builtins.toolEntries.isEmpty)
+        #expect(builtins.toolsToSend != nil && builtins.toolsToSend?.isEmpty == true)
+        let oldTool = builtins.builtins.first { $0.name == "OldTool" }
+        #expect(oldTool?.isHere == false && oldTool?.isChosen == false)
+
+        var skills = AgentToolSelection(
+            listing: listing(tools: ["all"], skills: ["probe", "rafiki:ghost"]))
+        #expect(skills.skillEntries == ["probe", "rafiki:ghost"])
+        #expect(skills.skillsToSend == nil)
+        #expect(skills.skills.first { $0.name == "rafiki:ghost" }?.isHere == false)
+        skills.switchSkills(false)
+        #expect(skills.skillsState == .off)
+        #expect(skills.skillEntries.isEmpty)
+        #expect(skills.skillsToSend != nil && skills.skillsToSend?.isEmpty == true)
+        let ghost = skills.skills.first { $0.name == "rafiki:ghost" }
+        #expect(ghost?.isHere == false && ghost?.isChosen == false)
+    }
+
     @Test func eachSectionAloneSendsOnlyItsOwnList() {
         var serverChoice = AgentToolSelection(
             listing: listing(servers: ["alpha"], tools: ["bash"], skills: ["probe"]))

@@ -739,6 +739,28 @@ private func waitUntil(
         #expect(!servers.hasTools && !servers.hasSkills)
     }
 
+    @Test func untickingAGroupSendsNoneOfTheNamesTheListingLacks() async throws {
+        let server = try await server()
+        let form = try await form(server)
+        form.adoptAgentListing(
+            AgentToolListing(
+                tools: agentToolsListing().tools, servers: agentToolsListing().servers,
+                skills: agentToolsListing().skills,
+                chosenTools: ["bash", "OldTool"], chosenServers: ["all"],
+                chosenSkills: ["probe", "rafiki:ghost"]))
+        #expect(form.agentSelection?.builtins.first { $0.name == "OldTool" }?.isHere == false)
+        #expect(form.agentSelection?.skills.first { $0.name == "rafiki:ghost" }?.isHere == false)
+        form.agentSelection?.switchBuiltins(false)
+        form.agentSelection?.switchSkills(false)
+        #expect(await form.saveAgentTools())
+        let settings = try writes(server)[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(settings.hasTools && settings.tools.items.isEmpty)
+        #expect(settings.hasSkills && settings.skills.items.isEmpty)
+        #expect(!settings.hasMcpServers)
+        #expect(form.agentSelection?.builtins.first { $0.name == "OldTool" }?.isChosen == false)
+        #expect(form.agentSelection?.skills.first { $0.name == "rafiki:ghost" }?.isChosen == false)
+    }
+
     @Test func aClaudeAgentEditsOnlyItsRafikiServers() async throws {
         let server = try await server(claudeChild())
         let form = try await form(server, kind: "claude")

@@ -3,6 +3,11 @@
 What each build of the app changes for its user. `make tag` wants a section for the build it tags at
 the top. The GitHub release and the update window show every section since the last published build.
 
+## 0.10-151
+
+- **Change a running agent's tools:** the edit dialog of an agent lists its built-in tools, MCP servers and skills to tick, each server whole or tool by tool. A change applies when the agent's turn ends and keeps the conversation. Removed tools still use context until the next compaction. Needs rafiki v0.10.4.
+- **The rafiki servers of a claude agent** can be changed in the same dialog. The agent restarts to apply them.
+
 ## 0.10-146
 
 - **Keys for the library on the Mac:** Option-Command-3 to Option-Command-7 open Tasks, Memory, Memory approvals, Presets and Secrets. In the agent list, `s` opens the secrets and `p` the presets, as in the cockpit.

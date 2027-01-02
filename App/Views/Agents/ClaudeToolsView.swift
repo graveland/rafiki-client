@@ -96,36 +96,12 @@ struct ClaudeToolsView<Form: ClaudeToolsChoosing>: View {
     /// the listing so that a refresh or a failed listing does not hide them.
     @ViewBuilder private var status: some View {
         if form.showsClaudeToolsStatus {
-            VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(form.claudeWarnings.enumerated()), id: \.offset) { _, warning in
-                    Label(warning, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                        .textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if let error = form.claudeError {
-                    Text(error)
-                        .foregroundStyle(.red)
-                        .textSelection(.enabled)
-                }
-            }
-            .font(.footnote)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal)
-            .padding(.vertical, 8)
-            .background(.bar)
+            ToolsStatusInset(warnings: form.claudeWarnings, error: form.claudeError)
         }
     }
 
     private var loading: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-            Text("Asking \(form.claudeMachine) what Claude Code has…")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        ToolsLoadingView(text: "Asking \(form.claudeMachine) what Claude Code has…")
     }
 
     private func notice(_ text: String) -> some View {
@@ -137,19 +113,15 @@ struct ClaudeToolsView<Form: ClaudeToolsChoosing>: View {
     }
 
     private func failure(title: String, message: String, retry: String) -> some View {
-        ContentUnavailableView {
-            Label(title, systemImage: "exclamationmark.triangle")
-        } description: {
-            Text(message)
-        } actions: {
-            Button(retry) { listAgain() }
+        ToolsFailureView(title: title, message: message, retry: retry) {
+            listAgain()
         }
     }
 
     @ViewBuilder private var checklist: some View {
         if let selection = form.claudeSelection {
             VStack(spacing: 0) {
-                searchField
+                ToolsSearchField(text: $search)
                 Divider()
                 ScrollView {
                     rows(selection)
@@ -161,35 +133,6 @@ struct ClaudeToolsView<Form: ClaudeToolsChoosing>: View {
         } else {
             loading
         }
-    }
-
-    private var searchField: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            TextField("Search by name", text: $search)
-                .textFieldStyle(.plain)
-                .autocorrectionDisabled()
-                #if os(iOS)
-                    .textInputAutocapitalization(.never)
-                    .submitLabel(.search)
-                #endif
-            if !search.isEmpty {
-                Button {
-                    search = ""
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Clear search")
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
-        .padding(.horizontal)
-        .padding(.vertical, 8)
     }
 
     @ViewBuilder private func rows(_ selection: ClaudeToolSelection) -> some View {
@@ -406,15 +349,11 @@ struct ClaudeToolsView<Form: ClaudeToolsChoosing>: View {
     // MARK: - Labels
 
     private func countText(_ chosen: Int, _ total: Int) -> String {
-        "\(chosen) of \(total) tool\(total == 1 ? "" : "s")"
+        ToolsChecklistLabel.count(chosen, total, noun: "tool")
     }
 
     private func stateWord(_ state: ClaudeToolSelection.State) -> String {
-        switch state {
-        case .on: "chosen"
-        case .some: "partly chosen"
-        case .off: "not chosen"
-        }
+        ToolsChecklistLabel.stateWord(state)
     }
 
     private func serverLabel(_ server: ClaudeToolSelection.Server) -> String {
@@ -440,9 +379,123 @@ struct ClaudeToolsView<Form: ClaudeToolsChoosing>: View {
     }
 }
 
+/// The search field at the top of a tools checklist, shared by the checklists of Claude Code's own
+/// tools and of an agent's rafiki tools.
+struct ToolsSearchField: View {
+    @Binding var text: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Search by name", text: $text)
+                .textFieldStyle(.plain)
+                .autocorrectionDisabled()
+                #if os(iOS)
+                    .textInputAutocapitalization(.never)
+                    .submitLabel(.search)
+                #endif
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear search")
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+    }
+}
+
+/// The warnings of a stored change and the error of the last call, drawn under every state of a
+/// tools checklist so that a refresh or a failed listing does not hide them.
+struct ToolsStatusInset: View {
+    let warnings: [String]
+    let error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(warnings.enumerated()), id: \.offset) { _, warning in
+                Label(warning, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let error {
+                Text(error)
+                    .foregroundStyle(.red)
+                    .textSelection(.enabled)
+            }
+        }
+        .font(.footnote)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+}
+
+/// What a tools checklist shows while a listing is asked for.
+struct ToolsLoadingView: View {
+    let text: String
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ProgressView()
+            Text(text)
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// What a tools checklist shows when a listing could not be asked, with its button to ask again.
+struct ToolsFailureView: View {
+    let title: String
+    let message: String
+    let retry: String
+    let action: () -> Void
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(title, systemImage: "exclamationmark.triangle")
+        } description: {
+            Text(message)
+        } actions: {
+            Button(retry, action: action)
+        }
+    }
+}
+
+/// The words a tools checklist puts beside a checkbox.
+enum ToolsChecklistLabel {
+    /// The state of a checkbox, as its accessibility label says it.
+    static func stateWord(_ state: ToolChoiceState) -> String {
+        switch state {
+        case .on: "chosen"
+        case .some: "partly chosen"
+        case .off: "not chosen"
+        }
+    }
+
+    /// How many of a group's entries are chosen, such as "2 of 3 tools".
+    static func count(_ chosen: Int, _ total: Int, noun: String) -> String {
+        "\(chosen) of \(total) \(noun)\(total == 1 ? "" : "s")"
+    }
+}
+
 /// A row that is one checkbox: a click anywhere on it switches it.
-private struct CheckRow<Label: View>: View {
-    let state: ClaudeToolSelection.State
+struct CheckRow<Label: View>: View {
+    let state: ToolChoiceState
     let label: String
     let action: () -> Void
     @ViewBuilder let content: Label
@@ -464,8 +517,8 @@ private struct CheckRow<Label: View>: View {
 /// A checkbox with a row beside it that opens its tools.
 ///
 /// Not a DisclosureGroup: on macOS that takes the clicks on a control to its left.
-private struct CheckGroup<Header: View, Content: View>: View {
-    let state: ClaudeToolSelection.State
+struct CheckGroup<Header: View, Content: View>: View {
+    let state: ToolChoiceState
     let label: String
     let title: String
     @Binding var isExpanded: Bool
@@ -507,8 +560,8 @@ private struct CheckGroup<Header: View, Content: View>: View {
 }
 
 /// The mark of a checkbox: all, some or none of a group's tools.
-private struct CheckMark: View {
-    let state: ClaudeToolSelection.State
+struct CheckMark: View {
+    let state: ToolChoiceState
 
     var body: some View {
         Image(systemName: symbol)

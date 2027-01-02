@@ -4,13 +4,14 @@ import SwiftUI
 /// One dialog for an agent's name, budget and settings.
 struct AgentEditView: View {
     @Bindable var form: AgentEditForm
-    /// Whether the agent has exited, so a change to Claude's own tools needs no restart notice.
+    /// Whether the agent has exited, so a change to its tools needs no notice before a save.
     let isExited: Bool
     let onClose: () -> Void
     @State private var isPickingModel = false
     @State private var isPickingTools = false
+    @State private var isPickingAgentTools = false
     @State private var isPickingSecrets = false
-    @State private var isConfirmingRestart = false
+    @State private var confirmNotice: String?
 
     var body: some View {
         NavigationStack {
@@ -36,11 +37,14 @@ struct AgentEditView: View {
             .sheet(isPresented: $isPickingTools) {
                 ClaudeToolsView(form: form, isExited: isExited) { isPickingTools = false }
             }
-            .alert("Save Claude's tools?", isPresented: $isConfirmingRestart) {
+            .sheet(isPresented: $isPickingAgentTools) {
+                AgentToolsView(form: form, isExited: isExited) { isPickingAgentTools = false }
+            }
+            .alert("Save changes?", isPresented: showingConfirmNotice) {
                 Button("Save") { Task { await form.save() } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(AgentEditForm.claudeRestartNotice)
+                Text(confirmNotice ?? "")
             }
             .navigationTitle("Edit \(form.title)")
             #if os(iOS)
@@ -56,8 +60,10 @@ struct AgentEditView: View {
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
-                        if form.claudeRestartNotice(isExited: isExited) != nil {
-                            isConfirmingRestart = true
+                        if let notice = form.claudeRestartNotice(isExited: isExited)
+                            ?? form.agentToolsNotice(isExited: isExited)
+                        {
+                            confirmNotice = notice
                         } else {
                             Task { await form.save() }
                         }
@@ -76,6 +82,13 @@ struct AgentEditView: View {
             .frame(width: 540, height: 640)
         #endif
         .interactiveDismissDisabled(form.blocksDismissal)
+    }
+
+    /// Whether the dialog shows the question a save asks first, with the notice it must say.
+    private var showingConfirmNotice: Binding<Bool> {
+        Binding(
+            get: { confirmNotice != nil },
+            set: { if !$0 { confirmNotice = nil } })
     }
 
     @ViewBuilder private var status: some View {
@@ -124,6 +137,23 @@ struct AgentEditView: View {
                 FormFooter(
                     "The MCP servers and built-in tools Claude Code loads into every turn."
                 )
+            }
+        }
+
+        if form.hasAgentTools {
+            Section {
+                Button {
+                    isPickingAgentTools = true
+                } label: {
+                    ChoiceLabel(
+                        title: AgentToolsLabel.title(isClaude: form.isClaude),
+                        value: form.agentToolsSummary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(
+                    "\(AgentToolsLabel.title(isClaude: form.isClaude)), \(form.agentToolsSummary)")
+            } footer: {
+                FormFooter(AgentToolsLabel.footer(isClaude: form.isClaude))
             }
         }
 

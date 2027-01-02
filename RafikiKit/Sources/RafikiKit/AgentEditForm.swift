@@ -69,6 +69,9 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     /// Claude Code's own tools being edited, once a listing arrived. Nil for another kind and
     /// before a listing.
     public var claudeSelection: ClaudeToolSelection?
+    /// The agent's rafiki tools, MCP servers and skills being edited, once a listing arrived. Nil
+    /// for another kind and before a listing.
+    public var agentSelection: AgentToolSelection?
     /// What to add to the routing, such as `prefer=fireworks`.
     public var routingChange = ""
 
@@ -108,6 +111,10 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
     /// Whether the checklist's status inset shows the warnings and the error of a stored change.
     /// A form whose agent did not load draws its error in the checklist's placeholder instead.
     public var showsClaudeToolsStatus: Bool { isLoaded && (hasWarnings || error != nil) }
+
+    /// Whether the tools checklist's status inset shows the warnings and the error of a stored
+    /// change.
+    public var showsAgentToolsStatus: Bool { isLoaded && (hasWarnings || error != nil) }
 
     private var child = Rafiki_V1_ChildSummary()
     @ObservationIgnored private let defaults: UserDefaults
@@ -154,6 +161,12 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         }
     }
 
+    /// Reads the agent the tools are chosen for, once. The listing itself is asked by the
+    /// checklist when it opens.
+    public func prepareAgentTools() async {
+        await load()
+    }
+
     private func install(
         _ child: Rafiki_V1_ChildSummary, machines: [Rafiki_V1_ExecutorRow],
         keys: [Rafiki_V1_ProviderKeyRow]
@@ -192,6 +205,7 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         claudeServers = values.claudeServers
         claudeTools = values.claudeTools
         claudeSelection = nil
+        agentSelection = nil
         executorsTouched = false
         warnings = []
 
@@ -251,6 +265,59 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
 
     /// Whether the agent runs Claude Code, which has its own tool selection.
     public var isClaude: Bool { kind == "claude" }
+
+    /// Whether the agent is a fundi agent, which chooses its built-in tools and skills too.
+    public var isFundi: Bool { kind == "fundi" }
+
+    /// Whether the agent has rafiki tools to choose: a fundi agent's tools, MCP servers and
+    /// skills, or a claude agent's rafiki MCP servers.
+    public var hasAgentTools: Bool { isFundi || isClaude }
+
+    /// What the tools row shows: what the agent holds in one line as the last listing named it,
+    /// or "Choose" before a listing arrived.
+    public var agentToolsSummary: String { agentSelection?.summary ?? "Choose" }
+
+    /// Whether the form changes the agent's rafiki tools, MCP servers or skills.
+    public var changesAgentTools: Bool {
+        agentSelection?.serversToSend != nil
+            || agentSelection?.toolsToSend != nil
+            || agentSelection?.skillsToSend != nil
+    }
+
+    /// The line a save must say first: a fundi agent's tools apply when the turn ends, a claude
+    /// agent's rafiki servers restart it, and an exited agent says nothing. Nil when nothing
+    /// changed.
+    public func agentToolsNotice(isExited: Bool) -> String? {
+        guard !isExited, changesAgentTools else { return nil }
+        return isClaude ? Self.claudeRestartNotice : Self.agentToolsApplyNotice
+    }
+
+    /// What a save that changes a fundi agent's tools says first while it has not exited.
+    public static let agentToolsApplyNotice =
+        "Applies when this turn ends. Removed tools use context until the next compaction."
+
+    /// Builds the rafiki tools selection from a listing the daemon answered and the lists the
+    /// agent holds. A form of another kind has none.
+    public func installAgentListing(_ listing: AgentToolListing) {
+        guard hasAgentTools else { return }
+        agentSelection = AgentToolSelection(listing: listing, kind: isClaude ? .claude : .fundi)
+    }
+
+    /// Installs a listing once, then keeps the choice across a newer listing.
+    public func adoptAgentListing(_ listing: AgentToolListing) {
+        guard hasAgentTools else { return }
+        if agentSelection == nil {
+            installAgentListing(listing)
+        } else {
+            agentSelection?.updateListing(listing)
+        }
+    }
+
+    /// Drops a staged choice of the agent's tools: the selection goes back to what the agent
+    /// holds.
+    public func discardAgentTools() {
+        agentSelection?.reset()
+    }
 
     /// What the Claude tools row shows for a claude agent, such as "claude_docs, linear (4 tools)"
     /// or "all".
@@ -370,6 +437,15 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
         if let tools = claudeSelection?.toolsToSend {
             request.claudeTools.items = tools
         }
+        if let servers = agentSelection?.serversToSend {
+            request.mcpServers.items = servers
+        }
+        if let tools = agentSelection?.toolsToSend {
+            request.tools.items = tools
+        }
+        if let skills = agentSelection?.skillsToSend {
+            request.skills.items = skills
+        }
         guard request != Rafiki_V1_SetSettingsRequest() else { return nil }
         request.childID = id
         return request
@@ -402,6 +478,32 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
                 claudeTools = stored.claudeTools
             }
             claudeSelection?.markSaved(servers: servers, tools: tools)
+            return true
+        } catch {
+            self.error = Self.text(error)
+            return false
+        }
+    }
+
+    /// Sends only the rafiki tools, MCP servers and skills lists that changed, and takes them as
+    /// what the agent holds. Returns true when the server took them, or when nothing changed.
+    public func saveAgentTools() async -> Bool {
+        guard isLoaded, !isSaving, let selection = agentSelection else { return false }
+        let servers = selection.serversToSend
+        let tools = selection.toolsToSend
+        let skills = selection.skillsToSend
+        guard servers != nil || tools != nil || skills != nil else { return true }
+        isSaving = true
+        error = nil
+        defer { isSaving = false }
+        var request = Rafiki_V1_SetSettingsRequest()
+        request.childID = id
+        if let servers { request.mcpServers.items = servers }
+        if let tools { request.tools.items = tools }
+        if let skills { request.skills.items = skills }
+        do {
+            recordWarnings(try await AgentEditCalls.settings(client, request))
+            agentSelection?.markSaved(servers: servers, tools: tools, skills: skills)
             return true
         } catch {
             self.error = Self.text(error)
@@ -451,6 +553,10 @@ public final class AgentEditForm: Identifiable, ModelChoosing {
                 claudeSelection?.markSaved(
                     servers: request.hasClaudeMcpServers ? request.claudeMcpServers.items : nil,
                     tools: request.hasClaudeTools ? request.claudeTools.items : nil)
+                agentSelection?.markSaved(
+                    servers: request.hasMcpServers ? request.mcpServers.items : nil,
+                    tools: request.hasTools ? request.tools.items : nil,
+                    skills: request.hasSkills ? request.skills.items : nil)
             }
             if !cleanRouting.isEmpty {
                 routing = try await AgentEditCalls.routing(client, id: id, delta: cleanRouting)

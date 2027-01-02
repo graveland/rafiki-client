@@ -51,6 +51,68 @@ private func toolListing() -> ClaudeToolListing {
         ])
 }
 
+private func agentToolsListing() -> AgentToolListing {
+    AgentToolListing(
+        tools: [
+            AgentToolListing.Tool(name: "bash", bytes: 4_000),
+            AgentToolListing.Tool(name: "read", bytes: 8_000),
+        ],
+        servers: [
+            AgentToolListing.Server(
+                name: "alpha", tools: [AgentToolListing.Tool(name: "get_issue", bytes: 400)]),
+            AgentToolListing.Server(
+                name: "beta", tools: [AgentToolListing.Tool(name: "search", bytes: 400)]),
+        ],
+        skills: [AgentToolListing.Skill(name: "probe", detail: "a skill")],
+        chosenTools: ["all"], chosenServers: ["alpha"], chosenSkills: ["all"])
+}
+
+private func agentToolsResponse() -> Rafiki_V1_ListAgentToolsResponse {
+    Rafiki_V1_ListAgentToolsResponse.with {
+        $0.tools = [
+            .with {
+                $0.name = "bash"
+                $0.bytes = 4_000
+            },
+            .with {
+                $0.name = "read"
+                $0.bytes = 8_000
+            },
+        ]
+        $0.servers = [
+            .with {
+                $0.name = "alpha"
+                $0.listed = true
+                $0.tools = [
+                    .with {
+                        $0.name = "get_issue"
+                        $0.bytes = 400
+                    }
+                ]
+            },
+            .with {
+                $0.name = "beta"
+                $0.listed = true
+                $0.tools = [
+                    .with {
+                        $0.name = "search"
+                        $0.bytes = 400
+                    }
+                ]
+            },
+        ]
+        $0.skills = [
+            .with {
+                $0.name = "probe"
+                $0.description_p = "a skill"
+            }
+        ]
+        $0.chosenMcpServers.items = ["alpha"]
+        $0.chosenTools.items = ["all"]
+        $0.chosenSkills.items = ["all"]
+    }
+}
+
 private func server(
     _ summary: Rafiki_V1_ChildSummary = child(), refuse: String? = nil, warnings: [String] = []
 ) async throws -> StubServer {
@@ -87,6 +149,7 @@ private func server(
                     }
                 })
         case "Rename": return try .unary(Rafiki_V1_RenameResponse())
+        case "ListAgentTools": return try .unary(agentToolsResponse())
         case "SetBudget": return try .unary(Rafiki_V1_SetBudgetResponse())
         case "SetSettings":
             return try .unary(Rafiki_V1_SetSettingsResponse.with { $0.warnings = warnings })
@@ -608,6 +671,203 @@ private func waitUntil(
         #expect(!form.isClaude && form.claudeSelection == nil)
         #expect(form.claudeServers == nil && form.claudeTools == nil)
         #expect(form.claudeToolsSummary == "all")
+    }
+
+    @Test func aFundiAgentsToolsComeFromTheListingsChosenLists() async throws {
+        let server = try await server()
+        let form = try await form(server)
+        #expect(form.isFundi && form.hasAgentTools && !form.isClaude)
+        #expect(form.agentSelection == nil && form.agentToolsSummary == "Choose")
+        #expect(!form.changesAgentTools && !form.hasChanges)
+        #expect(form.agentToolsNotice(isExited: false) == nil)
+        // Loading the agent asks for no listing.
+        #expect(!server.requests.contains { $0.method == "ListAgentTools" })
+
+        form.adoptAgentListing(agentToolsListing())
+        #expect(form.agentSelection != nil && form.agentToolsSummary == "alpha")
+        #expect(!form.changesAgentTools && !form.hasChanges)
+        #expect(!form.blocksDismissal)
+
+        form.agentSelection?.switchServer("beta", chosen: true)
+        #expect(form.changesAgentTools && form.hasChanges && form.blocksDismissal)
+        #expect(form.agentToolsNotice(isExited: true) == nil)
+        #expect(
+            form.agentToolsNotice(isExited: false)
+                == "Applies when this turn ends. Removed tools use context until the next compaction."
+        )
+        #expect(await form.saveAgentTools())
+        #expect(!form.isDone && !form.hasChanges && form.error == nil)
+        #expect(form.agentToolsSummary == "alpha, beta" && !form.blocksDismissal)
+        let sent = writes(server)
+        #expect(sent.map(\.method) == ["SetSettings"])
+        let settings = try sent[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(settings.childID == "c_a")
+        #expect(settings.hasMcpServers && settings.mcpServers.items == ["alpha", "beta"])
+        #expect(!settings.hasTools && !settings.hasSkills)
+        #expect(!settings.hasClaudeMcpServers && !settings.hasClaudeTools)
+        // A second save sends nothing.
+        #expect(await form.saveAgentTools())
+        #expect(writes(server).count == 1)
+    }
+
+    @Test func eachAgentToolsSectionAloneSendsOnlyItsOwnList() async throws {
+        let skillServer = try await server()
+        let skillForm = try await form(skillServer)
+        skillForm.adoptAgentListing(agentToolsListing())
+        skillForm.agentSelection?.switchSkill("probe", chosen: false)
+        #expect(await skillForm.saveAgentTools())
+        let skills = try writes(skillServer)[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(skills.hasSkills && skills.skills.items.isEmpty)
+        #expect(!skills.hasMcpServers && !skills.hasTools && !skills.hasClaudeTools)
+
+        let builtinServer = try await server()
+        let builtinForm = try await form(builtinServer)
+        builtinForm.adoptAgentListing(agentToolsListing())
+        builtinForm.agentSelection?.switchBuiltin("bash", chosen: false)
+        #expect(await builtinForm.saveAgentTools())
+        let tools = try writes(builtinServer)[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(tools.hasTools && tools.tools.items == ["read"])
+        #expect(!tools.hasMcpServers && !tools.hasSkills)
+
+        let serverChoice = try await server()
+        let serverForm = try await form(serverChoice)
+        serverForm.adoptAgentListing(agentToolsListing())
+        serverForm.agentSelection?.switchServer("beta", chosen: true)
+        #expect(await serverForm.saveAgentTools())
+        let servers = try writes(serverChoice)[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(servers.hasMcpServers && servers.mcpServers.items == ["alpha", "beta"])
+        #expect(!servers.hasTools && !servers.hasSkills)
+    }
+
+    @Test func aClaudeAgentEditsOnlyItsRafikiServers() async throws {
+        let server = try await server(claudeChild())
+        let form = try await form(server, kind: "claude")
+        #expect(form.isClaude && form.hasAgentTools && !form.isFundi)
+        form.adoptAgentListing(
+            AgentToolListing(
+                tools: [], servers: agentToolsListing().servers, skills: [],
+                chosenTools: ["all"], chosenServers: ["alpha"], chosenSkills: ["all"]))
+        #expect(form.agentSelection?.kind == .claude)
+        #expect(form.agentToolsSummary == "alpha")
+        form.agentSelection?.switchServer("beta", chosen: true)
+        #expect(form.changesAgentTools && form.hasChanges)
+        #expect(
+            form.agentToolsNotice(isExited: false)
+                == "Claude restarts when this turn ends and reads the conversation again at full price."
+        )
+        #expect(form.agentToolsNotice(isExited: true) == nil)
+        await form.save()
+        #expect(form.isDone && !form.hasChanges)
+        let sent = writes(server)
+        #expect(sent.map(\.method) == ["SetSettings"])
+        let settings = try sent[0].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(settings.hasMcpServers && settings.mcpServers.items == ["alpha", "beta"])
+        #expect(!settings.hasTools && !settings.hasSkills)
+        #expect(!settings.hasClaudeMcpServers && !settings.hasClaudeTools)
+        #expect(form.agentToolsSummary == "alpha, beta")
+    }
+
+    @Test func anAgentToolsChangeSavesWithTheRestOfTheForm() async throws {
+        let server = try await server()
+        let form = try await form(server)
+        form.adoptAgentListing(agentToolsListing())
+        form.name = "beta"
+        form.agentSelection?.switchServer("beta", chosen: true)
+        await form.save()
+        #expect(form.isDone && !form.hasChanges && form.error == nil)
+        let sent = writes(server)
+        #expect(sent.map(\.method) == ["Rename", "SetSettings"])
+        let settings = try sent[1].message(Rafiki_V1_SetSettingsRequest.self)
+        #expect(settings.hasMcpServers && settings.mcpServers.items == ["alpha", "beta"])
+        #expect(!settings.hasTools && !settings.hasSkills)
+        #expect(form.agentToolsSummary == "alpha, beta")
+    }
+
+    @Test func anAgentToolsSaveFailureKeepsTheChangeAndSaysWhy() async throws {
+        let server = try await server(refuse: "SetSettings")
+        let form = try await form(server)
+        form.adoptAgentListing(agentToolsListing())
+        form.agentSelection?.switchServer("beta", chosen: true)
+        #expect(await form.saveAgentTools() == false)
+        #expect(form.error != nil && form.changesAgentTools && form.hasChanges)
+        #expect(form.agentSelection?.serversToSend == ["alpha", "beta"])
+        #expect(form.showsAgentToolsStatus)
+        #expect(form.agentToolsNotice(isExited: false) == AgentEditForm.agentToolsApplyNotice)
+    }
+
+    @Test func aDiscardedAgentChoiceIsNotSentByTheFormsSave() async throws {
+        let server = try await server()
+        let form = try await form(server)
+        form.adoptAgentListing(agentToolsListing())
+        form.agentSelection?.switchBuiltin("bash", chosen: false)
+        #expect(form.hasChanges && form.changesAgentTools)
+        form.discardAgentTools()
+        #expect(!form.hasChanges && !form.changesAgentTools)
+        await form.save()
+        #expect(writes(server).isEmpty)
+    }
+
+    @Test func anAgentToolsWarningStaysUntilTheFormCloses() async throws {
+        let server = try await server(warnings: [pendingToolsWarning])
+        let form = try await form(server)
+        form.adoptAgentListing(agentToolsListing())
+        form.agentSelection?.switchServer("beta", chosen: true)
+        #expect(await form.saveAgentTools())
+        #expect(form.error == nil && !form.changesAgentTools)
+        #expect(form.warnings == [pendingToolsWarning] && form.hasWarnings)
+        #expect(form.showsAgentToolsStatus)
+    }
+
+    @Test func anAgentToolsListingIsAskedOnlyWhenTheChecklistOpens() async throws {
+        let server = try await server()
+        let form = try await form(server)
+        #expect(!server.requests.contains { $0.method == "ListAgentTools" })
+        await form.prepareAgentTools()
+        #expect(!server.requests.contains { $0.method == "ListAgentTools" })
+        #expect(form.hasAgentTools)
+
+        let store = AgentToolStore(client: form.client)
+        store.load(childID: form.id)
+        #expect(
+            await waitUntil {
+                if case .loaded = store.state { return true } else { return false }
+            })
+        #expect(server.requests.contains { $0.method == "ListAgentTools" })
+        if case .loaded(let listing) = store.state {
+            form.adoptAgentListing(listing)
+        }
+        #expect(form.agentSelection != nil && form.agentToolsSummary == "alpha")
+    }
+
+    @Test func aListingRefreshThenADiscardRestoresTheHeldChoice() async throws {
+        let server = try await server()
+        let form = try await form(server)
+        form.adoptAgentListing(agentToolsListing())
+        form.agentSelection?.switchServer("beta", chosen: true)
+        let grown = AgentToolListing(
+            tools: agentToolsListing().tools,
+            servers: agentToolsListing().servers + [
+                AgentToolListing.Server(
+                    name: "fresh", tools: [AgentToolListing.Tool(name: "one", bytes: 400)])
+            ],
+            skills: agentToolsListing().skills,
+            chosenTools: ["all"], chosenServers: ["alpha"], chosenSkills: ["all"])
+        form.adoptAgentListing(grown)
+        #expect(form.changesAgentTools)
+        #expect(form.agentSelection?.servers.first { $0.name == "fresh" }?.state == .off)
+        form.discardAgentTools()
+        #expect(!form.changesAgentTools && !form.hasChanges)
+        #expect(form.agentSelection?.servers.first { $0.name == "beta" }?.state == .off)
+        #expect(form.agentSelection?.servers.first { $0.name == "fresh" }?.state == .off)
+    }
+
+    @Test func anotherKindHasNoAgentSelection() async throws {
+        let form = try await form(server(child { $0.kind = "script" }), kind: "script")
+        #expect(!form.hasAgentTools && !form.isFundi)
+        form.adoptAgentListing(agentToolsListing())
+        #expect(form.agentSelection == nil)
+        #expect(form.agentToolsSummary == "Choose")
+        #expect(!form.changesAgentTools && form.agentToolsNotice(isExited: false) == nil)
     }
 
     @Test func theChecklistUsesTheEditFormsOwnersValues() async throws {

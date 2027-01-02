@@ -2,6 +2,30 @@ import Foundation
 import Observation
 import RafikiSDK
 
+/// What a tool row's checkbox shows: every entry chosen, none, or only some.
+public enum ToolChoiceState: Equatable, Sendable {
+    case on, off, some
+}
+
+/// The rules a tools checklist shares between Claude Code's own tools and a rafiki agent's:
+/// how a size reads and how a search matches a name.
+enum ToolChecklist {
+    /// Sizes are estimates, at four bytes a token.
+    static func sizeText(_ bytes: Int64) -> String {
+        ContextBreakdown.tokensText(bytes / 4)
+    }
+
+    /// The needle a search turns into: trimmed and lowercased, empty for everything.
+    static func needle(_ query: String) -> String {
+        query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    /// Whether a name answers a needle from `needle(_:)`.
+    static func matches(_ name: String, needle: String) -> Bool {
+        needle.isEmpty || name.lowercased().contains(needle)
+    }
+}
+
 /// What Claude Code would load for a claude child on its machine: its MCP servers with their
 /// tools, and its built-in tools, as one listing answers.
 public struct ClaudeToolListing: Equatable, Sendable {
@@ -96,9 +120,7 @@ public struct ClaudeToolListing: Equatable, Sendable {
 /// two lists to send come from it: nil for a list that did not change.
 public struct ClaudeToolSelection: Equatable, Sendable {
     /// What a row's checkbox shows: every tool chosen, none, or only some.
-    public enum State: Equatable, Sendable {
-        case on, off, some
-    }
+    public typealias State = ToolChoiceState
 
     /// One tool of a server, or one built-in tool, as the checklist draws it.
     public struct Tool: Identifiable, Equatable, Sendable {
@@ -331,7 +353,7 @@ public struct ClaudeToolSelection: Equatable, Sendable {
 
     /// Sizes are estimates, at four bytes a token.
     public static func sizeText(_ bytes: Int64) -> String {
-        ContextBreakdown.tokensText(bytes / 4)
+        ToolChecklist.sizeText(bytes)
     }
 
     // MARK: - Switching
@@ -388,20 +410,20 @@ public struct ClaudeToolSelection: Equatable, Sendable {
     /// or short name matches keeps every tool; a server that has only matching tools keeps only
     /// those; built-in tools match by their own name. An empty query matches everything.
     public func filtered(_ query: String) -> Matches {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let needle = ToolChecklist.needle(query)
         let rows = servers
         guard !needle.isEmpty else {
             return Matches(servers: rows, builtins: builtins)
         }
         var matchedServers: [Server] = []
         for server in rows {
-            if server.name.lowercased().contains(needle)
-                || server.shortName.lowercased().contains(needle)
+            if ToolChecklist.matches(server.name, needle: needle)
+                || ToolChecklist.matches(server.shortName, needle: needle)
             {
                 matchedServers.append(server)
                 continue
             }
-            let tools = server.tools.filter { $0.name.lowercased().contains(needle) }
+            let tools = server.tools.filter { ToolChecklist.matches($0.name, needle: needle) }
             guard !tools.isEmpty else { continue }
             matchedServers.append(
                 Server(
@@ -412,7 +434,7 @@ public struct ClaudeToolSelection: Equatable, Sendable {
         }
         return Matches(
             servers: matchedServers,
-            builtins: builtins.filter { $0.name.lowercased().contains(needle) })
+            builtins: builtins.filter { ToolChecklist.matches($0.name, needle: needle) })
     }
 
     // MARK: - Entries to send
